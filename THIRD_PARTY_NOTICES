@@ -1,0 +1,50 @@
+# THIRD PARTY NOTICES
+
+本文件适用于 Roost Desktop `0.1.0-beta.1` 公开发布源码，用于索引随源码保留的第三方组件许可证、版权和本地集成修改。它不替代任何原始许可证，也不为 Roost 桌面整合自有代码另行确定总许可证。
+
+## DeepSeek Harness
+
+- 版本：`0.2.3-alpha.3`
+- 固定提交：`841f76d3c51966375ebed9b25512ebce4ac02079`
+- 源码目录：`upstream/deepseek-harness`
+- 上游仓库：<https://github.com/deepseek-ai/deepseek-harness>
+- 许可证：MIT
+- 版权声明：`Copyright (c) 2026 DeepSeek`
+- 许可证文件：`upstream/deepseek-harness/LICENSE`
+
+该目录中的 vendored 第三方组件可能采用不同的许可证。各组件目录中的 `LICENSE`、`NOTICE`、`COPYING`、版权文件和其他法律文本均随源码保留，并继续按其文件本身执行。
+
+## dsh-roost
+
+- 版本：`1.4.12`
+- 固定提交：`baad444076c3eb492010a6b229cb41a52e0ce948`
+- 源码目录：`upstream/dsh-roost`
+- 上游仓库：<https://github.com/roost-qq/dsh-roost>
+- 许可证：`AGPL-3.0-only`
+- 许可证文件：`upstream/dsh-roost/LICENSE`
+
+该目录中的原始版权声明继续保留。使用、修改和再分发应遵守该目录中的完整 AGPL v3 许可证文本。
+
+## qq-bot-roost
+
+- 版本：`1.2.5`
+- 固定提交：`ac6b0cde65843b0da3e2d1ea03117cf0a6322e6d`
+- 源码目录：`upstream/qq-bot-roost`
+- 上游仓库：<https://github.com/roost-qq/qq-bot-roost>
+- 许可证：`AGPL-3.0-only`
+- 许可证文件：`upstream/qq-bot-roost/LICENSE`
+
+该目录中的原始版权声明继续保留。使用、修改和再分发应遵守该目录中的完整 AGPL v3 许可证文本。
+
+## 本地集成修改
+
+本源码快照在固定上游版本之上包含 Roost 桌面集成、Windows 产品身份与数据路径隔离、受管运行时准备、模型 effort 兼容、扩展市场切页提示隔离、超时轮次隔离，以及 `qq_send` 成功后的回复收尾修复。
+
+这些修改不改变上游许可证或原始版权声明。具体修改以当前源码和 `product/source-lock.json` 所记录的固定提交为比较基线。
+
+## 保留要求
+
+- 保留上述目录中的完整许可证、版权和第三方 NOTICE 文件。
+- 不把第三方组件中的特定许可证改写成仓库统一许可证。
+- 不在分发源码时删除或覆盖上游法律文本。
+- 本文件只做第三方组件与集成关系索引；桌面整合自有代码的授权须由维护者另行明确，不能从本文件推定。

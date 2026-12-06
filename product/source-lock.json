@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "recordedDate": "2026-12-05",
+  "qualification": "candidate-not-yet-built",
+  "components": [
+    {
+      "id": "deepseek-harness",
+      "repository": "https://github.com/deepseek-ai/deepseek-harness",
+      "commit": "841f76d3c51966375ebed9b25512ebce4ac02079",
+      "version": "0.2.3-alpha.3",
+      "source": {
+        "kind": "github-commit-archive",
+        "archive": "upstream/deepseek-harness-841f76d.zip",
+        "sha256": "b49a28c38bd2f695cce4371d6f24e03a4d6a180f6d435cc51d450ad7b023b27b",
+        "directory": "upstream/deepseek-harness",
+        "archiveRoot": "deepseek-harness-841f76d3c51966375ebed9b25512ebce4ac02079"
+      }
+    },
+    {
+      "id": "dsh-roost",
+      "repository": "https://github.com/roost-qq/dsh-roost",
+      "commit": "baad444076c3eb492010a6b229cb41a52e0ce948",
+      "version": "1.4.12",
+      "source": {
+        "kind": "github-commit-archive",
+        "archive": "upstream/dsh-roost-baad444.zip",
+        "sha256": "29e8794f48b854cdffc4c9ee8c19e16b7efb72fe307ebf236d6a84f3323a0fc4",
+        "directory": "upstream/dsh-roost",
+        "archiveRoot": "dsh-roost-baad444076c3eb492010a6b229cb41a52e0ce948"
+      }
+    },
+    {
+      "id": "qq-bot-roost",
+      "repository": "https://github.com/roost-qq/qq-bot-roost",
+      "commit": "ac6b0cde65843b0da3e2d1ea03117cf0a6322e6d",
+      "version": "1.2.5",
+      "source": {
+        "kind": "github-commit-archive",
+        "archive": "upstream/qq-bot-roost-ac6b0cd.zip",
+        "sha256": "f63d1cbdcd3bf5aea53addaab961dbba7ebe0c29913c708711f5a6355ff33158",
+        "directory": "upstream/qq-bot-roost",
+        "archiveRoot": "qq-bot-roost-ac6b0cde65843b0da3e2d1ea03117cf0a6322e6d"
+      }
+    }
+  ]
+}

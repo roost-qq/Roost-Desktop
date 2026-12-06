@@ -1,0 +1,91 @@
+# Roost Desktop source publication
+
+# Toolchains, package managers, dependency trees, and caches
+/.tools/
+/.test-tmp/
+/.cache/
+/.pnpm-store/
+/**/node_modules/
+/**/.pnpm-store/
+/**/.npm/
+/**/.yarn/
+/**/.vite/
+/**/.turbo/
+/**/.nx/
+/**/coverage/
+*.tsbuildinfo
+*.eslintcache
+
+# Local staging, runtime data, sessions, and user workspaces
+/staging/
+/.roost-data/
+/user-data/
+/runtime-data/
+/.electron/
+
+# Environment overrides and local credentials at any depth
+**/.env
+**/.env.*
+!**/.env.example
+!**/.env.*.example
+!**/.env.sample
+!**/.env.*.sample
+!**/.env.template
+!**/.env.*.template
+/secrets/
+/credentials/
+/.secrets/
+/keys/
+*.pfx
+*.p12
+*.keystore
+*.jks
+*.snk
+id_rsa
+id_ed25519
+
+# Editor and operating-system metadata
+.DS_Store
+Thumbs.db
+Desktop.ini
+/.idea/
+/.vscode/
+
+# Build trees and packaged applications
+/.desktop-build/
+/**/.desktop-build/
+/**/win-unpacked/
+/**/unsigned-artifacts/
+/**/unnotarized-artifacts/
+/**/prepared-runtime/
+/**/packed-runtime/
+/artifacts/
+
+# Windows installers and release artifacts
+*.exe
+*.msi
+*.msix
+*.appx
+*.appxbundle
+*.blockmap
+*.nsis.7z
+*.asar
+*.asar.unpacked/
+
+# Upstream source archives are downloaded and verified at build time, not committed.
+# Keep product/source-lock.json as source metadata.
+/upstream/*.zip
+/upstream/*.tar.gz
+/upstream/*.tgz
+/upstream/*.7z
+
+# Local reports includes run logs, acceptance evidence, and self-check records
+*.log
+/reports/
+
+# Local acceptance launchers and machine-specific reverification notes
+/packaging/*验收启动器.cmd
+/packaging/*复验*.cmd
+
+# Local agent and tool state
+/.codex/

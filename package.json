@@ -1,0 +1,12 @@
+{
+  "name": "roost-desktop-integration",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0-beta.1",
+  "scripts": {
+    "test": "node --experimental-strip-types --test \"tests/*.test.mjs\" \"tests/*.test.ts\"",
+    "preflight": "node \"packaging/preflight.mjs\"",
+    "baseline": "node \"packaging/record-baseline.mjs\""
+  }
+}
+

@@ -1,0 +1,21 @@
+{
+  "lockVersion": 1,
+  "node": {
+    "version": "24.22.3",
+    "platform": "win32-x64",
+    "archive": ".tools/node-v24.22.3-win-x64.zip",
+    "archiveSha256": "e612af99f626ab415ea225af6bce5c971feb448cb5cae250bb1c3fa50c5f7d9f",
+    "executable": ".tools/node-v24.22.3-win-x64/node.exe",
+    "executableSha256": "86fc4785327db5f5c7558dc6156c543b433c313e813a222e088086222ab4afa6"
+  },
+  "pnpm": {
+    "version": "11.28.5",
+    "tarball": ".tools/pnpm-11.28.5.tgz",
+    "integrity": "sha512-SEVj0wtMKtJ8tIqpT/KzAtvOvI/2vyiBbCWJiG4UbOf3bzVPO8GkOOb16XaMMCqgpvet2CMpA81M+BQmy8FNng==",
+    "entrypoint": ".tools/pnpm/bin/pnpm.mjs",
+    "shim": ".tools/bin/pnpm.cmd",
+    "pnpmHome": ".tools/pnpm-home",
+    "store": ".tools/pnpm-store",
+    "cache": ".tools/npm-cache"
+  }
+}
