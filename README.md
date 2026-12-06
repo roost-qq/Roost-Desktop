@@ -1,6 +1,6 @@
 # Roost Desktop
 
-Roost Desktop `0.1.0-beta.1` 是面向 Roost 插件场景的 Windows x64 桌面整合版。本仓库公开可构建源码及本地集成修改，不包含 Windows 安装器、用户数据、凭据或运行日志。
+Roost Desktop `0.1.0-beta.1` 是面向 Roost 插件场景的 Windows x64 桌面整合版。本仓库公开可构建源码及本地集成修改，不包含用户数据、凭据或运行日志；Windows 安装器作为 GitHub Release 附件单独发布，不在源码树中。
 
 源码仓库：<https://github.com/roost-qq/Roost-Desktop>
 
@@ -11,7 +11,15 @@ Roost Desktop `0.1.0-beta.1` 是面向 Roost 插件场景的 Windows x64 桌面�
 - 在桌面端访问机器人原生 Web 管理页面；
 - 使用 Roost 工作流所需的工具、后台服务和安全审批。
 
-界面和功能以本版源码及实际运行结果为准。本次源码上传未附 Windows 安装器；README 不提供安装包直链，也不表示 GitHub Releases 已存在附件。
+界面和功能以本版源码及实际运行结果为准。
+
+## 下载 Windows x64 版本
+
+`v0.1.0-beta.1` 的公开下载页：
+
+<https://github.com/roost-qq/Roost-Desktop/releases/tag/v0.1.0-beta.1>
+
+请在上述 Release 页面下载 `roost-desktop-0.1.0-beta.1-win-x64-unsigned.exe`。该版本面向 Windows x64，安装器未签名，后续版本采用手动下载和安装。安装器作为 Release 附件独立提供，不会改变本仓库以源码为主的内容范围。
 
 ## 上游组件和目录
 
