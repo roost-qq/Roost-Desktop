@@ -26,6 +26,7 @@ import { desktopBuildCommitEnvironment, readDesktopBuildCommit, resolveDesktopBu
 import { readRoostSourceRecord } from './roost-source-record.mjs'
 import { requireDesktopToolchain } from './desktop-toolchain-preflight.ts'
 import { withMacOSNotarizationProxy } from './macos-notarization-proxy.ts'
+import { withDesktopPackageTargetLock } from './package-target-lock.ts'
 
 const APP_ROOT = resolve(import.meta.dirname, '..')
 const REPOSITORY_ROOT = resolve(APP_ROOT, '..', '..')
@@ -342,6 +343,10 @@ async function resolveRequestedBuildVersion(
 
 async function main(): Promise<void> {
   const invocation = parseDesktopPackageInvocation(process.argv.slice(2))
+  await withDesktopPackageTargetLock(invocation.target.name, () => packageInvocation(invocation))
+}
+
+async function packageInvocation(invocation: DesktopPackageInvocation): Promise<void> {
   const { target } = invocation
   if (invocation.skipNotarization) {
     process.stdout.write('desktop package: skipping notarization and stapling; internal debugging only, not qualified for distribution or update publishing\n')

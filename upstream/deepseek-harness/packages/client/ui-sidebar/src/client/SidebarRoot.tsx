@@ -32,6 +32,7 @@ import type {
   SidebarSectionOwnerProps,
 } from './contract/slots.ts'
 import { FIXED_PANEL_ID } from './panel-pins.ts'
+import { isRoostProductManagementPanel, isRoostProductPanelId, ROOST_PRODUCT_PANEL_ITEMS } from './roost-product-nav.tsx'
 import { createScrollHandoff } from './scroll-handoff.ts'
 import css from './SidebarRoot.module.css'
 
@@ -52,7 +53,7 @@ type PanelRowProps =
   Pick<SidebarPanelMetadata, 'id' | 'label'>
   & Pick<SidebarSectionOwnerProps, 'wide'>
   & Pick<PropsRuntime<'sidebar'>, 'usePanelInfo'>
-  & Pick<InjectFace<SidebarRootInjected>, 'selectPanel' | 'trackEntryClick' | 'setPinned'>
+  & Pick<InjectFace<SidebarRootInjected>, 'selectPanel' | 'navigateProductPanel' | 'trackEntryClick' | 'setPinned'>
   & { readonly unpinLabel: string; readonly unpinTooltip: string; readonly canUnpin: boolean }
   & PropsRenderFactories
 
@@ -64,7 +65,8 @@ function officialEntry(id: string): 'plugin' | 'cron' | undefined {
 
 /** Each panel row subscribes only to its own selection state. */
 function PanelRow({
-  id, label, wide, unpinLabel, unpinTooltip, canUnpin, usePanelInfo, selectPanel, setPinned, trackEntryClick, renderFactorySlot,
+  id, label, wide, unpinLabel, unpinTooltip, canUnpin, usePanelInfo, selectPanel, navigateProductPanel,
+  setPinned, trackEntryClick, renderFactorySlot,
 }: PanelRowProps) {
   const active = usePanelInfo(info => info.activePanelId === id)
   const trailing = useId()
@@ -80,7 +82,8 @@ function PanelRow({
           onClick={() => {
             const entry = officialEntry(id)
             if (entry !== undefined) trackEntryClick({ menu_name: entry, position: 'sidebar' })
-            selectPanel(id)
+            if (isRoostProductPanelId(id)) void navigateProductPanel(id)
+            else selectPanel(id)
           }}
         >
           <span className={css.panelGlyph} aria-hidden="true">
@@ -152,6 +155,7 @@ export function SidebarRoot({
   startSession,
   toggleSidebar,
   selectPanel,
+  navigateProductPanel,
   setPinned,
   trackEntryClick,
   useRemoteAccess,
@@ -167,6 +171,11 @@ export function SidebarRoot({
   const panels = usePanels(snapshot => snapshot)
   const unpinned = useEntryPins(ids => ids)
   const activePanelId = usePanelInfo(info => info.activePanelId)
+  const productNavigation = ROOST_PRODUCT_PANEL_ITEMS.every(item => panels.some(panel => panel.id === item.id))
+  const visiblePanels = productNavigation
+    ? panels.filter(panel => isRoostProductPanelId(panel.id))
+    : panels
+  const hideWorkspaces = productNavigation && isRoostProductManagementPanel(activePanelId)
   const hasEntryActions = useEntryActions(registered => registered)
   const shortcut = useShortcuts(rows => rows.find(row => row.id === 'sidebar.left.toggle'))
   const newShortcut = useShortcuts(rows => rows.find(row => row.id === 'session.new'))
@@ -384,9 +393,9 @@ export function SidebarRoot({
           className={css.scrollArea}
           data-sidebar-scrollport={wide ? '' : undefined}
         >
-          {panels.length > 0 && (
+          {visiblePanels.length > 0 && (
             <nav className={css.panelList} aria-label={t('panels.label')}>
-              {panels.filter(({ id }) => id === FIXED_PANEL_ID || !hasEntryActions || !unpinned.includes(id)).map(({ id, label }) => (
+              {visiblePanels.filter(({ id }) => productNavigation || id === FIXED_PANEL_ID || !hasEntryActions || !unpinned.includes(id)).map(({ id, label }) => (
                 <PanelRow
                   key={id}
                   id={id}
@@ -394,15 +403,16 @@ export function SidebarRoot({
                   wide={wide}
                   unpinLabel={t('panels.unpin', { name: label })}
                   unpinTooltip={t('panels.unpinTooltip')}
-                  canUnpin={hasEntryActions && id !== FIXED_PANEL_ID}
+                  canUnpin={!productNavigation && hasEntryActions && id !== FIXED_PANEL_ID}
                   setPinned={setPinned}
                   usePanelInfo={usePanelInfo}
                   selectPanel={selectPanel}
+                  navigateProductPanel={navigateProductPanel}
                   trackEntryClick={trackEntryClick}
                   renderFactorySlot={renderFactorySlot}
                 />
               ))}
-              {hasEntryActions && (
+              {hasEntryActions && !productNavigation && (
                 <PanelMoreMenu
                   wide={wide}
                   label={t('panels.more')}
@@ -421,12 +431,12 @@ export function SidebarRoot({
               )}
             </nav>
           )}
-          <div className={css.regionArea}>
+          {!hideWorkspaces && <div className={css.regionArea}>
             {renderSlot('sidebar.workspaces', {
               wide,
               expandSidebar: () => { if (collapsed) toggleSidebar() },
             }, { hookContext: sectionHookContext })}
-          </div>
+          </div>}
         </div>
         <span className={css.scrollFade} aria-hidden="true" />
       </div>
@@ -437,6 +447,11 @@ export function SidebarRoot({
 
       {/* Footer actions stack above Settings in both sidebar widths. */}
       <div className={css.footArea}>
+        {productNavigation && (
+          <div className={css.footerStatus}>
+            {renderSlot('sidebar.footer.status', { wide, activePanelId })}
+          </div>
+        )}
         <div className={css.footerActions}>
           {renderSlot('sidebar.footer.action', { wide })}
         </div>

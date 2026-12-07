@@ -140,17 +140,20 @@ it.each(['pack', 'runtime'] as const)('drains the other Windows preparation afte
   }
 })
 
-it.each([undefined, '3'])('passes the package cache and selected compression to their subprocesses (%s)', async (level) => {
+it.each([undefined, '3'])('passes the target build root, package cache, and selected compression to their subprocesses (%s)', async (level) => {
   const { run } = supervisor()
   const cache = resolve('fixture-package-cache')
+  const buildRoot = resolve('fixture-target-build')
   await packageTarget(parseDesktopPackageInvocation(['win-x64'], 'win32', 'x64'), {
-    ...environment, DSH_DESKTOP_PACKAGE_CACHE_DIR: cache,
+    ...environment, DSH_DESKTOP_BUILD_ROOT: buildRoot, DSH_DESKTOP_PACKAGE_CACHE_DIR: cache,
     ...(level === undefined ? {} : { DSH_DESKTOP_WINDOWS_COMPRESSION_LEVEL: level }),
     ELECTRON_BUILDER_COMPRESSION_LEVEL: '0',
   }, run)
   const prepare = run.run.mock.calls.find(([stage]) => stage.startsWith('run prepare:dsh'))!
+  expect(prepare[3].env.DSH_DESKTOP_BUILD_ROOT).toBe(buildRoot)
   expect(prepare[3].env.DSH_DESKTOP_PACKAGE_CACHE_DIR).toBe(cache)
   const builder = run.run.mock.calls.find(([stage]) => stage.startsWith('exec electron-builder'))!
+  expect(builder[3].env.DSH_DESKTOP_BUILD_ROOT).toBe(buildRoot)
   expect(builder[3].env.ELECTRON_BUILDER_COMPRESSION_LEVEL).toBe(level ?? '0')
 })
 

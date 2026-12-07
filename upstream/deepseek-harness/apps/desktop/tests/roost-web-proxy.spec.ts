@@ -38,10 +38,10 @@ function protocolRequest(
   return initiatorOrigin === undefined ? request : Object.assign(request, { initiatorOrigin })
 }
 
-function requestWithUrl(url: string): RoostProtocolRequest {
+function requestWithUrl(url: string, initiatorOrigin?: string): RoostProtocolRequest {
   const request = new Request('dsh-app://roost/')
   Object.defineProperty(request, 'url', { value: url })
-  return request
+  return initiatorOrigin === undefined ? request : Object.assign(request, { initiatorOrigin })
 }
 
 function proxyWith(fetchImplementation: typeof fetch, resolveHost: () => RoostProxyHost | undefined = () => HOST): RoostWebProxy {
@@ -185,13 +185,61 @@ describe('managed Roost bootstrap and forwarding', () => {
 
 describe('managed Roost origin policy', () => {
   it.each([
+    ['root', 'dsh-app://roost/#plugins', 'http://127.0.0.1:4567/'],
+    ['explicit index', 'dsh-app://roost/index.html#plugins', 'http://127.0.0.1:4567/index.html'],
+  ])('forwards the fixed plugins fragment on the %s page without sending it upstream', async (
+    _name,
+    url,
+    expectedTarget,
+  ) => {
+    const fetchImplementation = vi.fn()
+      .mockResolvedValueOnce(setupResponse())
+      .mockResolvedValueOnce(bootstrapResponse())
+      .mockResolvedValueOnce(new Response('plugins'))
+    const response = await proxyWith(fetchImplementation).handle(
+      requestWithUrl(url, 'dsh-app://app'),
+    )
+
+    expect(response.status).toBe(200)
+    expect(await response.text()).toBe('plugins')
+    expect(fetchImplementation).toHaveBeenCalledTimes(3)
+    for (const [input] of fetchImplementation.mock.calls) {
+      expect(fetchTarget(input as URL | RequestInfo)).not.toContain('#')
+    }
+    const [target, init] = fetchImplementation.mock.calls[2] as [URL, RequestInit]
+    const headers = new Headers(init.headers)
+    expect(target.href).toBe(expectedTarget)
+    expect(target.hash).toBe('')
+    expect(headers.get('cookie')).toBe(`roost_sid=${PRIVATE_SID}`)
+    expect(headers.get('origin')).toBe('http://127.0.0.1:4567')
+    expect(headers.get('referer')).toBe(expectedTarget)
+  })
+
+  it.each([
     ['port', 'dsh-app://roost:4567/'],
     ['userinfo', 'dsh-app://user@roost/'],
     ['fragment', 'dsh-app://roost/#panel'],
+    ['near-match plugins fragment', 'dsh-app://roost/#plugins?next=external'],
+    ['foreign host plugins fragment', 'dsh-app://evil/#plugins'],
+    ['port plugins fragment', 'dsh-app://roost:4567/#plugins'],
+    ['userinfo plugins fragment', 'dsh-app://user@roost/#plugins'],
+    ['dashboard plugins fragment', 'dsh-app://roost/dashboard#plugins'],
+    ['api plugins fragment', 'dsh-app://roost/api/state#plugins'],
+    ['index unsupported fragment', 'dsh-app://roost/index.html#panel'],
   ])('rejects an invalid managed-page %s authority', async (_name, url) => {
     const fetchImplementation = vi.fn()
     const response = await proxyWith(fetchImplementation).handle(requestWithUrl(url))
     expect(response.status).toBe(404)
+    expect(fetchImplementation).not.toHaveBeenCalled()
+  })
+
+  it('does not accept the fixed fragment in a trusted-looking referer', async () => {
+    const fetchImplementation = vi.fn()
+    const response = await proxyWith(fetchImplementation).handle(new Request(
+      'dsh-app://roost/api/state',
+      { headers: { referer: 'dsh-app://roost/#plugins' } },
+    ))
+    expect(response.status).toBe(403)
     expect(fetchImplementation).not.toHaveBeenCalled()
   })
 

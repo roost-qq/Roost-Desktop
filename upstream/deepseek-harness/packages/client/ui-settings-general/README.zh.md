@@ -143,6 +143,10 @@ ctx.slots.inject('settings.general.group.acme.item', () => ctx.slots.register({
 
 在 loopback 页面上，Client 通过 `settings/describe` 加载提供方的 `hasDocument` 能力，且只有在 Host 确认可准备好一份由提供方持有的本地文档时才渲染**打开配置文件**操作。该操作调用无路径参数且经浏览器认证的 `settings/openSettingsDocument` Remote；Host 会再次解析提供方路径、在文档缺失时将其创建出来，并交给原生文本编辑器（macOS 上使用 `open -t`，绕过浏览器文件关联；Linux 和 Windows 上使用桌面文件关联；WSL 上经 `wslpath -w` 转换后使用 Windows 文件关联）。打开失败时该操作仍可使用，并渲染本地化错误。临时读取失败或 Host 拓扑变化后，重新打开对话框或重新连接会刷新可用性。非 loopback 页面通过 Client 策略拦下该原生操作。
 
+### Roost 导航桥
+
+设置 owner 通过等待侧栏 `roostDshNavigation` service 的 scoped 子 fiber 安装 Roost 导航桥。其 `openModelSettings(section = 'models')` 调用设置外壳的 `actions.openSection(section)` 并返回 `true`；`selectPanel` 与 `getActivePanelId` 委托给侧栏 layout service。子 effect 在侧栏卸载时移除全局桥，并在晚加载或重载后恢复桥，不重建设置外壳。installer 与导出类型位于 [`roost-dsh-navigation-bridge.ts`](../ui-sidebar/src/client/roost-dsh-navigation-bridge.ts)，本 owner 的接线位于 [`index.ts`](src/client/index.ts)。
+
 ### 宿主端
 
 宿主端在 `ui-settings-general` 条目的 Config 中把 `welcomeNoticeVersion` 声明为 volatile 字段。`ui-settings-models` 提供的欢迎步骤通过既有公开 settings 边界读写其中的 `welcomeNoticeVersion`；外壳本身仍不持有产品策略。

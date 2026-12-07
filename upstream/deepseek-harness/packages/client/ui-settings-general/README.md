@@ -143,6 +143,10 @@ The `shell.overlay` entry `host-release-change` binds `ctx.modules.entries.relea
 
 On a loopback page, the Client loads the provider's `hasDocument` capability through `settings/describe` and renders **Open configuration file** only when the Host confirms that a provider-owned local document can be prepared. The action calls the pathless, browser-authenticated `settings/openSettingsDocument` Remote; the Host resolves the provider path again, materializes an absent document, and hands it to a native text editor (`open -t` on macOS, bypassing a browser file association; the desktop file association on Linux and Windows; Windows association after `wslpath -w` translation on WSL). Open failures keep the action available and render a localized error. Reopening the dialog or reconnecting refreshes availability after a transient read failure or Host topology change. Non-loopback pages withhold this native action through the Client policy.
 
+### Roost navigation bridge
+
+The settings owner installs the Roost navigation bridge through a scoped child fiber that waits for the sidebar's `roostDshNavigation` service. Its `openModelSettings(section = 'models')` implementation calls the settings shell's `actions.openSection(section)` and returns `true`; `selectPanel` and `getActivePanelId` delegate to the sidebar layout service. The child effect removes the global bridge when the sidebar unloads and restores it after a late load or reload without rebuilding the settings shell. The installer and exported types live in [`roost-dsh-navigation-bridge.ts`](../ui-sidebar/src/client/roost-dsh-navigation-bridge.ts), and this owner wiring lives in [`index.ts`](src/client/index.ts).
+
 ### Host half
 
 The Host half declares `welcomeNoticeVersion` as a volatile field of the `ui-settings-general` entry Config. The welcome step contributed by ui-settings-models reads and writes its `welcomeNoticeVersion` through the existing public settings boundary; the shell itself remains policy-free.

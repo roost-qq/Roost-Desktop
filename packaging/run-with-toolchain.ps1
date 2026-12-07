@@ -9,7 +9,10 @@ param(
     'build-upstream',
     'check-roost',
     'package-roost',
-    'dir-roost'
+    'dir-roost',
+    'phase2-preflight',
+    'phase2-p0-report',
+    'verify-roost-candidate'
   )]
   [string] $Task
 )
@@ -28,6 +31,9 @@ $upstreamRoot = Join-Path $projectRoot 'upstream\deepseek-harness'
 $roostSourceRoot = Join-Path $projectRoot 'upstream\qq-bot-roost'
 $roostSourceLockPath = Join-Path $projectRoot 'product\source-lock.json'
 $roostSeedScript = Join-Path $projectRoot 'packaging\prepare-roost-seed.mjs'
+$roostClientBuildScript = Join-Path $projectRoot (
+  'upstream\dsh-roost\scripts\build-client.mjs'
+)
 
 $pnpmHome = Join-Path $toolsRoot 'pnpm-home'
 $pnpmStore = Join-Path $toolsRoot 'pnpm-store'
@@ -308,6 +314,20 @@ function Invoke-RoostPackageTask {
     [string] $Mode
   )
 
+  if (-not (Test-Path -LiteralPath $roostClientBuildScript -PathType Leaf)) {
+    Exit-WithToolError (
+      "Blocked: missing frontend build entrypoint: $roostClientBuildScript. " +
+      'Refusing to package a potentially stale dsh-roost client.'
+    )
+  }
+
+  $clientBuildExitCode = Invoke-NodeInDirectory `
+    -WorkingDirectory $projectRoot `
+    -Arguments @($roostClientBuildScript)
+  if ($clientBuildExitCode -ne 0) {
+    return $clientBuildExitCode
+  }
+
   $clientCommitHash = Get-DeepSeekHarnessCommit
   if ($Mode -eq 'check') {
     return Invoke-RoostPnpm `
@@ -429,6 +449,21 @@ switch ($Task) {
   }
   'dir-roost' {
     $exitCode = Invoke-RoostPackageTask -Mode 'dir'
+  }
+  'phase2-preflight' {
+    $exitCode = Invoke-NodeInDirectory `
+      -WorkingDirectory $projectRoot `
+      -Arguments @('packaging/phase2-preflight.mjs')
+  }
+  'phase2-p0-report' {
+    $exitCode = Invoke-NodeInDirectory `
+      -WorkingDirectory $projectRoot `
+      -Arguments @('packaging/phase2-p0-status.mjs')
+  }
+  'verify-roost-candidate' {
+    $exitCode = Invoke-NodeInDirectory `
+      -WorkingDirectory $projectRoot `
+      -Arguments @('packaging/phase2-verify-candidate.mjs')
   }
 }
 

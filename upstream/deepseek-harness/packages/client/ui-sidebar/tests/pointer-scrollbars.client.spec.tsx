@@ -23,6 +23,7 @@ const COLUMN_WIDTH = 280
 const COLUMN_HEIGHT = 600
 
 const t: SidebarRootComponentProps['t'] = key => (en as Record<string, string>)[key] ?? key
+const navigateProductPanel: SidebarRootComponentProps['navigateProductPanel'] = () => {}
 /** The shell never reads the global hooks; the props share carries them regardless. */
 const neverHook = (() => { throw new Error('shell must not read global hooks') }) as never
 type AttentionSnapshot = Parameters<Parameters<SidebarRootComponentProps['useSessionStatus']>[0]>[0]
@@ -43,7 +44,8 @@ function mountColumn(): { column: HTMLElement; quiet: () => boolean } {
       drawer={false} animating={false}
       collapsed={false} width={300}
       useSessions={neverHook} useSessionStatus={useSessionStatus} useSessionRetainInfo={neverHook}
-      usePanelInfo={usePanelInfo} selectPanel={() => {}} usePanels={selector => selector([])} useEntryPins={selector => selector([])}
+      usePanelInfo={usePanelInfo} selectPanel={() => {}} navigateProductPanel={navigateProductPanel}
+      usePanels={selector => selector([])} useEntryPins={selector => selector([])}
       useEntryActions={selector => selector(false)} setPinned={vi.fn()}
       useShortcuts={selector => selector([])}
       useContextMenu={contextMenuHook()} useResource={useResource} useWorkspaces={neverHook}

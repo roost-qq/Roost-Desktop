@@ -316,7 +316,7 @@ test('前端渲染：安全防护页要有能点的开关，不是两行只读�
 })
 
 test('接线：进安全防护页要先拉 config，否则开关和输入框全是 disabled', () => {
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   /**
    * 面板按需拉配置，`security` 一开始不在名单里：开关与白名单框都挂着
    * `disabled: !config`，于是用户看到的是「点了没反应、填不进去」，
@@ -656,7 +656,7 @@ test('前端渲染：会话下拉标出「群 / 私聊」，且标题旁不再�
  */
 test('样式：CSS 里不许出现 ${（模板字符串插值）', async () => {
   const { readFileSync } = await import('node:fs')
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   const a = src.indexOf('const CSS = `') + 'const CSS = `'.length
   const b = src.indexOf('`', a)
   const css = src.slice(a, b)
@@ -676,7 +676,7 @@ test('样式：CSS 里不许出现 ${（模板字符串插值）', async () => {
  */
 test('样式：CSS 里不许出现 JS 风格的 // 注释', async () => {
   const { readFileSync } = await import('node:fs')
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   const tag = 'const CSS = `'
   const a = src.indexOf(tag) + tag.length
   const css = src.slice(a, src.indexOf('`', a))
@@ -689,7 +689,7 @@ test('样式：CSS 里不许出现 JS 风格的 // 注释', async () => {
 
 test('样式：条形不能依赖绝对定位（父规则一失效就会铺满整页）', async () => {
   const { readFileSync } = await import('node:fs')
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   const tag = 'const CSS = `'
   const a = src.indexOf(tag) + tag.length
   const css = src.slice(a, src.indexOf('`', a))
@@ -749,7 +749,7 @@ test('移除 ai-chat：portView 不再接受对端 URL，也不再有 sync 动�
   assert.equal(pv.kind, 'ok', '第二个参数即使传了也必须被忽略')
   assert.equal(pv.action, undefined)
   const { readFileSync } = await import('node:fs')
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   const a = src.indexOf('function portView(')
   const b = src.indexOf('function OverviewTab(', a)
   assert.doesNotMatch(src.slice(a, b), /ai-chat|gotUrl|action: 'sync'/)
@@ -1434,7 +1434,7 @@ test('页内页签：记忆页 / 主动搭话页各分四段，每段不超过 5
    * 三级导航要"像导航"，不是一排小标签（2026-11-27 主人要求）。
    * chip 是筛选标签的视觉，页内分区用 `.roost-subtab` 分段控件。
    */
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   assert.ok(!/className: 'roost-tabs'/.test(src), '旧的 chip 页签条类名不该再用')
   assert.equal((src.match(/className: 'roost-subtab'/g) || []).length, 4,
     '四处页内页签（聊天 / 群聊策略 / 记忆 / 主动搭话）都用分段控件样式')
@@ -1484,7 +1484,7 @@ test('页内页签：记忆页 / 主动搭话页各分四段，每段不超过 5
  * 这里补记忆页与主动搭话页，外加「没传 subHint 时落默认段」的渲染断言。
  */
 test('三级跳转：记忆页 / 主动搭话页也接住 subHint，默认落第一段', () => {
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   /** 两个组件都要有同样的消费句；数出现次数而不是只看包含，防止只改了一处 */
   const guard = "if (subHint && VIEWS.some(([id]) => id === subHint)) setView(subHint)"
   assert.equal(src.split(guard).length - 1, 3,
@@ -1586,7 +1586,7 @@ test('群聊策略 09 卡：引用开关 / 引用概率 / 撤回开关都渲染�
 })
 
 test('群聊策略页：翻聊天记录那张卡的入口真能打开设置弹窗', () => {
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   // 弹窗分支必须真的挂上，不能只有按钮没有内容
   assert.match(src, /lookOpen\s*\?\s*h\(PageModal, \{ title: '翻聊天记录'/, '弹窗分支要在')
   assert.ok(src.includes('h(LookSettings, { config, put, busy })'), '弹窗内容要挂 LookSettings')
@@ -1844,7 +1844,7 @@ test('忽略词清空 = 恢复默认 /，不是「什么都不忽略」', () => 
    * 存 `[]` 会把默认的 `/` 一起关掉：群里有人发 `/xxx` 就会当普通聊天进模型。
    * 提示文案必须把这个语义说清，否则用户以为「清空 = 谁都不忽略」。
    */
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   assert.ok(src.includes('清空 = 恢复默认'), '全局忽略词的提示要写明「清空 = 恢复默认」')
 })
 
@@ -1871,7 +1871,7 @@ test('不回应的人：只按 openid、主人豁免、规则能显示和移出'
 })
 
 test('群聊页接线：进页预拉 /chats，409 不清草稿', () => {
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   assert.ok(src.includes("once('chats', loadChats)"), '进群聊页要预拉会话列表')
   assert.ok(src.includes('r?.httpStatus !== 409'), '409 时不能清掉覆写草稿')
 })
@@ -1915,7 +1915,7 @@ test('后端缺口已接入：市场 / 模型 / 召回 / 心情历史 / 危险�
  *   3. 设置页那颗「账号迁移…」按钮还在，但改成跳页签而不是开弹窗
  */
 test('账号迁移是正式页签：正文渲染，不走弹窗', () => {
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   assert.ok(!src.includes("setPageModal('account')"), '账号迁移还留着弹窗入口')
   assert.ok(!HIDDEN_TABS.includes('account'), '账号迁移不该再是隐藏页')
 
@@ -2003,7 +2003,7 @@ test('页签顺序：权限排在设置左边', () => {
    * 只断言「两页都在」是不够的——顺序调错了测试照样绿，
    * 而页签顺序是用户每天都要扫一遍的东西。
    */
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   const caps = src.indexOf("['caps', '权限']")
   const config = src.indexOf("['config', '设置']")
   assert.ok(caps > 0, '找不到能力页签')
@@ -2192,7 +2192,7 @@ test('重设计：两层导航里 8 个可见页都可达', () => {
   const rt = makeReact()
   const mod = loadClient(rt.React)
 
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   for (const id of TABS) {
     assert.ok(src.includes("['" + id + "',"), `页签 ${id} 从 TABS 里消失了`)
   }
@@ -2225,7 +2225,7 @@ test('重设计：两层导航里 8 个可见页都可达', () => {
  * 输入框里没提交的内容、弹窗开关都还在，功能一条不少。
  */
 test('重设计：分节默认全展开，折叠不卸载任何功能元素', () => {
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   assert.ok(
     src.includes('.roost-sec.is-folded > *:not(.roost-sec-h){display:none}'),
     '折叠必须只用 CSS 隐藏，不能在 JS 里条件渲染掉 children',
@@ -2302,13 +2302,14 @@ test('向导：新装与升级两种文案都渲染得出来，链路对比不�
 
 test('向导：遮罩条件只看后端 needed，源码里不许自己拼判断', async () => {
   const { readFileSync } = await import('node:fs')
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
-  assert.ok(src.includes("if (st?.wizard?.needed)"), '缺全屏遮罩分支')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
+  assert.ok(src.includes("if (!embedded && st?.wizard?.needed)"), '缺普通页全屏遮罩分支')
+  assert.ok(!src.includes("if (embedded || st?.wizard?.needed)"), '嵌入页不能误开全屏遮罩')
   assert.ok(src.includes('h(SetupWizard,'), '遮罩必须挂向导组件')
   // 遮罩分支里不能把整棵面板树一起挂回去
   // 边界取「挂向导组件」而不是判断语句的下一行：根节点的 className 会随外观注入变
   // （个性化页的 `rootClass` / `rootStyle`），用字面量定位会一改就红。
-  const a = src.indexOf("if (st?.wizard?.needed)")
+  const a = src.indexOf("if (!embedded && st?.wizard?.needed)")
   const b = src.indexOf('h(SetupWizard', a)
   const block = src.slice(a, b)
   assert.ok(block.length < 500, '遮罩分支不该夹带面板正文')
@@ -2318,7 +2319,7 @@ test('向导：遮罩条件只看后端 needed，源码里不许自己拼判断'
 
 test('接入页：可点选项有独立样式，选中态看得出（不能和状态标签同款）', async () => {
   const { readFileSync } = await import('node:fs')
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   const tag = 'const CSS = `'
   const a = src.indexOf(tag) + tag.length
   const css = src.slice(a, src.indexOf('`', a))
@@ -2339,7 +2340,7 @@ test('接入页：可点选项有独立样式，选中态看得出（不能和�
 
 test('向导：CSS 垂直居中且窄栏不裁掉按钮', async () => {
   const { readFileSync } = await import('node:fs')
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   const css = src.slice(src.indexOf('const CSS = `') + 'const CSS = `'.length,
     src.indexOf('`', src.indexOf('const CSS = `') + 'const CSS = `'.length))
   assert.match(css, /\.roost-wizard\{[^}]*align-items:center/, '卡片要垂直居中，否则大屏下半屏空白')
@@ -2384,7 +2385,7 @@ test('向导第 2 步：装 / 启动 / 指定目录都在本页，不把人支�
 
   // ④ 绑定目录的说明必须点明「目录里要已有 src/main.js」，否则用户会填空目录
   const { readFileSync } = await import('node:fs')
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   const a = src.indexOf('// 1 装好 Roost')
   const b = src.indexOf('// 2 一键直连', a)
   const block = src.slice(a, b)
@@ -2549,7 +2550,7 @@ test('4.1：人物页六节 01–06，人物墙 + 详情四栏 + 原三节 + 遗
   assert.ok(!txt.includes('删掉这条关系'), '关系在人物页只读，写操作留在记忆页')
 
   /** 搜名字输入框（placeholder 不进 textOf，查源码） */
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   assert.ok(src.includes("placeholder: '搜名字'"), '人物墙要有搜索框')
   /**
    * 2026-11-13：独立关系图撤掉，人物/实体/关系连线全部并进「记忆」页的
@@ -2736,7 +2737,7 @@ test('2.6：概览会话表收进 details，搜索 / 筛选 / 排序 / 分类一
   for (const must of ['全部时间', '最近更新', 'Token 用量', '全部']) {
     assert.ok(t.includes(must), `折叠后少了「${must}」`)
   }
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   assert.ok(src.includes('ov-pager'), '分页控件不许被压成一行摘要')
 })
 
@@ -2751,7 +2752,7 @@ test('2.6：排障页是正门，context 老链接仍可用，两颗打开面板
   assert.ok(ctx.includes('老链接 ?tab=context 的落脚点'), 'context 页没说清自己是老链接')
   assert.ok(ctx.includes('去「排障」页'), 'context 页要指回正门')
 
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   assert.ok(src.includes('打开面板看启动状态'), '第 2 步那颗要写清是看启动')
   assert.ok(src.includes('打开「主人与群组」'), '第 6 步那颗要写清直达主人名单')
 })
@@ -2796,7 +2797,7 @@ test('4.5：人格页把「旧记忆归谁」做成三个可选项，代码不�
    * （is_wakeup）、store 物理键（::p:）。截图里「人格隔离（4.5）」就是
    * 照着内部任务号写进 UI 的，用户看不懂也不该看到。
    */
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   assert.ok(!/title: '[^']*（\d+\.\d+）/.test(src), '面板标题带了路线图批次编号')
   assert.ok(!/title: '[^']*is_wakeup/.test(src), '面板标题带了官方字段名')
   assert.ok(!/title: '[^']*::p:/.test(src), '面板标题带了内部物理键记号')
@@ -2836,7 +2837,7 @@ test('5.1 Alt+K 全局查找：页名与中文别名都能搜到', () => {
   assert.deepEqual(mod.matchTabs('不存在的东西', TABS, GROUPS), []);
 
   /** 快捷键与面板都在 */
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   assert.ok(src.includes("e.altKey && (e.key === 'k' || e.key === 'K')"), '要监听 Alt+K');
   assert.ok(src.includes("e.key === 'Escape'"), 'Esc 要能关');
   assert.ok(src.includes("e.key === 'Enter'"), '回车要能跳');
@@ -2897,7 +2898,7 @@ test('查找 P0：排序按 label > 别名 > 描述，空查询按原序', () =>
 })
 
 test('查找 P0：入口在顶部导航，features.get 定义不丢，快切走 features.patch', () => {
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   assert.ok(src.includes("className: 'roost-nav-search'"), '一级导航要有查找按钮')
   assert.ok(src.includes('setFeatDefs(Array.isArray(r.features) ? r.features : [])'), 'features.get 的定义要留下')
   assert.ok(src.includes("quick('features.patch', { id: fid, on: next })"), '布尔快切必须走 features.patch')
@@ -2919,7 +2920,7 @@ test('查找 P1：行级项带归属页与锚点，同页同名去重', () => {
 })
 
 test('查找 P1：公共组件写锚点，切页后补扫 DOM，命中后聚焦', () => {
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   assert.ok(src.includes("'data-roost-setting': title ? settingRowId"), 'Sec 要带锚点')
   assert.ok(src.includes("'data-roost-setting': label ? settingRowId"), 'GRow 要带锚点')
   assert.ok(src.includes('scanSettingRows(body, tab)'), '切页后要扫当前页 DOM')
@@ -2970,7 +2971,7 @@ test('A8：Alt+K 支持按一级组名搜，列出组内全部页', () => {
  * 肉眼看不出来，只有把结构钉死才拦得住。
  */
 test('A7：一级组群聊并入「群与频道」，且老 id 留了别名', () => {
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   assert.match(src, /[{] id: 'channel', label: '群与频道'/, '一级组名要改')
   assert.doesNotMatch(src, /[{] id: 'group', label: '群聊'/, '群聊组应已并入，不该还在')
   assert.match(src, /tabs: \['groupchat', 'groupadmin', 'ch-home', 'ch-policy', 'ch-api', 'ch-diag'\]/,
@@ -3224,7 +3225,7 @@ test('5.2 排障页：级别 / 模块筛选与自动刷新开关', () => {
   const empty = textOf(expand(h(mod.LogsTab, { logs: [], auto: true }), rt))
   assert.ok(empty.includes('还没有日志'));
 
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   assert.ok(src.includes("localStorage.setItem('roost.logs.auto'"), '开关要记住');
   assert.ok(src.includes('if (!logAuto) return'), '关掉就不轮询');
 })
@@ -3277,7 +3278,7 @@ test('前端渲染：页头不再出现端口号与「通道」徽章', () => {
  * 但「有没有真的接上」必须能被反过来验证（否则删了接线测试还是绿的）。
  */
 test('页头开关：走 features.get / features.patch，id 与后端注册的一致', () => {
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   assert.match(src, /quick\('features\.get'\)/, '初值要来自 features.get')
   assert.match(src, /quick\('features\.patch'/, '点击要走 features.patch')
   assert.match(src, /'botEnabled'/, '总开关的 id 是 botEnabled（避开顶层 enabled 撞名）')
@@ -3326,7 +3327,7 @@ test('前端渲染：图库页有「起名用的模型」下拉、上传命名�
    * 模型下拉要等 `/gallery` 回来才渲染（首帧整块是「读着…」），所以这几条
    * 断言源码：文案、默认项、以及它存到哪个配置键。
    */
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   assert.match(src, /起名用的模型/, '要能单独挑一个视觉模型')
   assert.match(src, /跟随聊天模型/, '留空 = 跟随聊天模型，得写出来')
   assert.match(src, /captionModel: \{ provider: v \? p : ''/, '要存回 stickers.captionModel')
@@ -3353,7 +3354,7 @@ test('前端渲染：偷表情、贴表情入口都在，小黄脸码表页不�
   assert.ok(txt.includes('同步缓存图'), '手动同步的入口不能因为有了自动偷就被挤掉')
   assert.ok(txt.includes('贴表情'), '贴表情的开关要能看见')
 
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   /** 三个数字都要能改：只给开关不给参数，等于逼用户去手改 config.json */
   assert.match(src, /post: \{ maxPerDay: n \}/, '每天几次要能存')
   assert.match(src, /post: \{ chance: n \/ 100 \}/, '概率用百分比输入、存成 0~1')
@@ -3366,7 +3367,7 @@ test('前端渲染：偷表情、贴表情入口都在，小黄脸码表页不�
 })
 
 test('功能包页：ONNX 有独立安装区块，不再误跳语音页；开关能存', () => {
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   /** ONNX 三套各自的安装/取消/卸载 op 都接上了 */
   for (const op of [
     'onnx.install', 'onnx.cancel', 'onnx.uninstall',
@@ -3388,7 +3389,7 @@ test('功能包页：ONNX 有独立安装区块，不再误跳语音页；开关
 })
 
 test('记忆页：证据趋势/条数/出处明细可见（阶段1 算出的不能只躺在数据里）', () => {
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   /** 事实列表行：非默认趋势要标出来，多条证据要显条数 */
   assert.match(src, /const TREND_LABEL = \{ strengthening:/, '趋势档位标签要在事实列表可见')
   assert.match(src, /`\$\{evCount\} 条佐证`/, '多条证据要显条数')
@@ -3416,7 +3417,7 @@ test('视觉升级：所有页统一卡片底，数据页只多一层展示令�
     rt.reset()
     assert.ok(findInner(expand(mod.RoostPage(), rt)), `${tab} 页缺少正文容器`)
   }
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   assert.match(src, /\.roost-sec:not\(\.roost-plain\)\{[^}]*background:var\(--roost-card-fill,var\(--card-fill\)\)/,
     '卡片底只挂在真正的分节卡片上，.roost-plain 可显式退出')
   assert.equal(/\.is-data-view \.roost-sec\{/.test(src), false,
@@ -3428,7 +3429,7 @@ test('视觉升级：所有页统一卡片底，数据页只多一层展示令�
 })
 
 test('视觉升级：竖线与卡片底只走自选强调色，不落对方配色', () => {
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   const from = src.indexOf('/* ── 全局视觉升级')
   const to = src.indexOf('@media (prefers-reduced-motion:reduce){', from)
   assert.ok(from > 0 && to > from, '视觉升级样式块应该还在')
@@ -3461,7 +3462,7 @@ test('卡片背景偏好：默认 50%，颜色与透明度分开校验，坏字�
   assert.equal(p.cardBg.color, '', '非 hex 颜色不能进 CSS，防偏好 JSON 注入')
   assert.equal(p.cardBg.alpha, 100, '超范围透明度夹到 100')
   assert.equal(p.accent, 'teal', '坏字段不能把别的偏好一起丢掉')
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   assert.ok(src.includes("hint: '0% 完全不透明，100% 全透明；默认 50%'"),
     '滑杆文案必须是越高越透明，不能写成不透明度')
 })
@@ -3505,13 +3506,13 @@ test('卡片背景：根节点注入 --roost-card-fill，自定义颜色与透�
     '透明度 100 直接给 transparent，不留 color-mix 浮点残色')
   assert.match(clear.props.className, /card-transparent/,
     '全透明时加标记类，连边框和阴影一起撤掉')
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   assert.match(src, /\.roost-root\.card-transparent \.roost-sec:not\(\.roost-plain\),[\s\S]*?background:transparent;border-color:transparent;box-shadow:none\}/,
     '全透明类必须同时清掉背景、描边与投影，否则看着仍像有卡片')
 })
 
 test('扩展页管理 + 跟随主题：偏好放行 ext key，个性化页能排/藏，iframe 收到主题', () => {
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   /** 偏好校验放行 ext:<id> 且只认安全 key */
   assert.match(src, /const isPrefTabId = \(id\) =>[\s\S]*?\^ext:\[A-Za-z0-9_-\]\+\$/,
     '偏好要放行形如 ext:xxx 的安全 key')
@@ -3559,7 +3560,7 @@ test('G8 面板批量计划：按 scope 拆开、跳过无 id 事实、tier 白�
 })
 
 test('G8 面板：星图有批量入口且真调用 reviewMany/tierMany', () => {
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   assert.match(src, /const plan = batchPlan\(stars, kind, batchTier\)/, '按钮不能是死代码')
   assert.match(src, /await quick\(call\.op, call\.arg\)/, '必须真走 quick 通道')
   const rt = makeReact()
@@ -3592,7 +3593,7 @@ test('G8 面板：星图有批量入口且真调用 reviewMany/tierMany', () => 
 })
 
 test('视觉升级：所有下拉栏用圆角自定义下拉，弹层也圆角', () => {
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   assert.ok(!/h\('select'|<select\b/.test(src), '面板里不该再留原生下拉')
   assert.match(src, /\.roost-dropdown-pop\{[^}]*border-radius:10px/, '弹出层自己画且圆角')
   assert.match(src, /\.roost-dropdown-pop\{[\s\S]*?background:color-mix\(in srgb,var\(--accent\)/, '弹层底色跟自选强调色')
@@ -3749,7 +3750,7 @@ test('ConfirmModal：确认/取消回调可用（试运行弹窗依赖它）', (
 // ── 语音页：声音来源卡片网格（对标 aurabot，但保持单页） ──────────────
 
 test('语音页把所有声音来源做成卡片，且不分「发语音/听语音/扩展服务」小页', () => {
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   const start = src.indexOf('function TtsCard(')
   const end = src.indexOf('function ', start + 20)
   const card = src.slice(start, end === -1 ? src.length : end)
@@ -3770,7 +3771,7 @@ test('语音页把所有声音来源做成卡片，且不分「发语音/听语�
 })
 
 test('GPT 语音面板按扩展页面收敛字段与交互，但仍保持单页', () => {
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   // 语种从自由文本改成友好下拉（值和后端 langCode 对得上）
   assert.ok(src.includes('const GPT_LANGS = ['), '缺少语种清单')
   for (const id of ['zh', 'ja', 'en', 'auto', 'yue', 'ko']) {
@@ -3801,7 +3802,7 @@ test('GPT 语音面板按扩展页面收敛字段与交互，但仍保持单页'
 })
 
 test('已安装页每行有停用/卸载入口；市场 danger 按钮文字不发淡', () => {
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   /* 已安装页：data.rows 那一段（从「已装扩展」到「合计预算」）必须带两个动作 */
   const block = src.slice(src.indexOf("'已装扩展'"), src.indexOf('合计预算'))
   assert.ok(block.includes("setRevokeAsk(x.id)"), '已安装页缺停用入口')
@@ -3825,7 +3826,7 @@ test('已安装页每行有停用/卸载入口；市场 danger 按钮文字不�
 })
 
 test('装/卸扩展后立即重拉扩展页清单，不等整页刷新', () => {
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   assert.ok(src.includes('const reloadExtPages = useCallback(async () => {'),
     '扩展页清单要抽成可复用的刷新函数')
   const reload = src.slice(src.indexOf('const reloadExtPages'), src.indexOf('useEffect(() => { reloadExtPages() }'))
@@ -3853,7 +3854,7 @@ test('装/卸扩展后立即重拉扩展页清单，不等整页刷新', () => {
 })
 
 test('接入步骤：普通分节 + 状态徽章，不再有左侧圆圈和竖线轨道', () => {
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   // 主人 2026-11-24 明确不要这套进度条：长步骤会把 rail 拉断，反而更乱
   for (const gone of ['roost-node', 'roost-rail', 'roost-breathe', 'paddingLeft: 40']) {
     assert.equal(src.includes(gone), false, `不该再残留 ${gone}`)
@@ -3873,7 +3874,7 @@ test('接入步骤：普通分节 + 状态徽章，不再有左侧圆圈和竖�
 })
 
 test('目的引擎每日上限控件写 dailyMax（不是后端不读的 maxPerDay）', () => {
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8');
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8');
   const start = src.indexOf('每日上限 + 节奏预设');
   const end = src.indexOf('链路计数', start);
   assert.ok(start > 0 && end > start, '没找到目的引擎设置区');
@@ -3884,7 +3885,7 @@ test('目的引擎每日上限控件写 dailyMax（不是后端不读的 maxPerD
 });
 
 test('账本筛选/分页（P3）：筛选栏是平级块，列表用过滤后的数据源', () => {
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   assert.match(src, /const \[ledgerFilter, setLedgerFilter\] = useState\('all'\)/, '筛选 state 要在')
   assert.match(src, /const \[ledgerPage, setLedgerPage\] = useState\(0\)/, '分页 state 要在')
   assert.match(src, /ledgerPageRows\.map\(\(r\)/, '列表渲染必须用分页后的数据')
@@ -3898,7 +3899,7 @@ test('账本筛选/分页（P3）：筛选栏是平级块，列表用过滤后�
 });
 
 test('OutboundPolicyCard 不引用 PurposeStatusCard 的局部 Block（运行时 ReferenceError 回归）', () => {
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8');
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8');
   const start = src.indexOf('function OutboundPolicyCard');
   const end = src.indexOf('function AwakeTab', start);
   assert.ok(start > 0 && end > start, '没找到 OutboundPolicyCard');
@@ -3910,7 +3911,7 @@ test('OutboundPolicyCard 不引用 PurposeStatusCard 的局部 Block（运行时
 });
 
 test('闹钟追问：配置在主动搭话页，操作在自驱页，标题不重复且无过时指引', () => {
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8');
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8');
   const sec = src.indexOf("title: '她的小闹钟与追问'");
   const op = src.indexOf("'小闹钟：代她设一条 / 看待触发'");
   assert.ok(sec > 0, '主动搭话页的配置区要在');
@@ -3923,7 +3924,7 @@ test('闹钟追问：配置在主动搭话页，操作在自驱页，标题不�
 });
 
 test('出站策略：不写我方没做的扩展名，不抄对方空下拉', () => {
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8');
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8');
   const view = readFileSync(new URL('../src/outbound-panel-view.js', import.meta.url), 'utf8');
   const start = src.indexOf('function OutboundPolicyCard');
   const end = src.indexOf('function AwakeTab', start);
@@ -3940,7 +3941,7 @@ test('出站策略：不写我方没做的扩展名，不抄对方空下拉', ()
 });
 
 test('朋友白名单是独立 Sec，不埋在小闹钟与追问区里', () => {
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8');
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8');
   const start = src.indexOf("h(Sec, { n: '06', title: '也可以主动搭话的朋友' }");
   assert.ok(start > 0, '朋友白名单要独立成 Sec');
   const end = src.indexOf("h(Sec, { n: '07', title: '群聊主动", start);
@@ -3952,7 +3953,7 @@ test('朋友白名单是独立 Sec，不埋在小闹钟与追问区里', () => {
 });
 
 test('目的引擎开关是显眼状态条（独立 Banner 组件）', () => {
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8');
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8');
   const start = src.indexOf('function PurposeEngineBanner');
   assert.ok(start > 0, '要有独立 Banner 组件');
   const end = src.indexOf('function PurposeStatusCard', start);
@@ -3965,7 +3966,7 @@ test('目的引擎开关是显眼状态条（独立 Banner 组件）', () => {
   assert.ok(!/h\('input',\s*\{\s*type: 'checkbox'/.test(block), '不再是小 checkbox');
 });
 test('目的引擎横条在主动搭话页最顶，且默认开（未显式 false 即开）', () => {
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8');
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8');
   const def = src.indexOf('function PurposeEngineBanner');
   assert.ok(def > 0, '要有独立横条组件');
   const banner = src.slice(def, src.indexOf('function PurposeStatusCard', def));
@@ -4051,7 +4052,7 @@ test('自驱页：拆成六张语义卡，状态用胶囊，原有操作一条�
   for (const label of ['保存种子', '看会选哪个', '立项（想一轮）', '推进一步', '三段决策', '决策链', '看账本']) {
     assert.ok(txt.includes(label), `原有操作「${label}」不能因为重排而丢掉`)
   }
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   const body = src.slice(src.indexOf('function AutotelicCard'), src.indexOf('function OutboundPolicyCard'))
   assert.match(body, /h\(Pill, \{ tone: c\.enabled \? 'ok' : '' \}/, '总开关状态要用胶囊，不用裸文本')
   assert.ok(!/borderTop: '1px solid var\(--line-soft\)'/.test(body), '内联分隔线要换成语义 class')
@@ -4068,7 +4069,7 @@ test('设置页：聊天命令卡把开关与逐条勾选接到 commands 配置'
   assert.ok(txt.includes('群里直接发 /model、/dstatus'), '命令卡要出现在设置页正文')
   assert.ok(txt.includes('改完要重连一次才重新上报到框架'), '要说明重连才生效，不能让人以为立刻生效')
 
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   const card = src.slice(src.indexOf('function CommandCard'), src.indexOf('function ConfigTab'))
   assert.ok(card.includes("get('/panel/chat-commands')"), '清单和框架回执要从后端只读接口取')
   assert.ok(card.includes('saveCfg({ commands: { enabled: next.enabled, disabled: next.disabled } })'),
@@ -4167,7 +4168,7 @@ test('设置页：配置全文收进弹窗，页面上不再铺 textarea', () =>
 })
 
 test('设置页弹窗：有未保存改动时只提示不关；点段名会先开弹窗再定位', () => {
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   assert.ok(src.includes("h(PageModal, { title: '配置全文', onClose: closeJson }"),
     '配置全文要用面板同款弹窗')
   const close = src.slice(src.indexOf('const closeJson = () => {'), src.indexOf('const doSave'))
@@ -4179,7 +4180,7 @@ test('设置页弹窗：有未保存改动时只提示不关；点段名会先�
 })
 
 test('三级跳转：goTab 能带子页签，且提示只对刚跳到的那一页有效', () => {
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   assert.ok(src.includes('const goTab = useCallback((id, sub) => {'),
     '要有统一的二级 + 三级跳转入口')
   assert.ok(src.includes('setTabHint(sub ? { tab:'),
@@ -4335,7 +4336,7 @@ test('前端渲染：04 段有「导出诊断包」，并说清和「复制」�
 });
 
 test('称呼（T4）：面板分「通用 / 这个群」两栏，且走 persona.address 不混进档案 patch', () => {
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   assert.ok(src.includes("'称呼（通用）'"), '要有通用称呼一栏')
   assert.ok(src.includes("'这个群里的称呼'"), '要有本群称呼一栏')
   assert.match(src, /quick\('persona\.address', \{ key, scope: '\*', value/, '通用称呼走 persona.address')
@@ -4513,7 +4514,7 @@ test('触屏 Dropdown：滚动锁与外部关闭监听真的挂上、关弹窗�
 })
 
 test('移动端适配护栏：底部弹窗/触控口径/身份卡/图谱 pointer', () => {
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   for (const m of [
     '.cap-modal.roost-sheet', 'env(safe-area-inset-bottom)', 'min-height:44px',
     '@media (hover:none),(pointer:coarse)', 'font-size:16px', '.pv-name-sec{',
@@ -4535,7 +4536,7 @@ test('移动端适配护栏：底部弹窗/触控口径/身份卡/图谱 pointer
 })
 
 test('未发版复核护栏：情绪保留键/列表刷新、地址归一、身份卡透明、拖拽卸载', () => {
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   for (const m of [
     "'__proto__', 'constructor', 'prototype']",
     'key.startsWith(\'__\') || EMO_RESERVED.includes(key)',
@@ -4557,7 +4558,7 @@ test('密钥路径在面板上都有中文名（后端回的是 tts.apiKey 这�
    * 以后新增一个密钥路径，忘了配中文名就会退化成 `xxx.yyy`，这条测试会红。
    */
   const cfg = readFileSync(new URL('../src/config.js', import.meta.url), 'utf8')
-  const client = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const client = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   const paths = [...cfg.matchAll(/secret: \[([^\]]+?)\]/g)]
     .map((m) => m[1].split(',').map((s) => s.trim().replace(/^'|'$/g, '')).join('.'))
   assert.ok(paths.length >= 8, '没解析到 SECRET_IDENTITY，正则可能失效')
@@ -4567,7 +4568,7 @@ test('密钥路径在面板上都有中文名（后端回的是 tts.apiKey 这�
 })
 
 test('群管页：七块齐全，写入都带确认，成员来源要说清', () => {
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   const start = src.indexOf('function GroupAdminTab(')
   const body = src.slice(start, src.indexOf('function ChatsTab(', start))
 

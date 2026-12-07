@@ -1,0 +1,490 @@
+{
+  "schemaVersion": 1,
+  "candidateProductRelease": "0.2.0-beta.1",
+  "recordedDate": "2026-12-08",
+  "recordedAt": "2026-12-07T18:40:29.888Z",
+  "rules": {
+    "defaultStatus": "pending",
+    "passedRequiresEvidence": true,
+    "uiDoesNotProveRuntime": true,
+    "eightHourRunIsSeparate": true,
+    "realQqSendIsSeparate": true
+  },
+  "items": [
+    {
+      "id": "workbench-status-layers",
+      "group": "workbench",
+      "label": "工作台分别显示配置、检查时间、来源和需要处理项",
+      "status": "pending",
+      "evidence": [],
+      "automationEvidence": [
+        "reports/phase2-shared-final-20261207.log",
+        "reports/phase2-product-final-20261207.log",
+        "reports/history/before-qq-autostart-fix-20261208/phase2-candidate-gui-selfcheck-20261207.json"
+      ],
+      "notes": "The final artifact visibly showed the response card enabled and the inherited model target. Earlier complete artifact evidence showed versions, health checkedAt and offline actions, but was not relabeled to the final hash; complete final-artifact status presentation remains pending."
+    },
+    {
+      "id": "unified-navigation",
+      "group": "navigation",
+      "label": "桌面托管模式只有一套一级导航",
+      "status": "passed",
+      "verifiedAt": "2026-12-07T18:40:29.888Z",
+      "evidence": [
+        "reports/phase2-candidate-gui-selfcheck-20261207.json",
+        "reports/phase2-gui-isolated-20261207T183536472Z-22466960c178.json"
+      ],
+      "automationEvidence": [
+        "reports/phase2-plugins-entry-sidebar-final-tests-tsc-20261208.log",
+        "reports/phase2-plugins-entry-built-integration-fixed-20261208.log",
+        "reports/phase2-candidate-gui-selfcheck-20261207.json"
+      ],
+      "notes": "Actual current packaged GUI showed one nine-entry sidebar including 插件管理 after 模型. The direct native plugins page and navigation reentry were checked with synthetic workspace data. Final user acceptance remains pending."
+    },
+    {
+      "id": "legacy-entry-coverage",
+      "group": "navigation",
+      "label": "旧功能均有映射和可达兼容入口",
+      "status": "pending",
+      "evidence": [],
+      "automationEvidence": [
+        "reports/phase2-client-modularization-final-20261207.log",
+        "reports/phase2-client-legacy-final-20261207.log",
+        "reports/phase2-client-bundle-smoke-final-20261207.log",
+        "reports/history/before-qq-autostart-fix-20261208/phase2-candidate-gui-selfcheck-20261207.json"
+      ],
+      "notes": "Route mapping, frozen exports, and embedded legacy entry behavior pass automatically; every legacy page still needs GUI reachability review."
+    },
+    {
+      "id": "setup-wizard-save-check",
+      "group": "setup",
+      "label": "统一向导分步保存与检测结果独立且可恢复",
+      "status": "passed",
+      "verifiedAt": "2026-12-07T20:35:31.3979243+08:00",
+      "evidence": [
+        "reports/history/before-qq-autostart-fix-20261208/phase2-candidate-gui-selfcheck-20261207.json",
+        "reports/phase2-gui-isolated-20261207T123153189Z-2133e317c31b.json"
+      ],
+      "automationEvidence": [
+        "reports/phase2-root-tests-final-20261207.log",
+        "reports/phase2-routes-final-20261207.log",
+        "reports/phase2-product-final-20261207.log",
+        "reports/history/before-qq-autostart-fix-20261208/phase2-candidate-gui-selfcheck-20261207.json"
+      ],
+      "notes": "Historical fix1 evidence restored Environment saved/check-passed and Model skipped independently. Current-source package/artifact and limited GUI evidence cover the QQ step 03 automatic-start path; broader wizard acceptance remains pending."
+    },
+    {
+      "id": "first-run-and-existing-config",
+      "group": "setup",
+      "label": "新用户流程可闭环且老用户配置不被重填或清空",
+      "status": "pending",
+      "evidence": [],
+      "automationEvidence": [
+        "reports/phase2-root-tests-final-20261207.log",
+        "reports/phase2-routes-final-20261207.log"
+      ],
+      "notes": "Preflight and onboarding conflict helpers pass; no real clean first run or existing user configuration upgrade was performed."
+    },
+    {
+      "id": "model-provider-management",
+      "group": "models",
+      "label": "供应商、凭据、模型选择和按模型 effort 能力可用",
+      "status": "pending",
+      "evidence": [],
+      "automationEvidence": [
+        "reports/phase2-routes-final-20261207.log",
+        "reports/phase2-product-final-20261207.log",
+        "reports/phase2-keyless-web-20261207.log",
+        "reports/phase2-dsh-core-regression-20261207.log",
+        "reports/history/before-qq-autostart-fix-20261208/phase2-candidate-gui-selfcheck-20261207.json"
+      ],
+      "notes": "Model revision, UI unit paths and keyless replay pass. The final GUI showed the inherited deepseek-official/deepseek-flash target without a model call, but did not perform an actual model selection save. No real provider account, quota or paid request was verified."
+    },
+    {
+      "id": "qq-registration",
+      "group": "connections",
+      "label": "实际 QQ 注册任务轮询、替换和过期隔离正确",
+      "status": "pending",
+      "evidence": [],
+      "automationEvidence": [
+        "reports/phase2-routes-final-20261207.log",
+        "reports/phase2-shared-final-20261207.log",
+        "reports/phase2-product-final-20261207.log",
+        "reports/phase2-qq-autostart-lifecycle-20261208.log",
+        "reports/phase2-qq-autostart-product-integration-20261208.log",
+        "reports/phase2-qq-autostart-built-integration-20261208.log",
+        "reports/phase2-qq-autostart-agent-receipt-20261208.json",
+        "reports/phase2-qq-autostart-package-20261208.log",
+        "reports/phase2-candidate-artifact.json",
+        "reports/phase2-candidate-gui-selfcheck-20261207.json"
+      ],
+      "notes": "Task polling/replacement logic is unit-tested. Current-source evidence covers lifecycle 8/8, product integration 13/13 and built integration 9/9; the source-focused 11/11 and built replay 2/2 counts are agent-reported through the receipt. The current package and artifact passed, and packaged GUI confirmed step 03 autostart/readiness and reentry. No QR scan, account detection, online login, receive/send or expiry acceptance was performed, so this P0 item remains pending."
+    },
+    {
+      "id": "direct-link-owner",
+      "group": "connections",
+      "label": "直连自测和主人绑定状态分别准确显示",
+      "status": "pending",
+      "evidence": [],
+      "automationEvidence": [
+        "reports/phase2-routes-final-20261207.log",
+        "reports/phase2-shared-final-20261207.log",
+        "reports/phase2-product-final-20261207.log",
+        "reports/history/before-qq-autostart-fix-20261208/phase2-candidate-gui-selfcheck-20261207.json"
+      ],
+      "notes": "Status and owner-binding data paths are tested; actual direct-link self-test and user account binding remain pending."
+    },
+    {
+      "id": "response-permissions",
+      "group": "policy",
+      "label": "响应、主人、群会话例外和工具权限读写与继承正确",
+      "status": "pending",
+      "evidence": [],
+      "automationEvidence": [
+        "reports/phase2-routes-final-20261207.log",
+        "reports/phase2-product-final-20261207.log",
+        "reports/history/before-qq-autostart-fix-20261208/phase2-candidate-gui-selfcheck-20261207.json"
+      ],
+      "notes": "Server response/permission reads and UI unit behavior pass. GUI follow-up still requires the owner/group status and management fix, then actual exceptions and tool authorization require final GUI and real-service evidence."
+    },
+    {
+      "id": "persona-memory",
+      "group": "content",
+      "label": "人设与记忆高频读写、范围和分页查询正确",
+      "status": "pending",
+      "evidence": [],
+      "automationEvidence": [
+        "reports/phase2-routes-final-20261207.log",
+        "reports/phase2-shared-final-20261207.log",
+        "reports/phase2-product-final-20261207.log",
+        "reports/history/before-qq-autostart-fix-20261208/phase2-candidate-gui-selfcheck-20261207.json"
+      ],
+      "notes": "Revisioned persona, scope, fact, search and fast-page tests pass. Synthetic persona/memory recovery was observed on the prior artifact hash and remains valid only for that hash; a final-artifact recheck and real user-data check remain pending."
+    },
+    {
+      "id": "diagnostics-settings",
+      "group": "operations",
+      "label": "诊断、设置、备份和高级兼容入口完整",
+      "status": "pending",
+      "evidence": [],
+      "automationEvidence": [
+        "reports/phase2-routes-final-20261207.log",
+        "reports/phase2-shared-final-20261207.log",
+        "reports/phase2-product-final-20261207.log",
+        "reports/history/before-qq-autostart-fix-20261208/phase2-candidate-gui-selfcheck-20261207.json"
+      ],
+      "notes": "Diagnostics, settings, privacy redaction and factory units pass. The prior complete GUI artifact showed real versions and health; this final artifact was not rechecked after user activity began, and GUI export remains pending."
+    },
+    {
+      "id": "revision-conflict",
+      "group": "data-integrity",
+      "label": "并发修改被 revision 拒绝且草稿保留",
+      "status": "passed",
+      "verifiedAt": "2026-12-07T20:35:31.3979243+08:00",
+      "evidence": [
+        "reports/history/before-qq-autostart-fix-20261208/phase2-candidate-gui-selfcheck-20261207.json",
+        "reports/phase2-routes-final-20261207.log",
+        "reports/phase2-product-gui-fixes-20261207.log"
+      ],
+      "automationEvidence": [
+        "reports/phase2-routes-final-20261207.log",
+        "reports/phase2-shared-final-20261207.log",
+        "reports/phase2-product-final-20261207.log",
+        "reports/history/before-qq-autostart-fix-20261208/phase2-candidate-gui-selfcheck-20261207.json"
+      ],
+      "notes": "Final routes and product tests cover persona, scope, fact, model, and onboarding revision rejection with draft retention. The final synthetic-root GUI preserved the externally edited persona marker without overwriting it; earlier integrated GUI evidence exercised the real 409 draft-retention path."
+    },
+    {
+      "id": "request-scope-stale-results",
+      "group": "async",
+      "label": "切页、切范围、换查询后旧响应不覆盖新视图",
+      "status": "passed",
+      "verifiedAt": "2026-12-07T20:25:59.7552694+08:00",
+      "evidence": [
+        "reports/phase2-shared-final-20261207.log",
+        "reports/phase2-client-modularization-final-20261207.log",
+        "reports/phase2-product-gui-fixes-20261207.log"
+      ],
+      "automationEvidence": [
+        "reports/phase2-shared-final-20261207.log",
+        "reports/phase2-client-legacy-final-20261207.log",
+        "reports/phase2-client-modularization-final-20261207.log"
+      ],
+      "notes": "Final source tests confirm page/scope generations reject late responses, old keys cannot replace newer results, dirty target changes cannot carry a prior draft, and navigation never falls back to the current model page."
+    },
+    {
+      "id": "dirty-form-coordination",
+      "group": "data-integrity",
+      "label": "未保存编辑可保存、放弃或继续且失败不丢文稿",
+      "status": "passed",
+      "verifiedAt": "2026-12-07T20:35:31.3979243+08:00",
+      "evidence": [
+        "reports/history/before-qq-autostart-fix-20261208/phase2-candidate-gui-selfcheck-20261207.json",
+        "reports/phase2-product-gui-fixes-20261207.log",
+        "reports/phase2-client-modularization-final-20261207.log"
+      ],
+      "automationEvidence": [
+        "reports/phase2-shared-final-20261207.log",
+        "reports/phase2-product-final-20261207.log",
+        "reports/phase2-client-modularization-final-20261207.log",
+        "reports/history/before-qq-autostart-fix-20261208/phase2-candidate-gui-selfcheck-20261207.json"
+      ],
+      "notes": "Final lifecycle tests prove save/discard leave once and failure retains the draft. The integrated GUI evidence exercised save/discard/continue, 409 retention, and failed-save exit protection; the final candidate preserved the synthetic draft marker across restart."
+    },
+    {
+      "id": "phase1-regression",
+      "group": "regression",
+      "label": "第一期 effort、轮次、qq_send、连续输入和工具审批回归通过",
+      "status": "pending",
+      "evidence": [],
+      "automationEvidence": [
+        "reports/phase2-root-tests-final-20261207.log",
+        "reports/phase2-core-regression-20261207.log",
+        "reports/phase2-dsh-core-regression-20261207.log"
+      ],
+      "notes": "Frozen source bytes plus 67 effort/turn and 13 request-error/post-send checks pass; real continuous QQ input, multi-step tools, and approvals remain user-run."
+    },
+    {
+      "id": "clean-isolated-startup",
+      "group": "gui",
+      "label": "干净隔离数据根完成 GUI 主流程自查",
+      "status": "pending",
+      "evidence": [],
+      "automationEvidence": [
+        "reports/phase2-root-tests-final-20261207.log",
+        "reports/history/before-qq-autostart-fix-20261208/phase2-candidate-gui-selfcheck-20261207.json",
+        "reports/phase2-candidate-gui-selfcheck-20261207.json"
+      ],
+      "notes": "The current artifact was observed in a fresh isolated root for the QQ account step 03 automatic-start path and exited normally with exact-process count zero. Broader versions/health, empty-memory, theme, diagnostic, model and content GUI coverage remains bound to historical artifact hashes and is not relabeled; this P0 item remains pending."
+    },
+    {
+      "id": "existing-data-startup",
+      "group": "gui",
+      "label": "用户旧数据快照启动后原模型、账号、人设、记忆和会话可用",
+      "status": "pending",
+      "evidence": [],
+      "automationEvidence": [],
+      "notes": "No user data snapshot was opened. Migration, copying, and deletion of real credentials remain outside this evidence set."
+    },
+    {
+      "id": "desktop-size-1024x720",
+      "group": "accessibility",
+      "label": "1024x720 下主流程完整且可滚动",
+      "status": "pending",
+      "evidence": [],
+      "automationEvidence": [
+        "reports/phase2-product-final-20261207.log",
+        "reports/history/before-qq-autostart-fix-20261208/phase2-candidate-gui-selfcheck-20261207.json"
+      ],
+      "notes": "An old-candidate GUI check passed at 635x800 responsive size. Exact 1024x720 remains unverified and cannot be inferred from the smaller viewport."
+    },
+    {
+      "id": "windows-scaling",
+      "group": "accessibility",
+      "label": "Windows 125% 和 150% 缩放下无关键截断",
+      "status": "pending",
+      "evidence": [],
+      "automationEvidence": [
+        "reports/phase2-product-final-20261207.log"
+      ],
+      "notes": "A layout unit covers limited zoom behavior; Windows 125% and 150% system scaling still requires GUI measurement."
+    },
+    {
+      "id": "keyboard-focus-status",
+      "group": "accessibility",
+      "label": "键盘可达、焦点可见且状态不只依赖颜色",
+      "status": "pending",
+      "evidence": [],
+      "automationEvidence": [
+        "reports/history/before-qq-autostart-fix-20261208/phase2-candidate-gui-selfcheck-20261207.json"
+      ],
+      "notes": "No dedicated assembled-GUI keyboard/focus/status review was recorded."
+    },
+    {
+      "id": "performance-budget",
+      "group": "performance",
+      "label": "同机同库对比首页可操作时间和空闲资源在预算内",
+      "status": "pending",
+      "evidence": [],
+      "automationEvidence": [],
+      "notes": "No same-machine/same-database startup and idle-resource measurement was recorded."
+    },
+    {
+      "id": "eight-hour-stability",
+      "group": "stability",
+      "label": "普通无模型任务连续运行至少 8 小时且资源无持续增长",
+      "status": "pending",
+      "evidence": [],
+      "automationEvidence": [],
+      "notes": "Automatic tests and short packaging runs cannot replace the required eight-hour soak."
+    },
+    {
+      "id": "diagnostic-export-privacy",
+      "group": "privacy",
+      "label": "诊断导出预览且无凭据、聊天或记忆正文泄露",
+      "status": "pending",
+      "evidence": [],
+      "automationEvidence": [
+        "reports/phase2-shared-final-20261207.log",
+        "reports/phase2-product-final-20261207.log",
+        "reports/history/before-qq-autostart-fix-20261208/phase2-candidate-gui-selfcheck-20261207.json"
+      ],
+      "notes": "Whitelist/redaction unit tests pass; preview and export through the assembled GUI remain pending."
+    },
+    {
+      "id": "candidate-artifact-integrity",
+      "group": "release",
+      "label": "0.2.0-beta.1 安装器、ASAR、metadata、seed 和冻结源码实际字节通过",
+      "status": "passed",
+      "verifiedAt": "2026-12-07T12:53:36.221Z",
+      "evidence": [
+        "reports/history/before-qq-autostart-fix-20261208/phase2-candidate-artifact.json",
+        "reports/phase2-package-config-envelope-host-20261207.log"
+      ],
+      "automationEvidence": [
+        "reports/phase2-candidate-artifact-pre-gui-fixes-20261207.json",
+        "reports/history/before-qq-autostart-fix-20261208/phase2-candidate-artifact.json",
+        "reports/phase2-package-singlewriter-20261207.log",
+        "reports/phase2-package-gui-fixes-host-20261207.log",
+        "reports/phase2-package-config-envelope-host-20261207.log"
+      ],
+      "notes": "Current artifact integrity passed with installer e7af6984/app.asar 006787c0, 38 packaged sources, 27 client modules, 185 critical payload files, 147 independently verified seed files and frozen Phase 1 bytes. This P0 privacy item remains pending because diagnostic export and data-boundary acceptance were not performed."
+    },
+    {
+      "id": "manual-upgrade-and-install",
+      "group": "release",
+      "label": "手动升级、安装、卸载和恢复流程经用户验证",
+      "status": "pending",
+      "evidence": [],
+      "automationEvidence": [],
+      "notes": "The current candidate installer exists, but it was not installed, upgraded, uninstalled, restored, rolled back, or checked for signing trust."
+    },
+    {
+      "id": "real-qq-send",
+      "group": "live-service",
+      "label": "用户显式选择目标并确认后完成真实 QQ 收发验证",
+      "status": "pending",
+      "evidence": [],
+      "automationEvidence": [],
+      "notes": "No real QQ receive/send was attempted. Automated mocks and route tests cannot satisfy this P0 item."
+    }
+  ],
+  "automationSummary": {
+    "status": "partial",
+    "evidenceIndex": "reports/phase2-automation-evidence-20261207.json",
+    "scope": "plugins-entry-fix-current-source",
+    "currentCandidateRerun": true,
+    "pluginsEntryFix": {
+      "status": "selfcheck-passed-limited-user-acceptance-pending",
+      "behavior": "Sidebar 插件管理 directly opens native Roost #plugins with installed plugins and market tabs.",
+      "delegatedImplementation": "DeepSeek subagent Bohr",
+      "sourceFocused": {
+        "status": "passed",
+        "passed": 35,
+        "total": 35,
+        "evidence": "reports/phase2-plugins-entry-agent-tests-20261208.log"
+      },
+      "sidebar": {
+        "status": "passed",
+        "passed": 9,
+        "total": 9,
+        "evidence": "reports/phase2-plugins-entry-sidebar-final-tests-tsc-20261208.log"
+      },
+      "webProxy": {
+        "status": "passed",
+        "passed": 40,
+        "total": 40,
+        "evidence": "reports/phase2-plugins-entry-proxy-focused-20261208.log"
+      },
+      "regression": {
+        "status": "passed",
+        "passed": 15,
+        "total": 15,
+        "evidence": "reports/phase2-plugins-entry-qq-regression-20261208.log"
+      },
+      "builtIntegration": {
+        "status": "passed",
+        "passed": 14,
+        "total": 14,
+        "evidence": "reports/phase2-plugins-entry-built-integration-fixed-20261208.log"
+      },
+      "sourceAudit": "reports/phase2-plugins-entry-source-audit-20261208.json",
+      "initialGuiFailure": "reports/phase2-plugins-entry-initial-gui-20261208.json",
+      "frameLoadFailure": "reports/phase2-plugins-entry-sidebar-gui-20261208.json",
+      "frameLoadReproduction": "reports/phase2-plugins-entry-proxy-repro-20261208.log",
+      "resolution": "Added the missing sidebar panel identity and a narrow fixed plugins-fragment allowance at the HTML entry. Sidebar and desktop shell bundles are included in artifact hash verification.",
+      "packageLog": "reports/phase2-plugins-entry-fragment-package-20261208.log",
+      "artifact": "reports/phase2-candidate-artifact.json",
+      "gui": "reports/phase2-candidate-gui-selfcheck-20261207.json"
+    },
+    "packageBuildGate": {
+      "status": "passed",
+      "passed": 10,
+      "failed": 0,
+      "skipped": 0,
+      "total": 10,
+      "evidence": "reports/phase2-plugins-entry-fragment-package-20261208.log",
+      "scope": "plugins-entry-fix-current-source",
+      "candidateArtifactProduced": true,
+      "finalCandidate": true,
+      "currentSourceApplicable": true
+    },
+    "packageRuntimeAssembly": {
+      "status": "passed",
+      "candidateArtifactProduced": true,
+      "postPackageSmoke": "passed",
+      "offlinePluginInstallRemove": "passed",
+      "roostStatusHttp": 200,
+      "clientGraphEntries": 57,
+      "evidence": "reports/phase2-plugins-entry-fragment-package-20261208.log",
+      "buildRoot": "staging/phase2-plugins-entry-fragment-build-20261208-021807",
+      "buildContext": "reports/phase2-plugins-entry-build-context-20261208.json",
+      "scope": "plugins-entry-fix-current-source",
+      "finalCandidate": true,
+      "currentSourceApplicable": true
+    },
+    "candidateArtifactVerification": {
+      "status": "passed",
+      "artifactVerifierStatus": "passed",
+      "evidence": "reports/phase2-candidate-artifact.json",
+      "verifierLog": "reports/phase2-plugins-entry-fragment-artifact-verify-20261208.log",
+      "scope": "plugins-entry-fix-current-source",
+      "recordedAt": "2026-12-07T18:34:45.268Z",
+      "completedAt": "2026-12-07T18:34:56.783Z",
+      "candidateArtifactProduced": true,
+      "finalCandidate": true,
+      "currentPackage": true,
+      "currentCandidateRerun": true,
+      "currentSourceApplicable": true,
+      "supersededBySourceChanges": false,
+      "requiredSourceCoverageVersion": 2,
+      "sourceCoverageVersion": 2,
+      "version": 2,
+      "packagedSourceCount": 41,
+      "clientSourceFileCount": 27,
+      "includesContentPanels": true,
+      "allListedFilesMatched": true,
+      "installerSha256": "b65c95b4ffb2f267f2dcdab406ea4dfaaa92e110c450195b2d265ab65b38596c",
+      "appAsarSha256": "6ed4712983087fad3e81b69c32680410046803a360ea468c8ce83b999a774e57",
+      "executableSha256": "b12e10a2068e3a897eaba1b759e985c884d38451b236a821b1f7a70e7f69136c",
+      "criticalPayloadFileCount": 185,
+      "seedManagedFileCount": 147,
+      "seedIndependentlyVerified": true,
+      "phase1FrozenBytesMatch": true,
+      "artifactInputs": {
+        "installer": "staging/phase2-plugins-entry-fragment-build-20261208-021807/targets/win-x64/unsigned-artifacts/roost-desktop-0.2.0-beta.1-win-x64-unsigned.exe",
+        "winUnpacked": "staging/phase2-plugins-entry-fragment-build-20261208-021807/targets/win-x64/unsigned-artifacts/win-unpacked",
+        "sevenZip": ".tools/bin/7zip-1.0.0-win-x64-v2/bin/7za.exe"
+      }
+    },
+    "gui": {
+      "status": "passed-limited",
+      "evidence": "reports/phase2-candidate-gui-selfcheck-20261207.json"
+    },
+    "finalRebuild": {
+      "status": "passed",
+      "evidence": "reports/phase2-plugins-entry-fragment-package-20261208.log"
+    },
+    "p0": "6 passed / 20 pending / 0 blocked; not verified as a whole"
+  }
+}

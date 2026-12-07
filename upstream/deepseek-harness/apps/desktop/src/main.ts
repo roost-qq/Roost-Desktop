@@ -85,6 +85,8 @@ import {
   type DesktopProduct,
 } from './roost-product.ts'
 import { materializeRoostSeed } from './roost-seed.ts'
+import { desktopProductMetadata } from './roost/desktop-metadata.ts'
+import { DesktopRendererLeaveCoordinator, isDesktopRendererLeaveResponse } from './roost/renderer-leave.ts'
 
 let focusPrimaryWindow = (): void => {}
 let stopForRecovery = async (): Promise<void> => { await stopOperationReports() }
@@ -417,6 +419,7 @@ async function main(desktopProduct: DesktopProduct): Promise<void> {
   let hostEnvironment: NodeJS.ProcessEnv = process.env
   const prepareHostEnvironment = async (): Promise<void> => { hostEnvironment = await loginShell }
   let quitting = false
+  let quitAttempt: Promise<void> | undefined
   let startup: Promise<void> | undefined
   let workspaceRecovery: Promise<void> | undefined
   let mainWindow: BrowserWindow | undefined
@@ -1038,6 +1041,10 @@ async function main(desktopProduct: DesktopProduct): Promise<void> {
     assertProductSender(event)
     return readDeviceInfo()
   })
+  ipcMain.handle(DESKTOP_IPC.productMetadata, (event) => {
+    assertProductSender(event)
+    return desktopProductMetadata(desktopProduct, app.getVersion())
+  })
   ipcMain.handle(DESKTOP_IPC.onboardingApiKey, async (event) => {
     assertProductSender(event)
     return (await readWelcomeState()).hasApiKey
@@ -1382,6 +1389,14 @@ async function main(desktopProduct: DesktopProduct): Promise<void> {
     // size directly, where the 1024 px PNG would be scaled down by GDI.
     ...(process.platform === 'win32' ? { icon: nativeImage.createFromPath(trayIconPath) } : {}),
   })
+  const rendererLeave = new DesktopRendererLeaveCoordinator()
+
+  ipcMain.handle(DESKTOP_IPC.rendererLeaveResponse, (event, response: unknown) => {
+    assertProductSender(event)
+    if (!isDesktopRendererLeaveResponse(response)) throw new Error('desktop renderer leave: invalid response')
+    if (!rendererLeave.respond(response)) throw new Error('desktop renderer leave: stale response')
+    return true
+  })
 
   if (process.platform === 'win32') {
     ipcMain.handle(DESKTOP_IPC.windowsMenu, (event, name: unknown, x: unknown, y: unknown) => {
@@ -1473,6 +1488,7 @@ async function main(desktopProduct: DesktopProduct): Promise<void> {
     window.on('closed', () => {
       if (mainWindow !== window) return
       mainWindow = undefined
+      rendererLeave.cancel()
       void textures.reset().catch((error: unknown) => { console.error('Shared texture cleanup failed', error) })
     })
     window.webContents.on('console-message', (details) => {
@@ -1493,6 +1509,7 @@ async function main(desktopProduct: DesktopProduct): Promise<void> {
       void textures.reset().catch((error: unknown) => { console.error('Shared texture cleanup after navigation failed', error) })
     })
     window.webContents.on('render-process-gone', (_event, details) => {
+      rendererLeave.cancel()
       void textures.reset().catch((error: unknown) => { console.error('Shared texture cleanup failed', error) })
       navigation = undefined
       if (!quitting && !window.isDestroyed() && details.reason !== 'clean-exit') {
@@ -1644,6 +1661,7 @@ async function main(desktopProduct: DesktopProduct): Promise<void> {
     quitting = true
     shuttingDown = true
     updateJournal?.action('quit-requested')
+    rendererLeave.dispose()
     quitConfirmation.dispose()
     backgroundNotice?.dispose()
     tray?.dispose()
@@ -1667,6 +1685,7 @@ async function main(desktopProduct: DesktopProduct): Promise<void> {
   app.on('before-quit', (event) => {
     if (shellInstallerOwnsQuit) {
       shuttingDown = true
+      rendererLeave.dispose()
       quitConfirmation.dispose()
       backgroundNotice?.dispose()
       updateJournal?.action('quit-requested')
@@ -1679,13 +1698,57 @@ async function main(desktopProduct: DesktopProduct): Promise<void> {
     }
     if (quitting) return
     event.preventDefault()
-    if (skipQuitConfirmation || sessionEnding) { finishQuit(); return }
-    void quitConfirmation.confirm().then((approved) => {
-      if (quitting || shellInstallerOwnsQuit) return
-      if (approved) { finishQuit(); return }
+    if (quitAttempt !== undefined) return
+    const restoreCancelledWelcome = (): void => {
       // A quit that started from closing the welcome window destroyed it; a cancelled quit needs it back.
       if (!enteredWorkspace && !recovery.active) void showWelcome().catch((error: unknown) => { reportFatal(error, 'main') })
-    }).catch((error: unknown) => { console.error(error); if (!quitting && !shellInstallerOwnsQuit) finishQuit() })
+    }
+    quitAttempt = (async () => {
+      try {
+        const window = mainWindow
+        if (isRoost && !sessionEnding && window !== undefined && !window.isDestroyed()) {
+          focusPrimaryWindow()
+          const approvedByRenderer = await rendererLeave.request((request) => {
+            if (window.isDestroyed() || window.webContents.isDestroyed()) {
+              throw new Error('desktop renderer leave: renderer unavailable')
+            }
+            window.webContents.send(DESKTOP_IPC.rendererLeaveRequest, request)
+          })
+          const rendererSurvived = !window.isDestroyed() && !window.webContents.isDestroyed()
+          if (!approvedByRenderer || !rendererSurvived || quitting || shellInstallerOwnsQuit) {
+            restoreCancelledWelcome()
+            return
+          }
+        }
+        if (skipQuitConfirmation || sessionEnding) { finishQuit(); return }
+        try {
+          const approved = await quitConfirmation.confirm()
+          if (quitting || shellInstallerOwnsQuit) return
+          if (approved) { finishQuit(); return }
+          restoreCancelledWelcome()
+        } catch (error) {
+          console.error(error)
+          if (!quitting && !shellInstallerOwnsQuit) finishQuit()
+        }
+      } catch (error) {
+        console.error('desktop renderer leave:', error)
+        rendererLeave.cancel()
+        restoreCancelledWelcome()
+        try {
+          await ordinaryMessageBox({
+            type: 'error',
+            title: currentDesktopLocale().messages.quitTitle,
+            message: currentDesktopLocale().messages.unknownError,
+            buttons: [currentDesktopLocale().messages.cancel],
+            cancelId: 0,
+          })
+        } catch (promptError) {
+          console.error('desktop renderer leave prompt:', promptError)
+        }
+      }
+    })().finally(() => {
+      if (!quitting) quitAttempt = undefined
+    })
   })
 
   mainWindow = createMainWindow()

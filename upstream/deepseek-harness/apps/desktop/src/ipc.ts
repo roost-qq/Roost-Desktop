@@ -8,6 +8,7 @@ import type { IpcMainInvokeEvent } from 'electron'
 import type { DesktopBrowserBridge } from '@deepseek-ai/dsh-client-ui-sidebar-browser/types'
 import type { DesktopFileDrag } from '@deepseek-ai/dsh-util-file-drag'
 import type { SharedTextureClientExport } from '@deepseek-ai/dsh-shared-texture/types'
+import type { DesktopProductMetadata } from './desktop-product-metadata.ts'
 
 /** IPC channel names kept private to the desktop application bundle. */
 export const DESKTOP_IPC = {
@@ -33,6 +34,9 @@ export const DESKTOP_IPC = {
   fileDragStart: 'dsh-desktop:file-drag-start',
   fileDragRelease: 'dsh-desktop:file-drag-release',
   deviceInfo: 'dsh-desktop:device-info',
+  productMetadata: 'dsh-desktop:product-metadata',
+  rendererLeaveRequest: 'dsh-desktop:renderer-leave-request',
+  rendererLeaveResponse: 'dsh-desktop:renderer-leave-response',
   localeBootstrap: 'dsh-desktop:locale-bootstrap',
   localeChanged: 'dsh-desktop:locale-changed',
   updatesChannelGet: 'dsh-desktop:updates-channel-get',
@@ -93,6 +97,22 @@ export interface DesktopUpdatePresentation {
   readonly configurationError?: DesktopChannelState['error']
 }
 
+export interface DesktopRendererLeaveRequest {
+  readonly requestId: string
+  readonly reason: 'quit'
+}
+
+export interface DesktopRendererLeaveResponse {
+  readonly requestId: string
+  readonly proceed: boolean
+}
+
+/** Renderer-owned dirty-state participation in a true application quit. */
+export interface DshDesktopRendererLeaveApi {
+  onRequest(listener: (request: DesktopRendererLeaveRequest) => void | boolean | Promise<boolean>): () => void
+  respond(requestId: string, proceed: boolean): Promise<boolean>
+}
+
 /** Product documents cannot supply update versions, package URLs, or installation authorization. */
 export interface DshDesktopProductApi {
   readonly fileActions: DesktopFileActions
@@ -106,6 +126,10 @@ export interface DshDesktopProductApi {
    * @returns `name=value` fields separated by `; `, with no hostname, user name, or serial number.
    */
   deviceInfo(): Promise<string>
+  /** Serialization-safe product identity; no paths, credentials, or lifecycle controls. */
+  productMetadata(): Promise<DesktopProductMetadata>
+  /** Dirty-state gate for a true quit; hides and renderer closes never emit it. */
+  readonly rendererLeave: DshDesktopRendererLeaveApi
   /**
    * Textures the Desktop Host presents in this window; see {@link SharedTextureClientExport}. Desktop-internal: frame
    * forwarding consumes it for the document's whole life, so plugins use frame forwarding instead.

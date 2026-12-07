@@ -97,6 +97,75 @@ it('reads the local machine description only from the application main frame', a
   expect(electron.contextBridge.exposeInMainWorld).toHaveBeenCalledWith('dshDesktop', { protocolVersion: 1 })
 })
 
+it('reads narrow product metadata only from the application main frame', async () => {
+  vi.stubGlobal('location', new URL('dsh-app://app/'))
+  electron.ipcRenderer.invoke.mockResolvedValue({
+    kind: 'roost',
+    desktopManaged: true,
+    appId: 'com.roost.desktop',
+    productName: 'Roost Desktop',
+    productRelease: '0.2.0-beta.1',
+    dshCoreVersion: '0.2.3-alpha.3',
+    updateMode: 'manual',
+  })
+  await import('../src/preload-app.ts')
+  const api = electron.contextBridge.exposeInMainWorld.mock.calls.find(([name]) => name === 'dshDesktop')?.[1] as DshDesktopProductApi
+  await expect(api.productMetadata()).resolves.toMatchObject({ kind: 'roost', desktopManaged: true })
+  expect(electron.ipcRenderer.invoke).toHaveBeenCalledWith(DESKTOP_IPC.productMetadata)
+})
+
+it('exposes only the narrow renderer dirty-leave request and response bridge', async () => {
+  vi.stubGlobal('location', new URL('dsh-app://app/'))
+  electron.ipcRenderer.invoke.mockResolvedValue(true)
+  await import('../src/preload-app.ts')
+  const api = electron.contextBridge.exposeInMainWorld.mock.calls.find(([name]) => name === 'dshDesktop')?.[1] as DshDesktopProductApi
+  const handler = electron.ipcRenderer.on.mock.calls.find(([channel]) => channel === DESKTOP_IPC.rendererLeaveRequest)?.[1] as
+    (event: unknown, request: unknown) => void
+
+  // Setup failure or no product runtime subscriber cannot strand a clean quit.
+  handler({}, { requestId: 'no-listener', reason: 'quit' })
+  await Promise.resolve()
+  expect(electron.ipcRenderer.invoke).toHaveBeenCalledWith(
+    DESKTOP_IPC.rendererLeaveResponse,
+    { requestId: 'no-listener', proceed: true },
+  )
+
+  const listener = vi.fn()
+  const dispose = api.rendererLeave.onRequest(listener)
+  handler({}, { requestId: 'request-1', reason: 'quit' })
+  handler({}, { requestId: 'request-2', reason: 'close' })
+  expect(listener).toHaveBeenCalledExactlyOnceWith({ requestId: 'request-1', reason: 'quit' })
+
+  await expect(api.rendererLeave.respond('request-1', false)).resolves.toBe(true)
+  expect(electron.ipcRenderer.invoke).toHaveBeenCalledWith(
+    DESKTOP_IPC.rendererLeaveResponse,
+    { requestId: 'request-1', proceed: false },
+  )
+  listener.mockResolvedValueOnce(false)
+  handler({}, { requestId: 'request-returned-cancel', reason: 'quit' })
+  await vi.waitFor(() => {
+    expect(electron.ipcRenderer.invoke).toHaveBeenLastCalledWith(
+      DESKTOP_IPC.rendererLeaveResponse,
+      { requestId: 'request-returned-cancel', proceed: false },
+    )
+  })
+  listener.mockRejectedValueOnce(new Error('save failed'))
+  handler({}, { requestId: 'request-rejected-cancel', reason: 'quit' })
+  await vi.waitFor(() => {
+    expect(electron.ipcRenderer.invoke).toHaveBeenLastCalledWith(
+      DESKTOP_IPC.rendererLeaveResponse,
+      { requestId: 'request-rejected-cancel', proceed: false },
+    )
+  })
+  dispose()
+  handler({}, { requestId: 'after-dispose', reason: 'quit' })
+  await Promise.resolve()
+  expect(electron.ipcRenderer.invoke).toHaveBeenLastCalledWith(
+    DESKTOP_IPC.rendererLeaveResponse,
+    { requestId: 'after-dispose', proceed: true },
+  )
+})
+
 it('exposes asynchronous boot only to the local application document', async () => {
   vi.stubGlobal('location', new URL('dsh-app://app/'))
   await import('../src/preload-app.ts')

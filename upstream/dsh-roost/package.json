@@ -13,6 +13,8 @@
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.js\"",
+    "client:build": "node scripts/build-client.mjs",
+    "client:check": "node scripts/build-client.mjs --check",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "persona-index": "node scripts/build-persona-index.mjs",
     "persona-index:check": "node scripts/build-persona-index.mjs --check",
@@ -51,6 +53,7 @@
   "files": [
     "src",
     "client",
+    "scripts/build-client.mjs",
     "scripts/backup.mjs",
     "personas",
     "cordis.patch.yml",

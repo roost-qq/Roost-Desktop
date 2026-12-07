@@ -6,9 +6,9 @@
  * 生命周期不一样，混在一起升级和迁移都麻烦。
  */
 
-import { readFileSync, writeFileSync, chmodSync, mkdirSync, existsSync, renameSync } from 'node:fs';
+import { readFileSync, writeFileSync, chmodSync, mkdirSync, existsSync, renameSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { homedir } from 'node:os';
 /**
  * 频道发帖的默认值放在 `channel-post.js` 里（那份才是唯一来源），
@@ -26,6 +26,15 @@ export function dataDir() {
 }
 
 const FILE = () => join(dataDir(), 'config.json');
+
+/**
+ * 初装还没有 config.json 时的正式 revision token。
+ *
+ * 空串在 wire 上既像“客户端忘了读版本”，也会被面板当成无效 revision
+ * 拦下。这个前缀不会与 16 位内容哈希碰撞；首次保存仍要把它作为
+ * `__revision` 提交，host 校验通过后再换成磁盘内容的真实哈希。
+ */
+export const ABSENT_CONFIG_REVISION = 'absent:config-v1';
 
 /**
  * 首次接入向导的版本号。
@@ -1835,15 +1844,26 @@ export function readRawConfig() {
 }
 
 /**
- * 配置文件的版本号（mtime）。整份保存前用它做冲突检测：
- * 面板打开后别处又改过配置，直接覆盖会把别人的修改抹掉。
+ * 配置快照的 revision。已有文件返回内容哈希；初装缺少 config.json 时
+ * 返回稳定的缺失 token，让首次保存仍能走同一套冲突检测。
  */
 export function configRevision() {
+  const file = FILE();
   try {
     // 用内容哈希而不是 mtime：同一毫秒内的两次写，mtime 分不出来
-    return createHash('sha256').update(readFileSync(FILE())).digest('hex').slice(0, 16);
-  } catch {
-    return '';
+    return createHash('sha256').update(readFileSync(file)).digest('hex').slice(0, 16);
+  } catch (error) {
+    /**
+     * 只有 ENOENT 是合法的“初装尚无配置文件”。
+     *
+     * EBUSY / EACCES / 目录异常等不能伪装成同一个版本：否则客户端会拿着
+     * 一个看起来很正常的 token 覆盖当前不可读的配置。让错误上抛，由 route
+     * 层显式报失败，等文件恢复后重新读取。
+     */
+    if (error?.code === 'ENOENT' && statSync(dirname(file)).isDirectory()) {
+      return ABSENT_CONFIG_REVISION;
+    }
+    throw error;
   }
 }
 

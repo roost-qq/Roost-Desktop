@@ -12,6 +12,7 @@ import type { SettingsNamespaceView } from '@deepseek-ai/dsh-settings/types'
 import { createClientTest, type TestClient, webApp } from '@deepseek-ai/dsh-client-test-runtime/src/assembly/index.ts'
 import { graphFromRoster } from '@deepseek-ai/dsh-client-test-runtime/src/assembly/roster.ts'
 import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { RoostDshNavigationBridge } from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import { LOCALE_SETTINGS_NAMESPACE, LocaleSettingsSchema } from '@deepseek-ai/dsh-client-locale/src/locale-settings.ts'
 import { inject } from '../src/client/index.ts'
 import type { DeveloperToolsRowInjected } from '../src/client/DeveloperToolsRow.tsx'
@@ -99,8 +100,83 @@ function setPageUrl(url: string): void {
 
 describe('ui-settings-general apply', () => {
   it('declares the services it uses', () => {
-    expect(inject).toEqual(['slots', 'locale', 'connection', 'remote', 'remote.settings', 'configForms', 'shortcuts', 'modules', 'remoteAccess'])
+    expect(inject).toEqual([
+      'slots', 'locale', 'connection', 'remote', 'remote.settings', 'configForms',
+      'shortcuts', 'modules', 'remoteAccess', 'layout',
+    ])
   })
+
+  it('installs the production DSH navigation bridge and restores its previous value', async ({ mock, start }) => {
+    const key = '__ROOST_DSH_NAVIGATION_BRIDGE__'
+    const previous = Object.freeze({
+      openModelSettings: () => false,
+      selectPanel: () => false,
+      getActivePanelId: () => null,
+    }) as RoostDshNavigationBridge
+    globalThis.__ROOST_DSH_NAVIGATION_BRIDGE__ = previous
+    onTestFinished(() => { Reflect.deleteProperty(globalThis, key) })
+
+    const { c } = await client(mock, start)
+    const bridge = globalThis.__ROOST_DSH_NAVIGATION_BRIDGE__
+    if (bridge === undefined) throw new Error('bridge was not installed')
+    expect(bridge).not.toBe(previous)
+    const settings = c.ctx.slots.entries('sidebar.settings').find(entry => entry.component !== undefined)!
+    const shell = (settings.store as { create(): { getSnapshot(): { open: boolean; activeId?: string } } }).create()
+
+    expect(bridge.openModelSettings()).toBe(true)
+    expect(shell.getSnapshot()).toMatchObject({ open: true, activeId: 'models' })
+
+    await c.unload(SELF)
+    await c.flush()
+    expect(globalThis.__ROOST_DSH_NAVIGATION_BRIDGE__).toBe(previous)
+  }, COLD_BOOT_TIMEOUT_MS)
+
+  it('keeps the settings owner stable while sidebar unload removes the bridge and late load reinstalls it', async ({ mock, start }) => {
+    const key = '__ROOST_DSH_NAVIGATION_BRIDGE__'
+    const previous = Object.freeze({
+      openModelSettings: () => false,
+      selectPanel: () => false,
+      getActivePanelId: () => null,
+    }) as RoostDshNavigationBridge
+    globalThis.__ROOST_DSH_NAVIGATION_BRIDGE__ = previous
+    onTestFinished(() => { Reflect.deleteProperty(globalThis, key) })
+
+    const { c } = await client(mock, start)
+    const general = generalEntry(c)
+    expect(globalThis.__ROOST_DSH_NAVIGATION_BRIDGE__).not.toBe(previous)
+    await c.unload(SIDEBAR)
+    expect(globalThis.__ROOST_DSH_NAVIGATION_BRIDGE__).toBe(previous)
+    expect(generalEntry(c)).toBe(general)
+    expect(c.ctx.get('roostDshNavigation')).toBeUndefined()
+
+    const sidebar = await import('@deepseek-ai/dsh-client-ui-sidebar/client')
+    const late = c.ctx.plugin({ inject: [...sidebar.inject], apply: sidebar.apply })
+    await late.await()
+    expect(c.ctx.get('roostDshNavigation')).toBeDefined()
+    expect(globalThis.__ROOST_DSH_NAVIGATION_BRIDGE__).not.toBe(previous)
+    await late.dispose()
+    expect(globalThis.__ROOST_DSH_NAVIGATION_BRIDGE__).toBe(previous)
+    expect(generalEntry(c)).toBe(general)
+  }, COLD_BOOT_TIMEOUT_MS)
+
+  it('reloads the sidebar bridge without rebuilding the settings owner', async ({ mock, start }) => {
+    const key = '__ROOST_DSH_NAVIGATION_BRIDGE__'
+    const previous = Object.freeze({
+      openModelSettings: () => false,
+      selectPanel: () => false,
+      getActivePanelId: () => null,
+    }) as RoostDshNavigationBridge
+    globalThis.__ROOST_DSH_NAVIGATION_BRIDGE__ = previous
+    onTestFinished(() => { Reflect.deleteProperty(globalThis, key) })
+
+    const { c } = await client(mock, start)
+    const general = generalEntry(c)
+    const initialBridge = globalThis.__ROOST_DSH_NAVIGATION_BRIDGE__
+    await c.reload(SIDEBAR)
+    expect(generalEntry(c)).toBe(general)
+    expect(globalThis.__ROOST_DSH_NAVIGATION_BRIDGE__).not.toBe(previous)
+    expect(globalThis.__ROOST_DSH_NAVIGATION_BRIDGE__).not.toBe(initialBridge)
+  }, COLD_BOOT_TIMEOUT_MS)
 
   it('fills the five seats of the shell it declares, with the locale-following General label', async ({ mock, start }) => {
     const { c } = await client(mock, start)

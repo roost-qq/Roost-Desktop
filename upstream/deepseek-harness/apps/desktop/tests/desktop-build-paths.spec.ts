@@ -22,6 +22,7 @@ describe('desktop build paths', () => {
       'packageSet',
       'dsh',
       'dshPnpm',
+      'npmMetadataCache',
       'electron',
       'packedDsh',
       'packedVendor',
@@ -61,9 +62,49 @@ describe('desktop build paths', () => {
     expect(defaults.pnpmStore).toBe(resolve(defaults.root, '../..', 'pnpm-store'))
   })
 
+  it('relocates target outputs without moving caches', () => {
+    const buildRoot = resolve('external-target-build')
+    const cache = resolve('external-package-cache')
+    const defaults = desktopTargetBuildPaths('win-x64', {})
+    const paths = desktopTargetBuildPaths('win-x64', {
+      DSH_DESKTOP_BUILD_ROOT: buildRoot,
+      DSH_DESKTOP_PACKAGE_CACHE_DIR: cache,
+    })
+    expect(paths.root).toBe(join(buildRoot, 'targets', 'win-x64'))
+    expect(paths.unsignedArtifacts).toBe(join(buildRoot, 'targets', 'win-x64', 'unsigned-artifacts'))
+    expect(paths.downloads).toBe(join(cache, 'downloads'))
+    expect(paths.pnpmStore).toBe(join(cache, 'pnpm-store'))
+    expect(defaults.root).not.toBe(paths.root)
+    expect(defaults.downloads).not.toBe(paths.downloads)
+  })
+
   it.each(['', ' ', 'relative/cache', './cache', 'cache\0invalid'])('rejects invalid cache directory %j', (directory) => {
     expect(() => desktopTargetBuildPaths('win-x64', { DSH_DESKTOP_PACKAGE_CACHE_DIR: directory }))
       .toThrow('DSH_DESKTOP_PACKAGE_CACHE_DIR')
+  })
+
+  it.each(['', ' ', 'relative/build', './build', 'build\0invalid'])('rejects invalid target build root %j', (directory) => {
+    expect(() => desktopTargetBuildPaths('win-x64', { DSH_DESKTOP_BUILD_ROOT: directory }))
+      .toThrow('DSH_DESKTOP_BUILD_ROOT')
+  })
+
+  it('keeps metadata cache target-local by default and supports an independent absolute cache', () => {
+    const defaults = desktopTargetBuildPaths('win-x64', {})
+    expect(defaults.npmMetadataCache).toBe(join(defaults.dshPnpm, 'cache'))
+
+    const metadataCache = resolve('external-npm-metadata-cache')
+    const configured = desktopTargetBuildPaths('win-x64', {
+      DSH_DESKTOP_NPM_METADATA_CACHE_DIR: metadataCache,
+    })
+    expect(configured.npmMetadataCache).toBe(metadataCache)
+    expect(configured.dshPnpm).toBe(defaults.dshPnpm)
+    expect(join(configured.dshPnpm, 'config')).toBe(join(defaults.dshPnpm, 'config'))
+    expect(join(configured.dshPnpm, 'state')).toBe(join(defaults.dshPnpm, 'state'))
+  })
+
+  it.each(['', ' ', 'relative/metadata', './metadata', 'metadata\0invalid'])('rejects invalid npm metadata cache %j', (directory) => {
+    expect(() => desktopTargetBuildPaths('win-x64', { DSH_DESKTOP_NPM_METADATA_CACHE_DIR: directory }))
+      .toThrow('DSH_DESKTOP_NPM_METADATA_CACHE_DIR')
   })
 
   it('resolves the development primary runtime from the build target rather than the host architecture', () => {

@@ -6,6 +6,15 @@ const APP_ROOT = resolve(import.meta.dirname, '..')
 const BUILD_ROOT = join(APP_ROOT, '.desktop-build')
 const SUPPORTED_TARGETS = new Set(['mac-arm64', 'mac-x64', 'win-x64'])
 
+function targetBuildRoot(environment) {
+  const configured = environment.DSH_DESKTOP_BUILD_ROOT
+  if (configured === undefined) return BUILD_ROOT
+  if (!configured.trim() || !isAbsolute(configured) || configured.includes('\0')) {
+    throw new Error('desktop package: DSH_DESKTOP_BUILD_ROOT must be a nonempty absolute directory')
+  }
+  return resolve(configured)
+}
+
 /**
  * Resolve the fixed build target selected by a packaging environment.
  * @param {NodeJS.ProcessEnv} env - Packaging environment.
@@ -38,8 +47,8 @@ function assertSupportedTarget(target) {
 /**
  * Return the mutable preparation and artifact directories owned by one release target.
  * @param {'mac-arm64' | 'mac-x64' | 'win-x64'} target - Supported Desktop target name.
- * @param {NodeJS.ProcessEnv} environment - Packaging environment with an optional absolute cache directory.
- * @returns {{ root: string, artifacts: string, unsignedArtifacts: string, unnotarizedArtifacts: string, runtime: string, packageSet: string, dsh: string, dshPnpm: string, electron: string, packedDsh: string, packedVendor: string, packedLandlock: string, downloads: string, pnpmStore: string }} Target paths plus shared download and package caches.
+ * @param {NodeJS.ProcessEnv} environment - Packaging environment with optional absolute target-output and cache directories.
+ * @returns {{ root: string, artifacts: string, unsignedArtifacts: string, unnotarizedArtifacts: string, runtime: string, packageSet: string, dsh: string, dshPnpm: string, npmMetadataCache: string, electron: string, packedDsh: string, packedVendor: string, packedLandlock: string, downloads: string, pnpmStore: string }} Target paths plus shared download and package caches.
  */
 export function desktopTargetBuildPaths(target, environment = process.env) {
   assertSupportedTarget(target)
@@ -47,8 +56,13 @@ export function desktopTargetBuildPaths(target, environment = process.env) {
   if (!cacheRoot.trim() || !isAbsolute(cacheRoot) || cacheRoot.includes('\0')) {
     throw new Error('desktop package: DSH_DESKTOP_PACKAGE_CACHE_DIR must be a nonempty absolute directory')
   }
-  const root = join(BUILD_ROOT, 'targets', target)
+  const root = join(targetBuildRoot(environment), 'targets', target)
   const packed = join(root, 'packed')
+  const dshPnpm = join(root, 'dsh-pnpm')
+  const npmMetadataCache = environment.DSH_DESKTOP_NPM_METADATA_CACHE_DIR ?? join(dshPnpm, 'cache')
+  if (!npmMetadataCache.trim() || !isAbsolute(npmMetadataCache) || npmMetadataCache.includes('\0')) {
+    throw new Error('desktop package: DSH_DESKTOP_NPM_METADATA_CACHE_DIR must be a nonempty absolute directory')
+  }
   return {
     root,
     artifacts: join(root, 'artifacts'),
@@ -57,7 +71,8 @@ export function desktopTargetBuildPaths(target, environment = process.env) {
     runtime: join(root, 'runtime'),
     packageSet: join(root, 'package-set'),
     dsh: join(root, 'dsh'),
-    dshPnpm: join(root, 'dsh-pnpm'),
+    dshPnpm,
+    npmMetadataCache,
     electron: join(root, 'electron'),
     packedDsh: join(packed, 'dsh'),
     packedVendor: join(packed, 'vendor'),

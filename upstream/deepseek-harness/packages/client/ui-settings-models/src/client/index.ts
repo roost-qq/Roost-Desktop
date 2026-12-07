@@ -46,6 +46,9 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 /** Dictionary namespace owned by this plugin. */
 const NS = 'settings.models'
 
+/** Stable section id used by callers that open the original DSH Models page. */
+export const MODELS_SETTINGS_SECTION_ID = 'models'
+
 /** Credential-onboarding choice while the Host sends none; the Host schema default. */
 const ABSENT_CREDENTIAL_ONBOARDING = true
 
@@ -142,7 +145,7 @@ export function apply(ctx: ClientContext, config: SyncedConfig<ModelsConfig>): v
 
   ctx.slots.inject('settings.section', () => ctx.slots.register({
     name: 'settings.section',
-    id: 'models',
+    id: MODELS_SETTINGS_SECTION_ID,
     order: 10,
     label: () => t('nav'),
     inject: injected,

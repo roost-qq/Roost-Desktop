@@ -1,6 +1,6 @@
 # Roost Desktop
 
-Roost Desktop `0.1.0-beta.1` 是面向 Roost 插件场景的 Windows x64 桌面整合版。本仓库公开可构建源码及本地集成修改，不包含用户数据、凭据或运行日志；Windows 安装器作为 GitHub Release 附件单独发布，不在源码树中。
+Roost Desktop `0.2.0-beta.1` 是面向 Roost 插件场景的 Windows x64 桌面整合版。本仓库公开可构建源码及本地集成修改，不包含用户数据、凭据或运行日志；Windows 安装器作为 GitHub Release 附件单独发布，不在源码树中。
 
 源码仓库：<https://github.com/roost-qq/Roost-Desktop>
 
@@ -15,11 +15,27 @@ Roost Desktop `0.1.0-beta.1` 是面向 Roost 插件场景的 Windows x64 桌面�
 
 ## 下载 Windows x64 版本
 
-`v0.1.0-beta.1` 的公开下载页：
+`v0.2.0-beta.1` 的发布页：
 
-<https://github.com/roost-qq/Roost-Desktop/releases/tag/v0.1.0-beta.1>
+<https://github.com/roost-qq/Roost-Desktop/releases/tag/v0.2.0-beta.1>
 
-请在上述 Release 页面下载 `roost-desktop-0.1.0-beta.1-win-x64-unsigned.exe`。该版本面向 Windows x64，安装器未签名，后续版本采用手动下载和安装。安装器作为 Release 附件独立提供，不会改变本仓库以源码为主的内容范围。
+请在上述 Release 页面下载 `roost-desktop-0.2.0-beta.1-win-x64-unsigned.exe`。该版本面向 Windows x64，安装器未签名，后续版本采用手动下载和安装。安装器作为 Release 附件独立提供，不会改变本仓库以源码为主的内容范围。
+
+安装器 SHA-256：
+
+```text
+b65c95b4ffb2f267f2dcdab406ea4dfaaa92e110c450195b2d265ab65b38596c
+```
+
+## 本版更新
+
+- 提供 Roost 专用侧栏与首次接入向导，集中管理模型、机器人、工作区和会话。
+- 左侧“插件管理”直接打开 Roost 原生插件页，保留“已安装”和“插件市场”；机器人未启动时可直接启动并重试。
+- 改进模型配置提示、默认模型保存反馈和读取确认。
+- 改进 QQ 扫码接入和注册状态提示，进入接入向导的 QQ 账号步骤时自动启动 Roost。
+- 增加配置版本校验和冲突保护，保留此前模型思考档位兼容、超时隔离与回复收尾修复。
+
+本版已于 2026-12-08 由用户验收并授权发布。自动检查通过的范围包括构建、运行时离线检查、源码与安装产物一致性，以及本轮插件入口的限定 GUI 检查。自动 P0 记录仍为 6 项通过、20 项待验证；用户验收不代表逐项自动证据齐全。真实外部服务、完整 DPI 矩阵、长时间稳定性与安装升级等场景的自动证据仍有缺口。
 
 ## 上游组件和目录
 
@@ -115,7 +131,7 @@ foreach ($component in $lock.components) {
 
 ## 构建 Task
 
-`packaging/run-with-toolchain.ps1` 完整接受以下 8 个 Task：
+`packaging/run-with-toolchain.ps1` 接受以下 Task：
 
 | Task | 用途 |
 | --- | --- |
@@ -127,6 +143,9 @@ foreach ($component in $lock.components) {
 | `check-roost` | 检查 Roost Windows x64 未签名包配置和工具链。 |
 | `package-roost` | 准备 Roost 种子并执行 Windows x64 未签名打包；内部会运行构建，不是跳过构建的独立封装步骤。 |
 | `dir-roost` | 执行同一准备和构建链路，生成未打包的目录产物。 |
+| `phase2-preflight` | 检查第二期版本、范围和基线；完整检查需要本地历史基线记录。 |
+| `phase2-p0-report` | 根据本地检查表和证据生成第二期 P0 状态记录。 |
+| `verify-roost-candidate` | 核对已生成安装器、解包目录和当前源码；需先生成相应产物。 |
 
 从源码根目录以 Windows PowerShell 调用示例：
 
@@ -139,7 +158,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\packaging\run-with-too
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\packaging\run-with-toolchain.ps1 -Task package-roost
 ```
 
-构建输出和安装产物不随源码仓库发布。仓库中的规则会排除工作区缓存、用户数据、真实配置、凭据、运行日志、安装器、构建产物和上游下载 ZIP；`.env.example` 等模板文件应保留。
+构建输出和安装产物不随源码仓库发布。仓库中的规则会排除工作区缓存、用户数据、真实配置、凭据、运行日志、安装器、构建产物和上游下载 ZIP；`.env.example` 等模板文件应保留。`reports/` 中的本机验收与历史构建证据也不上传；依赖这些证据的交付审计检查需在本地重新生成记录，公开源码快照不能直接复用维护者的检查结果。
 
 ## 许可证和第三方说明
 

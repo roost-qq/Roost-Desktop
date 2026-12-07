@@ -12,6 +12,9 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, mkdirSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createClientServices } from '../client/src/shared/index.js';
+import { payloadOf } from '../client/src/product/ui.js';
 
 const sqlite = process.getBuiltinModule?.('node:sqlite');
 
@@ -107,14 +110,16 @@ globalThis.fetch = () => Promise.reject(
  * @param {object} cfgPatch 写进 config.json 的覆盖项
  */
 async function bootHost(cfgPatch = {}, seed = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'roost-routes-'));
+  const tempParent = seed.tempParent || tmpdir();
+  mkdirSync(tempParent, { recursive: true });
+  const dir = mkdtempSync(join(tempParent, 'roost-routes-'));
   mkdirSync(dir, { recursive: true });
   /**
    * `cfgPatch` 也接受函数：有些配置项要写**绝对路径**（表情库目录），
    * 而临时目录是这里才建出来的，调用方事先不知道。
    */
   const patch = typeof cfgPatch === 'function' ? cfgPatch(dir) : cfgPatch;
-  writeFileSync(join(dir, 'config.json'), JSON.stringify(patch), 'utf8');
+  if (!seed.noConfig) writeFileSync(join(dir, 'config.json'), JSON.stringify(patch), 'utf8');
   // 塞几条真实事实，才能区分"关掉了"和"本来就是空的"
   if (seed.memory) {
     writeFileSync(join(dir, 'memory.json'), JSON.stringify(seed.memory), 'utf8');
@@ -1203,7 +1208,11 @@ test('账号迁移：/account/attach 走的是同一个绑定实现（语义是�
 test('对齐：后端每条路由在前端都有入口', async () => {
   const { readFileSync } = await import('node:fs');
   const host = readFileSync(new URL('../src/host.js', import.meta.url), 'utf8');
-  const client = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8');
+  const client = [
+    readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8'),
+    readFileSync(new URL('../client/src/shared/api.js', import.meta.url), 'utf8'),
+    readFileSync(new URL('../client/src/app/product-routes.js', import.meta.url), 'utf8'),
+  ].join('\n');
 
   /**
    * 面板上**故意没有入口**的路由。
@@ -1244,7 +1253,10 @@ test('对齐：后端每条路由在前端都有入口', async () => {
 test('对齐：前端调用的每个路径后端都存在', async () => {
   const { readFileSync } = await import('node:fs');
   const host = readFileSync(new URL('../src/host.js', import.meta.url), 'utf8');
-  const client = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8');
+  const client = [
+    readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8'),
+    readFileSync(new URL('../client/src/shared/api.js', import.meta.url), 'utf8'),
+  ].join('\n');
 
   /**
    * `regAuthor` / `regSupport` 都是 `route` 的包装（注册 + 收进各自的注销数组）。
@@ -1263,7 +1275,7 @@ test('对齐：前端调用的每个路径后端都存在', async () => {
 test('对齐：设置页列出的配置段后端都有', async () => {
   const { readFileSync } = await import('node:fs');
   const { DEFAULTS } = await import('../src/config.js');
-  const client = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8');
+  const client = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8');
 
   const block = client.slice(client.indexOf('const JSON_SECTIONS'), client.indexOf('function ConfigTab'));
   const keys = [...block.matchAll(/\['([a-zA-Z]+)',/g)].map((m) => m[1]);
@@ -1282,7 +1294,7 @@ test('对齐：设置页列出的配置段后端都有', async () => {
 test('对齐：后端有的配置段，设置页也要列出来', async () => {
   const { readFileSync } = await import('node:fs');
   const { DEFAULTS } = await import('../src/config.js');
-  const client = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8');
+  const client = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8');
 
   const block = client.slice(client.indexOf('const JSON_SECTIONS'), client.indexOf('function ConfigTab'));
   const keys = [...block.matchAll(/\['([a-zA-Z]+)',/g)].map((m) => m[1]);
@@ -1489,6 +1501,43 @@ test('记忆：没给 chatId 时退回最近会话（不传就还是旧行为）
   assert.equal(r.json.chatId, '', '没聊过天时是空串，前端据此禁用「本群」写入');
   assert.equal(r.json.scene, null);
   off?.();
+});
+
+test('记忆：view=scopes 只返回真实会话范围，不装载任何记忆正文', async () => {
+  const marker = 'FAST_PATH_MUST_NOT_RETURN_'
+  const largeBody = '正文'.repeat(80)
+  const { call, off } = await bootHost({}, {
+    memory: {
+      global: Array.from({ length: 500 }, (_, index) => `${marker}global_${index}_${largeBody}`),
+      chats: {
+        g1: Array.from({ length: 500 }, (_, index) => `${marker}chat_${index}_${largeBody}`),
+      },
+      personas: {},
+    },
+    sessions: {
+      g1: { sessionId: 's1', preset: 'roost-social', title: '大记忆测试群', kind: 'group', at: 2 },
+      u1: { sessionId: 's2', preset: 'roost-private', title: '私聊联系人', kind: 'c2c', at: 1 },
+    },
+  })
+  try {
+    const r = await call('/memory?view=scopes&chatId=g1');
+    assert.equal(r.status, 200);
+    assert.deepEqual(Object.keys(r.json).sort(), ['chatId', 'chats', 'ok', 'scene']);
+    assert.equal(r.json.chatId, 'g1');
+    assert.deepEqual(r.json.scene, {
+      chatId: 'g1',
+      kind: 'group',
+      name: '大记忆测试群',
+      at: 2,
+    });
+    assert.deepEqual(r.json.chats.map((chat) => chat.chatId), ['g1', 'u1']);
+    assert.equal(JSON.stringify(r.json).includes(marker), false);
+    for (const field of ['facts', 'factsDetail', 'journal', 'graph', 'profiles', 'events']) {
+      assert.equal(field in r.json, false, `${field} 不应进入 scopes fast path`);
+    }
+  } finally {
+    off?.();
+  }
 });
 
 test('记忆：/graph 也认 chatId', async () => {
@@ -1760,6 +1809,454 @@ test('配置：GET 读磁盘；旧版本号 409；成功后回新版本号', asy
     const ok = await h.call('/config', { method: 'POST', body: { persona: { current: 'teacher' }, __revision: g2.json.revision } });
     assert.equal(ok.status, 200);
     assert.ok(ok.json.revision && ok.json.revision !== g2.json.revision, '成功要回新版本号');
+  } finally {
+    h.off?.();
+  }
+});
+
+test('第二期向导进度：严格白名单、目标只落指纹、旧 wizard 状态不动', async () => {
+  const h = await bootHost({
+    setup: { wizardVersion: 1, wizardSkippedVersion: 2, roostDir: 'legacy-preserve' },
+  });
+  try {
+    const legacyBefore = readFileSync(join(h.dir, 'config.json'), 'utf8');
+    const initial = await h.call('/desktop/onboarding');
+    assert.equal(initial.status, 200);
+    assert.equal(initial.json.onboarding.schemaVersion, 1);
+    assert.ok(initial.json.revision);
+    const secretTarget = ['https:', '//fixture-user', ':fixture-value', '@example.test/path?key=fixture-token'].join('');
+    const saved = await h.call('/desktop/onboarding', {
+      method: 'POST',
+      body: {
+        schemaVersion: 1,
+        currentStep: 'model',
+        completed: false,
+        skipped: false,
+        checkedAt: 1234,
+        __revision: initial.json.revision,
+        apiKey: 'sk-unsafe',
+        unknown: { token: 'unsafe' },
+        steps: {
+          environment: {
+            status: 'passed',
+            checkedAt: 1000,
+            targetFingerprint: secretTarget,
+            appSecret: 'unsafe-secret',
+          },
+          model: {
+            status: 'saved',
+            saved: true,
+            savedAt: 1100,
+            check: {
+              status: 'failed',
+              checkedAt: 1200,
+              targetFingerprint: 'provider=unsafe',
+            },
+          },
+          unknownStep: { status: 'passed' },
+        },
+      },
+    });
+    assert.equal(saved.status, 200);
+    assert.ok(saved.json.revision);
+    assert.notEqual(saved.json.revision, initial.json.revision);
+
+    const raw = readFileSync(join(h.dir, 'desktop', 'phase2-onboarding.json'), 'utf8');
+    assert.doesNotMatch(raw, /sk-unsafe|unsafe-secret|token-value|user:secret|provider=unsafe/);
+    const disk = JSON.parse(raw);
+    assert.deepEqual(Object.keys(disk).sort(), [
+      'checkedAt', 'completed', 'currentStep', 'schemaVersion', 'skipped', 'steps',
+    ]);
+    assert.deepEqual(Object.keys(disk.steps), [
+      'environment', 'model', 'qq', 'directLink', 'permissions', 'completion',
+    ]);
+    assert.match(disk.steps.environment.targetFingerprint, /^[0-9a-f]{64}$/);
+    assert.equal(disk.steps.environment.saved, true);
+    assert.equal(disk.steps.environment.check.status, 'passed');
+    assert.equal(disk.steps.model.saved, true);
+    assert.equal(disk.steps.model.savedAt, 1100);
+    assert.equal(disk.steps.model.check.status, 'failed');
+    assert.match(disk.steps.model.check.targetFingerprint, /^[0-9a-f]{64}$/);
+    assert.equal(disk.currentStep, 'model');
+    assert.equal(readFileSync(join(h.dir, 'config.json'), 'utf8'), legacyBefore, '旧 wizard 配置必须原样保留');
+  } finally {
+    h.off?.();
+  }
+});
+
+test('第二期向导进度：缺 revision 拒绝，旧 revision 409 且不覆盖', async () => {
+  const h = await bootHost();
+  try {
+    const first = await h.call('/desktop/onboarding');
+    const withoutRevision = await h.call('/desktop/onboarding', {
+      method: 'POST',
+      body: { schemaVersion: 1, currentStep: 'qq' },
+    });
+    assert.equal(withoutRevision.status, 400);
+
+    const accepted = await h.call('/desktop/onboarding', {
+      method: 'POST',
+      body: {
+        schemaVersion: 1,
+        currentStep: 'qq',
+        __revision: first.json.revision,
+        steps: { qq: { status: 'passed', checkedAt: 50 } },
+      },
+    });
+    assert.equal(accepted.status, 200);
+
+    const stale = await h.call('/desktop/onboarding', {
+      method: 'POST',
+      body: {
+        schemaVersion: 1,
+        currentStep: 'permissions',
+        __revision: first.json.revision,
+        steps: { permissions: { status: 'passed', checkedAt: 60 } },
+      },
+    });
+    assert.equal(stale.status, 409);
+    assert.equal(stale.json.httpStatus, 409);
+    assert.equal(stale.json.onboarding.currentStep, 'qq');
+    assert.equal(stale.json.revision, accepted.json.revision);
+  } finally {
+    h.off?.();
+  }
+});
+
+test('第二期并发：人格文稿 hash、作用域快照和模型配置 revision 独立冲突保护', async () => {
+  const h = await bootHost();
+  try {
+    const created = await h.call('/personas/save', {
+      method: 'POST',
+      body: { id: 'phase2-revision-fixture', raw: 'version-one' },
+    });
+    assert.equal(created.status, 200, '未传 revision 的旧插件调用继续兼容');
+    const firstRead = await h.call('/personas/read?id=phase2-revision-fixture');
+    assert.match(firstRead.json.revision, /^[0-9a-f]{64}$/);
+
+    const externalWrite = await h.call('/personas/save', {
+      method: 'POST',
+      body: { id: 'phase2-revision-fixture', raw: 'version-two' },
+    });
+    assert.equal(externalWrite.status, 200);
+    const stalePersona = await h.call('/personas/save', {
+      method: 'POST',
+      body: {
+        id: 'phase2-revision-fixture',
+        raw: 'stale-local-draft',
+        __revision: firstRead.json.revision,
+      },
+    });
+    assert.equal(stalePersona.status, 409);
+    assert.equal(stalePersona.json.current.raw, 'version-two');
+    const secondRead = await h.call('/personas/read?id=phase2-revision-fixture');
+    assert.equal(secondRead.json.revision, externalWrite.json.revision);
+    const acceptedPersona = await h.call('/personas/save', {
+      method: 'POST',
+      body: {
+        id: 'phase2-revision-fixture',
+        raw: 'version-three',
+        __revision: secondRead.json.revision,
+      },
+    });
+    assert.equal(acceptedPersona.status, 200);
+
+    const scopeRead = await h.call('/persona/scope');
+    const externalScope = await h.call('/persona/scope/save', {
+      method: 'POST',
+      body: { enabled: true, policy: 'shared' },
+    });
+    assert.equal(externalScope.status, 200);
+    const staleScope = await h.call('/persona/scope/save', {
+      method: 'POST',
+      body: {
+        enabled: false,
+        policy: 'shared',
+        __revision: scopeRead.json.revision,
+      },
+    });
+    assert.equal(staleScope.status, 409);
+    assert.equal(staleScope.json.current.wanted, true);
+    assert.equal(staleScope.json.current.policy, 'shared');
+    const acceptedScope = await h.call('/persona/scope/save', {
+      method: 'POST',
+      body: {
+        enabled: false,
+        policy: 'shared',
+        __revision: externalScope.json.revision,
+      },
+    });
+    assert.equal(acceptedScope.status, 200);
+    assert.equal(acceptedScope.json.wanted, false);
+
+    const modelRead = await modelOp(h.call, 'model.get', {});
+    assert.match(modelRead.json.revision, /^[0-9a-f]{16,64}$/);
+    const modelWrite = await modelOp(h.call, 'model.set', {
+      default: { provider: 'fixture-provider', model: 'fixture-model-a' },
+      __revision: modelRead.json.revision,
+    });
+    assert.equal(modelWrite.json.ok, true);
+    assert.notEqual(modelWrite.json.revision, modelRead.json.revision);
+    const staleModel = await modelOp(h.call, 'model.set', {
+      default: { provider: 'fixture-provider', model: 'fixture-model-stale' },
+      __revision: modelRead.json.revision,
+    });
+    assert.equal(staleModel.status, 409);
+    assert.equal(staleModel.json.current.defaultSel.model, 'fixture-model-a');
+    const currentModel = await modelOp(h.call, 'model.get', {});
+    assert.equal(currentModel.json.defaultSel.model, 'fixture-model-a');
+    const legacyModel = await modelOp(h.call, 'model.set', {
+      default: { provider: 'fixture-provider', model: 'fixture-model-legacy' },
+    });
+    assert.equal(legacyModel.json.ok, true, '普通插件不传 revision 时继续兼容');
+
+    const fact = 'phase2-fact-revision-fixture';
+    const addedFact = await h.call('/memory/add', {
+      method: 'POST',
+      body: { fact, scope: 'global' },
+    });
+    assert.equal(addedFact.status, 200);
+    const factRead = await h.call(
+      `/memory/fact?id=${encodeURIComponent(fact)}&scope=global`,
+    );
+    assert.equal(factRead.status, 200);
+    assert.match(factRead.json.revision, /^[0-9a-f]{64}$/);
+    const factReadAgain = await h.call(
+      `/memory/fact?id=${encodeURIComponent(fact)}&scope=global`,
+    );
+    assert.equal(factReadAgain.json.revision, factRead.json.revision);
+    await h.call('/memory/add', {
+      method: 'POST',
+      body: { fact: 'unrelated-phase2-fact', scope: 'global' },
+    });
+    const factAfterUnrelatedAdd = await h.call(
+      `/memory/fact?id=${encodeURIComponent(fact)}&scope=global`,
+    );
+    assert.equal(
+      factAfterUnrelatedAdd.json.revision,
+      factRead.json.revision,
+      '另一条事实变化不得改变当前事实 revision',
+    );
+    const factWrite = await h.call('/memory/fact', {
+      method: 'POST',
+      body: {
+        action: 'meta',
+        id: fact,
+        scope: 'global',
+        pin: 0.4,
+        __revision: factRead.json.revision,
+      },
+    });
+    assert.equal(factWrite.status, 200);
+    assert.notEqual(factWrite.json.revision, factRead.json.revision);
+    const staleFact = await h.call('/memory/fact', {
+      method: 'POST',
+      body: {
+        action: 'meta',
+        id: fact,
+        scope: 'global',
+        pin: 0.8,
+        __revision: factRead.json.revision,
+      },
+    });
+    assert.equal(staleFact.status, 409);
+    assert.equal(staleFact.json.current.text, fact);
+    assert.equal(staleFact.json.revision, factWrite.json.revision);
+    const legacyFact = await h.call('/memory/fact', {
+      method: 'POST',
+      body: { action: 'meta', id: fact, scope: 'global', pin: 0.6 },
+    });
+    assert.equal(legacyFact.status, 200, '普通插件不传 revision 时继续兼容');
+  } finally {
+    h.off?.();
+  }
+});
+
+test('模型 revision：外部 patchConfig 后 model.get 和 model.set 409 使用同一份新磁盘快照', async () => {
+  const h = await bootHost();
+  try {
+    const before = await modelOp(h.call, 'model.get', {});
+    assert.match(before.json.revision, /^[0-9a-f]{16,64}$/);
+
+    const { patchConfig } = await import('../src/config.js');
+    patchConfig({
+      model: {
+        default: { provider: 'external-provider', model: 'external-model' },
+      },
+    });
+
+    const after = await modelOp(h.call, 'model.get', {});
+    assert.equal(after.json.defaultSel.provider, 'external-provider');
+    assert.equal(after.json.defaultSel.model, 'external-model');
+    assert.notEqual(after.json.revision, before.json.revision);
+
+    const stale = await modelOp(h.call, 'model.set', {
+      default: { provider: 'stale-provider', model: 'stale-model' },
+      __revision: before.json.revision,
+    });
+    assert.equal(stale.status, 409);
+    assert.equal(stale.json.revision, after.json.revision);
+    assert.equal(stale.json.current.defaultSel.provider, 'external-provider');
+    assert.equal(stale.json.current.defaultSel.model, 'external-model');
+  } finally {
+    h.off?.();
+  }
+});
+
+test('模型 revision：初装无 config.json 时 shared factory 可直接选作默认并保留 409', async () => {
+  const workspaceTmp = fileURLToPath(new URL('../../../.tools/tmp/', import.meta.url));
+  const llm = {
+    listProviders: () => ['deepseek'],
+    listModels: async (provider) => (
+      provider === 'deepseek' ? [{ id: 'deepseek-chat', name: 'DeepSeek Chat' }] : []
+    ),
+    resolveModelInfo: async () => ({
+      reasoning: { efforts: ['low', 'high'], defaultEffort: 'low' },
+      inputModalities: ['text'],
+    }),
+  };
+  const h = await bootHost({}, {
+    noConfig: true,
+    tempParent: workspaceTmp,
+    ctx: {
+      get(name) {
+        return name === 'llm' ? llm : null;
+      },
+    },
+  });
+  const wirePaths = [];
+  const services = createClientServices({
+    fetch: async (url, init = {}) => {
+      const parsedUrl = new URL(String(url), 'http://127.0.0.1');
+      const path = parsedUrl.pathname.slice('/roost/api'.length) + parsedUrl.search;
+      wirePaths.push(path);
+      const response = await h.call(path, {
+        method: init.method || 'GET',
+        body: init.body ? JSON.parse(String(init.body)) : null,
+        headers: init.headers || {},
+      });
+      return {
+        status: response.status,
+        text: async () => JSON.stringify(response.json),
+      };
+    },
+  });
+
+  try {
+    const { ABSENT_CONFIG_REVISION } = await import('../src/config.js');
+    const stateOutcome = await services.api.models.get();
+    const state = payloadOf(stateOutcome);
+    assert.equal(stateOutcome.kind, 'ok');
+    assert.equal(state.revision, ABSENT_CONFIG_REVISION);
+    assert.ok(state.revision, '初装 revision 必须是可提交的非空正式 token');
+
+    const listOutcome = await services.api.models.list({ refresh: true });
+    const catalog = payloadOf(listOutcome);
+    assert.equal(listOutcome.kind, 'ok');
+    assert.deepEqual(
+      catalog.list.map(({ provider, model }) => ({ provider, model })),
+      [{ provider: 'deepseek', model: 'deepseek-chat' }],
+    );
+    assert.equal(
+      existsSync(join(h.dir, 'config.json')),
+      false,
+      'get/list 都是只读，写入前磁盘仍应保持初装无文件',
+    );
+
+    const savedOutcome = await services.api.models.setVersioned({
+      default: { provider: 'deepseek', model: 'deepseek-chat' },
+    }, state.revision);
+    const saved = payloadOf(savedOutcome);
+    assert.equal(savedOutcome.kind, 'ok');
+    assert.match(saved.revision, /^[0-9a-f]{16}$/);
+    assert.notEqual(saved.revision, ABSENT_CONFIG_REVISION);
+    const bytesAfterSave = readFileSync(join(h.dir, 'config.json'));
+
+    const staleOutcome = await services.api.models.setVersioned({
+      default: { provider: 'deepseek', model: 'another-model' },
+    }, state.revision);
+    assert.equal(staleOutcome.kind, 'conflict');
+    assert.equal(staleOutcome.currentRevision, saved.revision);
+    assert.equal(staleOutcome.current.defaultSel.provider, 'deepseek');
+    assert.equal(staleOutcome.current.defaultSel.model, 'deepseek-chat');
+    assert.deepEqual(readFileSync(join(h.dir, 'config.json')), bytesAfterSave);
+
+    assert.deepEqual(
+      [...new Set(wirePaths)],
+      ['/quick'],
+      '连续性必须来自 model.get 自身，不能另拼 /config 的另一时刻 revision',
+    );
+    assert.equal(existsSync(join(h.dir, 'config.json')), true);
+  } finally {
+    services.dispose();
+    h.off?.();
+  }
+});
+
+test('模型 revision：读取初装 token 后外部创建 config.json，首次写入返回 409', async () => {
+  const workspaceTmp = fileURLToPath(new URL('../../../.tools/tmp/', import.meta.url));
+  const h = await bootHost({}, { noConfig: true, tempParent: workspaceTmp });
+  const services = createClientServices({
+    fetch: async (url, init = {}) => {
+      const parsedUrl = new URL(String(url), 'http://127.0.0.1');
+      const path = parsedUrl.pathname.slice('/roost/api'.length) + parsedUrl.search;
+      const response = await h.call(path, {
+        method: init.method || 'GET',
+        body: init.body ? JSON.parse(String(init.body)) : null,
+        headers: init.headers || {},
+      });
+      return {
+        status: response.status,
+        text: async () => JSON.stringify(response.json),
+      };
+    },
+  });
+
+  try {
+    const initialState = payloadOf(await services.api.models.get());
+    assert.ok(initialState.revision);
+
+    writeFileSync(join(h.dir, 'config.json'), JSON.stringify({
+      model: { default: { provider: 'external', model: 'external-created' } },
+    }), 'utf8');
+    const externallyCreatedBytes = readFileSync(join(h.dir, 'config.json'));
+
+    const writeOutcome = await services.api.models.setVersioned({
+      default: { provider: 'deepseek', model: 'deepseek-chat' },
+    }, initialState.revision);
+    assert.equal(writeOutcome.kind, 'conflict');
+    assert.match(writeOutcome.currentRevision, /^[0-9a-f]{16}$/);
+    assert.equal(writeOutcome.current.defaultSel.provider, 'external');
+    assert.equal(writeOutcome.current.defaultSel.model, 'external-created');
+    assert.deepEqual(
+      readFileSync(join(h.dir, 'config.json')),
+      externallyCreatedBytes,
+      '409 不能在拒绝前写入任何字节',
+    );
+  } finally {
+    services.dispose();
+    h.off?.();
+  }
+});
+
+test('配置 revision：显式空串不能绕过保护，缺字段继续兼容', async () => {
+  const h = await bootHost();
+  try {
+    const before = readFileSync(join(h.dir, 'config.json'));
+    const rejected = await h.call('/config?mode=patch', {
+      method: 'POST',
+      body: { enabled: false, __revision: '' },
+    });
+    assert.equal(rejected.status, 409);
+    assert.match(rejected.json.revision, /^[0-9a-f]{16}$/);
+    assert.deepEqual(readFileSync(join(h.dir, 'config.json')), before);
+
+    const legacy = await h.call('/config?mode=patch', {
+      method: 'POST',
+      body: { enabled: false },
+    });
+    assert.equal(legacy.status, 200, '完全缺省的旧插件调用继续兼容');
+    assert.equal(legacy.json.config.enabled, false);
   } finally {
     h.off?.();
   }

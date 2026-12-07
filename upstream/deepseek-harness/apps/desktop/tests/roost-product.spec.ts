@@ -1,9 +1,10 @@
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { win32 } from 'node:path'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { describe, expect, it, vi } from 'vitest'
-import { composeEntries, loadOptionalPatches, loadOverlayPatches } from '@deepseek-ai/dsh-app-boot'
+import { boot, composeEntries, loadOptionalPatches, loadOverlayPatches, renderConfigDump } from '@deepseek-ai/dsh-app-boot'
 import type { EntryOptions } from '@deepseek-ai/cordis-plugin-loader'
 import { applyRoostProfileDefaults } from '../src/project-manager.ts'
 import {
@@ -399,14 +400,21 @@ describe('Roost profile defaults and migration', () => {
       expect(patch).toContain('- id: ui-plugin-manager\n  disabled: true')
       expect(patch).toContain('- id: entry-customization\n  disabled: true')
       expect(patch).toContain('- id: ui-brand-official\n  disabled: true')
+      expect(patch).toContain('# Roost Desktop workspace profile v1')
+      expect(patch).toContain(
+        "- id: workspace-controller\n  config:\n    documentsDirectory: !!js dshHomePath('workspaces')",
+      )
       expect(readFileSync(join(profile, 'cordis.patch.yml.roost-v1.bak'), 'utf8')).toBe(original)
       expect(existsSync(join(profile, 'roost-profile-ui-v1.json'))).toBe(true)
       expect(existsSync(join(profile, 'roost-profile-lite-v1.json'))).toBe(true)
       expect(existsSync(join(profile, 'roost-profile-specialist-v1.json'))).toBe(true)
+      expect(existsSync(join(profile, 'roost-profile-workspace-v1.json'))).toBe(true)
       expect(existsSync(join(profile, 'cordis.patch.yml.roost-lite-v1.bak'))).toBe(true)
       const specialistBackup = readFileSync(join(profile, 'cordis.patch.yml.roost-specialist-v1.bak'), 'utf8')
       expect(specialistBackup).toContain('# Roost Desktop lite profile v1')
       expect(specialistBackup).not.toContain('# Roost Desktop specialist profile v1')
+      expect(readFileSync(join(profile, 'cordis.patch.yml.roost-workspace-v1.bak'), 'utf8'))
+        .toContain('# Roost Desktop specialist profile v1')
       expect(readdirSync(profile).filter(name => name.endsWith('.tmp'))).toEqual([])
       expectProfileComposition(profile)
     } finally {
@@ -531,6 +539,139 @@ describe('Roost profile defaults and migration', () => {
       expectProfileComposition(profile)
       expect(applyRoostProfileDefaults(profile)).toBe(false)
     } finally {
+      rmSync(profile, { recursive: true, force: true })
+    }
+  })
+
+  it('adds the managed workspace root to a profile with all earlier Roost markers', () => {
+    const profile = temporaryProfile()
+    try {
+      const original = `# retained user patch
+- id: persona
+  config:
+    name: retained
+`
+      const patchPath = join(profile, 'cordis.patch.yml')
+      writeFileSync(patchPath, original)
+      for (const marker of [
+        'roost-profile-ui-v1.json',
+        'roost-profile-lite-v1.json',
+        'roost-profile-specialist-v1.json',
+      ]) {
+        writeFileSync(join(profile, marker), '{}\n')
+      }
+
+      expect(applyRoostProfileDefaults(profile)).toBe(true)
+      const migrated = readFileSync(patchPath, 'utf8')
+      expect(migrated.startsWith(original)).toBe(true)
+      expect(migrated).toContain('# Roost Desktop workspace profile v1')
+      expect(migrated).not.toContain('# Roost Desktop lite profile v1')
+      expect(migrated).not.toContain('# Roost Desktop specialist profile v1')
+      expect(existsSync(join(profile, 'roost-profile-workspace-v1.json'))).toBe(true)
+      expect(readFileSync(`${patchPath}.roost-workspace-v1.bak`, 'utf8')).toBe(original)
+
+      expect(applyRoostProfileDefaults(profile)).toBe(false)
+      expect(readFileSync(patchPath, 'utf8')).toBe(migrated)
+    } finally {
+      rmSync(profile, { recursive: true, force: true })
+    }
+  })
+
+  it('preserves an explicit workspace-controller config while recording the skipped default', () => {
+    const profile = temporaryProfile()
+    try {
+      const original = `- id: workspace-controller
+  config:
+    documentsDirectory: D:/Roost Workspaces
+`
+      const patchPath = join(profile, 'cordis.patch.yml')
+      writeFileSync(patchPath, original)
+      for (const marker of [
+        'roost-profile-ui-v1.json',
+        'roost-profile-lite-v1.json',
+        'roost-profile-specialist-v1.json',
+      ]) {
+        writeFileSync(join(profile, marker), '{}\n')
+      }
+
+      expect(applyRoostProfileDefaults(profile)).toBe(true)
+      expect(readFileSync(patchPath, 'utf8')).toBe(original)
+      expect(loadOptionalPatches('roost-product-test', patchPath)).toEqual([{
+        id: 'workspace-controller',
+        config: { documentsDirectory: 'D:/Roost Workspaces' },
+      }])
+      expect(JSON.parse(readFileSync(join(profile, 'roost-profile-workspace-v1.json'), 'utf8')))
+        .toMatchObject({ declaration: 'desktop-workspace-root', defaultApplied: false })
+      expect(applyRoostProfileDefaults(profile)).toBe(false)
+      expect(readFileSync(patchPath, 'utf8')).toBe(original)
+    } finally {
+      rmSync(profile, { recursive: true, force: true })
+    }
+  })
+
+  it('loads the managed workspace root and drives WorkspaceController through the real Loader', async () => {
+    const profile = mkdtempSync(join(process.cwd(), '.roost-product-workspace-loader-'))
+    try {
+      const dshHome = join(profile, 'E-drive', 'dsh-home')
+      vi.stubEnv('DSH_HOME', dshHome)
+      writeFileSync(join(profile, 'cordis.patch.yml'), '[]\n')
+      expect(applyRoostProfileDefaults(profile)).toBe(true)
+
+      const patches = loadOptionalPatches('roost-product-test', join(profile, 'cordis.patch.yml'))
+      if (patches === undefined) throw new Error('test profile patches were not loaded')
+      const harnessRoot = join(import.meta.dirname, '../../..')
+      const controllerUrl = pathToFileURL(join(
+        harnessRoot,
+        'packages/api/workspace-controller/lib/types/index.js',
+      )).href
+      const controllerBase = [{ insert: [{ id: 'workspace-controller', name: controllerUrl }] }]
+      const configured = composeEntries([controllerBase, patches])
+        .find(entry => entry.id === 'workspace-controller')
+      expect(configured?.config).toEqual({
+        documentsDirectory: { __jsExpr: "dshHomePath('workspaces')" },
+      })
+
+      const basePath = join(profile, 'base.yml')
+      writeFileSync(basePath, `- id: workspace-controller\n  name: ${JSON.stringify(controllerUrl)}\n`)
+      const configPath = join(profile, 'cordis.yml')
+      writeFileSync(configPath, renderConfigDump(
+        'roost-product-test',
+        basePath,
+        [{ label: 'Roost profile', patches }],
+        () => {},
+      ))
+
+      let resolvedDirectory: string | undefined
+      let ctx: Awaited<ReturnType<typeof boot>> | undefined
+      try {
+        ctx = await boot('roost-product-test', configPath, undefined, (host) => {
+          host.provide('remoteAccess', {} as never)
+          host.provide('typert', {
+            lookups: { configure: () => () => {} },
+            contexts: { configureHost: () => () => {} },
+            resources: { register: () => () => {} },
+          } as never)
+          host.provide('workspaceRegistry', {
+            list: () => [],
+            archivedSessionIds: [],
+            pinnedSessionIds: [],
+            initializeDefault: async (resolve: () => Promise<string>) => {
+              resolvedDirectory = await resolve()
+              mkdirSync(resolvedDirectory, { recursive: true })
+              return undefined
+            },
+          } as never)
+        })
+        await ctx.workspaceController.initializeDefault(new AbortController().signal)
+
+        const expected = join(dshHome, 'workspaces', 'deepseek-harness', 'default-workspace')
+        expect(resolvedDirectory).toBe(expected)
+        expect(existsSync(expected)).toBe(true)
+      } finally {
+        await ctx?.fiber.dispose()
+      }
+    } finally {
+      vi.unstubAllEnvs()
       rmSync(profile, { recursive: true, force: true })
     }
   })

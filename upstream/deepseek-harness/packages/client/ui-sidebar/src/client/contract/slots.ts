@@ -62,6 +62,12 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
     /** Rows of the panel list's More menu; the sidebar shows More only while this list has registrations. */
     'sidebar.panellist.actions': { kind: 'list'; scope: 'root'; owner: SidebarPanelActionsOwnerProps }
     /**
+     * Product-owned status links above Settings. The product layer supplies
+     * copy and state; the shell supplies only its navigation width and the
+     * current main-panel id.
+     */
+    'sidebar.footer.status': { kind: 'list'; scope: 'root'; owner: SidebarFooterStatusOwnerProps }
+    /**
      * The workspace/session browsing region: section header, search, the
      * grouped/flat session list, and every workspace dialog. Declared by this
      * package's 'sidebar' entry (declaring is claiming); ui-workspace
@@ -221,6 +227,14 @@ export interface SidebarFooterActionOwnerProps {
   wide: boolean
 }
 
+/** Owner share of one product status link in the sidebar foot. */
+export interface SidebarFooterStatusOwnerProps {
+  /** Whether the sidebar renders wide content (false = 56px rail). */
+  wide: boolean
+  /** Current main-panel selection, if any. */
+  activePanelId: MainPanelId | null
+}
+
 /** Owner share of the New-session row's HOC layer. */
 export interface SidebarSessionActionOwnerProps {
   /** Whether the sidebar renders wide content (false = 56px rail). */
@@ -242,6 +256,8 @@ export type SidebarRootInjected = {
   toggleSidebar: () => void
   /** Select the global panel addressed by a sidebar row. */
   selectPanel: (id: MainPanelId) => void
+  /** Select a product panel through its dirty-navigation barrier, if installed. */
+  navigateProductPanel: (id: MainPanelId) => boolean | void | Promise<boolean>
   /**
    * Show or unpin one panel launcher; Plugins is ignored.
    * @param id - Panel id.
@@ -273,6 +289,7 @@ export type SidebarRootComponentProps =
     | 'sidebar.brand.name'
     | 'sidebar.toggle.badge'
     | 'sidebar.panellist.actions'
+    | 'sidebar.footer.status'
     | 'sidebar.workspaces'
     | 'sidebar.settings'
     | 'sidebar.footer.action'

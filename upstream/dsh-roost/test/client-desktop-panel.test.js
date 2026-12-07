@@ -224,7 +224,7 @@ function textOf(node) {
   return textOf(node.props?.children);
 }
 
-test('managed client registers both panels, the bot sidebar entry, and Roost Desktop brand', async () => {
+test('managed client keeps compatibility mains, installs one product nav, and brands Roost Desktop', async () => {
   const react = makeReact().React;
   const opened = [];
   const module = loadClient(react, { open: (...args) => opened.push(args) });
@@ -239,12 +239,31 @@ test('managed client registers both panels, the bot sidebar entry, and Roost Des
     const mainKeys = entries
       .filter((entry) => entry.options.name === 'main')
       .map((entry) => entry.options.key);
-    assert.deepEqual(mainKeys, ['roost', 'roost-desktop']);
+    assert.deepEqual(new Set(mainKeys), new Set([
+      'roost',
+      'roost-desktop',
+      'roost-product-home',
+      'roost-product-sessions',
+      'roost-product-connections',
+      'roost-product-models',
+      'roost-product-plugins',
+      'roost-product-persona-memory',
+      'roost-product-permissions',
+      'roost-product-settings',
+      'roost-product-diagnostics',
+    ]));
 
     const sidebar = entries.filter((entry) => entry.options.name === 'sidebar.panellist');
     assert.deepEqual(sidebar.map((entry) => [entry.options.id, entry.options.label()]), [
-      ['roost', 'Roost'],
-      ['roost-desktop', '机器人面板'],
+      ['roost-product-home', '工作台'],
+      ['roost-product-sessions', '会话'],
+      ['roost-product-connections', '连接'],
+      ['roost-product-models', '模型'],
+      ['roost-product-plugins', '插件管理'],
+      ['roost-product-persona-memory', '人设与记忆'],
+      ['roost-product-permissions', '响应与权限'],
+      ['roost-product-settings', '设置'],
+      ['roost-product-diagnostics', '诊断'],
     ]);
 
     const brandEntries = entries.filter((entry) =>
@@ -253,7 +272,7 @@ test('managed client registers both panels, the bot sidebar entry, and Roost Des
     const brandName = brandEntries.find((entry) => entry.options.name === 'sidebar.brand.name');
     assert.equal(textOf(brandName.component({})), 'Roost Desktop');
     await module.openRoostPanelWithFallback();
-    assert.deepEqual(selected, ['roost-desktop']);
+    assert.deepEqual(selected, ['roost-product-home', 'roost-desktop']);
     assert.equal(opened.length, 0);
 
     for (const cleanup of cleanups.reverse()) cleanup?.();
@@ -354,6 +373,44 @@ test('managed panel renders a validated loopback iframe with no-referrer', async
   }
 });
 
+test('managed panel updates the fixed plugins hash when initialTab changes', async () => {
+  const managed = makeReact();
+  const module = loadClient(managed.React);
+  const realFetch = globalThis.fetch;
+  const styleDocument = installStyleDocument();
+  globalThis.fetch = responseFor({
+    '/setup': { ok: true, desktopManaged: true, installed: true, running: true },
+    '/setup/embed': {
+      ok: true,
+      desktopManaged: true,
+      url: 'http://127.0.0.1:15210/?key=PANEL_KEY',
+      desktopUrl: 'dsh-app://roost/',
+    },
+  });
+  try {
+    const defaultTree = await renderStable(module, managed);
+    assert.equal(
+      find(defaultTree, (node) => node.type === 'iframe').props.src,
+      'dsh-app://roost/',
+    );
+
+    const pluginsTree = await renderStable(module, managed, { initialTab: 'plugins' });
+    const pluginsFrame = find(pluginsTree, (node) => node.type === 'iframe');
+    assert.equal(pluginsFrame.props.src, 'dsh-app://roost/#plugins');
+    assert.equal(pluginsFrame.props.title, 'Roost 原生插件与插件市场');
+    assert.match(textOf(pluginsTree), /插件管理/);
+
+    const rejectedTree = await renderStable(module, managed, { initialTab: 'plugins/../../other' });
+    assert.equal(
+      find(rejectedTree, (node) => node.type === 'iframe').props.src,
+      'dsh-app://roost/',
+    );
+  } finally {
+    globalThis.fetch = realFetch;
+    styleDocument.cleanup();
+  }
+});
+
 test('managed panel exposes stopped, retry, start, and invalid-URL failure states', async () => {
   const realFetch = globalThis.fetch;
   const styleDocument = installStyleDocument();
@@ -367,7 +424,7 @@ test('managed panel exposes stopped, retry, start, and invalid-URL failure state
     const stoppedTree = await renderStable(
       stoppedModule,
       stoppedReact,
-      { openRoostSettings() {} },
+      { openRoostSettings() {}, initialTab: 'plugins' },
     );
     const stopped = textOf(stoppedTree);
     assert.match(stopped, /机器人核心未启动/);
@@ -410,7 +467,11 @@ test('managed panel exposes stopped, retry, start, and invalid-URL failure state
         desktopUrl: 'dsh-app://evil/',
       },
     });
-    const spoofed = textOf(await renderStable(spoofedModule, spoofedReact));
+    const spoofed = textOf(await renderStable(
+      spoofedModule,
+      spoofedReact,
+      { initialTab: 'plugins' },
+    ));
     assert.match(spoofed, /受管内嵌地址不可用/);
   } finally {
     globalThis.fetch = realFetch;
@@ -419,16 +480,80 @@ test('managed panel exposes stopped, retry, start, and invalid-URL failure state
 });
 
 test('managed iframe exposes the native login page on its login-required handshake', async () => {
+  const modes = [
+    { name: 'default', props: {}, src: 'dsh-app://roost/' },
+    { name: 'plugins', props: { initialTab: 'plugins' }, src: 'dsh-app://roost/#plugins' },
+  ];
+
+  for (const mode of modes) {
+    const react = makeReact();
+    const listeners = new Set();
+    const module = loadClient(react.React, {
+      addEventListener(type, listener) {
+        if (type === 'message') listeners.add(listener)
+      },
+      removeEventListener(type, listener) {
+        if (type === 'message') listeners.delete(listener)
+      },
+    });
+    const realFetch = globalThis.fetch;
+    const styleDocument = installStyleDocument();
+    globalThis.fetch = responseFor({
+      '/setup': { ok: true, desktopManaged: true, installed: true, running: true },
+      '/setup/embed': {
+        ok: true,
+        desktopManaged: true,
+        url: 'http://127.0.0.1:15210/',
+        desktopUrl: 'dsh-app://roost/',
+      },
+    });
+    try {
+      const loading = await renderStable(module, react, mode.props);
+      const frame = find(loading, (node) => node.type === 'iframe');
+      assert.ok(frame, `${mode.name}: loading iframe`);
+      assert.equal(frame.props.src, mode.src, `${mode.name}: loading src`);
+
+      const contentWindow = {};
+      frame.props.ref.current = { contentWindow };
+      for (const listener of listeners) {
+        listener({
+          source: contentWindow,
+          origin: 'dsh-app://roost',
+          data: { type: 'dsh-roost-login-required' },
+        })
+      }
+      const login = await renderStable(module, react, mode.props);
+      const loginFrame = find(login, (node) => node.type === 'iframe');
+      assert.ok(loginFrame, `${mode.name}: native login page remains visible`);
+      assert.equal(loginFrame.props.src, mode.src, `${mode.name}: login src`);
+      assert.doesNotMatch(textOf(login), /正在加载机器人面板/);
+      assert.doesNotMatch(textOf(login), /正在加载插件管理/);
+      assert.match(textOf(login), /需要登录/);
+      assert.ok(find(login, (node) => node.type === 'button' && textOf(node) === '刷新'));
+
+      for (const listener of listeners) {
+        listener({
+          source: contentWindow,
+          origin: 'dsh-app://roost',
+          data: { type: 'dsh-roost-ready' },
+        })
+      }
+      const authenticated = await renderStable(module, react, mode.props);
+      const authenticatedFrame = find(authenticated, (node) => node.type === 'iframe');
+      assert.doesNotMatch(textOf(authenticated), /需要登录/);
+      assert.ok(authenticatedFrame, `${mode.name}: authenticated iframe`);
+      assert.equal(authenticatedFrame.props.src, mode.src, `${mode.name}: authenticated src`);
+    } finally {
+      globalThis.fetch = realFetch;
+      styleDocument.cleanup();
+    }
+  }
+});
+
+test('plugins mode preserves external webui credentials and fixes the hash', async () => {
+  const opened = [];
   const react = makeReact();
-  const listeners = new Set();
-  const module = loadClient(react.React, {
-    addEventListener(type, listener) {
-      if (type === 'message') listeners.add(listener)
-    },
-    removeEventListener(type, listener) {
-      if (type === 'message') listeners.delete(listener)
-    },
-  });
+  const module = loadClient(react.React, { open: (...args) => opened.push(args) });
   const realFetch = globalThis.fetch;
   const styleDocument = installStyleDocument();
   globalThis.fetch = responseFor({
@@ -436,41 +561,24 @@ test('managed iframe exposes the native login page on its login-required handsha
     '/setup/embed': {
       ok: true,
       desktopManaged: true,
-      url: 'http://127.0.0.1:15210/',
+      url: 'http://127.0.0.1:15210/?key=PANEL_KEY',
       desktopUrl: 'dsh-app://roost/',
+    },
+    '/setup/webui': {
+      ok: true,
+      url: 'http://127.0.0.1:15210/?key=EXTERNAL_KEY',
     },
   });
   try {
-    const loading = await renderStable(module, react);
-    const frame = find(loading, (node) => node.type === 'iframe');
-    assert.ok(frame);
-    assert.equal(frame.props.src, 'dsh-app://roost/');
-
-    const contentWindow = {};
-    frame.props.ref.current = { contentWindow };
-    for (const listener of listeners) {
-      listener({
-        source: contentWindow,
-        origin: 'dsh-app://roost',
-        data: { type: 'dsh-roost-login-required' },
-      })
-    }
-    const login = await renderStable(module, react);
-    assert.ok(find(login, (node) => node.type === 'iframe'), 'native login page remains visible');
-    assert.doesNotMatch(textOf(login), /正在加载机器人面板/);
-    assert.match(textOf(login), /需要登录/);
-    assert.ok(find(login, (node) => node.type === 'button' && textOf(node) === '刷新'));
-
-    for (const listener of listeners) {
-      listener({
-        source: contentWindow,
-        origin: 'dsh-app://roost',
-        data: { type: 'dsh-roost-ready' },
-      })
-    }
-    const authenticated = await renderStable(module, react);
-    assert.doesNotMatch(textOf(authenticated), /需要登录/);
-    assert.ok(find(authenticated, (node) => node.type === 'iframe'));
+    const tree = await renderStable(module, react, { initialTab: 'plugins' });
+    const open = find(tree, (node) => node.type === 'button' && textOf(node) === '在浏览器打开');
+    assert.ok(open);
+    await open.props.onClick();
+    assert.deepEqual(opened, [[
+      'http://127.0.0.1:15210/?key=EXTERNAL_KEY#plugins',
+      '_blank',
+      'noopener',
+    ]]);
   } finally {
     globalThis.fetch = realFetch;
     styleDocument.cleanup();

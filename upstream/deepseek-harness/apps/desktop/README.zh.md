@@ -81,6 +81,8 @@ Windows 在整个运行期间常驻托盘图标。悬停提示为产品名，单
 
 所有普通退出入口——⌘Q、应用菜单、Dock 菜单、Windows 托盘和标题栏"应用程序"菜单，以及关闭欢迎窗口引起的退出——都先向 Host 查询退出会中断什么。Host 通过私有 IPC 通道回答两项事实：与更新重启检查同一口径的运行中任务（运行中的 agent，包括子代理和等待审批的回合、排队消息、运行中或停止中的后台任务），以及本次运行中已加载会话里由 `workspace/session-activity` 的 `schedule` family 报告的已挂定时器的提醒。两项都没有时直接退出，不弹框。否则弹出一个没有父窗口的原生消息框——隐藏的窗口保持隐藏——标题为**退出 DeepSeek Harness？**，正文为三种本地化说明之一：正在运行的任务将会中断、应用关闭期间定时任务不会运行，或两者兼有。"退出"是默认按钮，Esc 等同"取消"；macOS 上"取消"在"退出"左侧，Windows 上"退出"在"取消"左侧，Windows 任务对话框显示应用图标且不跟随应用主题、始终为浅色。Host 尚未就绪或已失败时不可能有任务在跑，直接退出。查询失败或 Host 超过两秒截止时间未答复，按运行中任务处理。弹框打开期间，再次请求退出只会并入同一弹框而不叠加新弹框（macOS 上还会把它提到前面；Electron 不暴露 Windows 任务对话框的句柄）；任务开始或结束不会改变文案；点"退出"不再重新查询即停止应用；点"取消"不发生任何变化。取消由关闭欢迎窗口引起的退出时，欢迎窗口会重新显示。
 
+Roost 管理的 Desktop 会先询问产品 renderer 是否允许未保存表单离开。preload 仅暴露 `dshDesktop.rendererLeave.onRequest(listener)` 与 `respond(requestId, proceed)`；main 发送 `{ requestId, reason: 'quit' }`，接受 requestId 匹配的 boolean 响应，并在超时、renderer 丢失、保存失败、继续编辑或 dispose 时取消退出。托盘隐藏从不请求 leave。已安装的 runtime 没有 renderer listener 时回答 `proceed: true`，显式批准后才继续进入既有的 Host 退出确认。[`renderer-leave.ts`](src/roost/renderer-leave.ts)、[`ipc.ts`](src/ipc.ts)、[`preload-app.ts`](src/preload-app.ts) 与 [`main.ts`](src/main.ts) 分别持有请求、传输、生命周期和最终 teardown。
+
 强制更新的安装确认在 Windows 上额外显示等待提示，macOS 只显示简短的重启说明。
 
 以下情况跳过确认：安装更新的重启已确认过任务中断、致命错误恢复对话框中的退出或重启、开发版"重启应用与 Host"命令，以及操作系统关机、重启或注销：Windows 在确定性的会话结束消息上设置该状态；macOS 在关机通知上设置，而其他应用仍可能取消这次关机，因此主窗口下一次获得焦点或显示时会清除它。安装器接管退出时会取消尚未结束的普通退出决策；晚到的查询结果和弹框答复不会再次打开确认框或重复清理。窗口隐藏期间完成的用户主动发起的更新下载，把"安装并重启"确认推迟到窗口再次显示时；强制更新流程沿用其任务栏和 Dock 提醒。Windows 安装程序和卸载程序在应用仍在运行时提示用户先在系统托盘中退出。Desktop 默认未开启定时任务，定时任务的说明只在该功能开启后出现；提醒只在已加载的会话中触发，未加载的会话既不计入，也要等到打开后才会继续。
@@ -254,6 +256,8 @@ Desktop 在 Host 启动后、打开工作区前检查模型 API Key 引用是否
 - [Windows 签名与 runner 运维](windows-signing/README.zh.md)：机器部署、已接受的隔离风险、签名凭据、Token 失败与缓存维护。
 - [Desktop 发布](publishing/README.zh.md)：上传凭据、发布标识、固定下载、更新清单和上传恢复。
 - [发布工具 workspace](../desktop-publisher/README.zh.md)：依赖归属与放量隔离安装。
+
+需要把目标产物放到其他位置时，将 `DSH_DESKTOP_BUILD_ROOT` 设为非空绝对目录。它只替换 `targets/<target>` 上方的根目录；默认 `.desktop-build`、包与下载缓存以及 `packaging-runs` 记录仍保留原位置。`DSH_DESKTOP_PACKAGE_CACHE_DIR` 只移动共享包与下载缓存。可选的 `DSH_DESKTOP_NPM_METADATA_CACHE_DIR` 必须是非空绝对目录，且只移动 runtime 准备阶段使用的 pnpm registry metadata；隔离的 userconfig、state 和目标清理位置不变。
 
 <a id="windows-uninstall-rules"></a>
 

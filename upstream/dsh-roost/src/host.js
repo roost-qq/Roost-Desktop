@@ -14,6 +14,7 @@
 //    认不出身份的一律只给聊天。表在 config.json 的 `permissions` 里。
 
 import { basename, dirname, join, resolve, extname, relative, sep } from 'node:path';
+import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { mkdirSync, statSync, writeFileSync, existsSync, renameSync, createReadStream, createWriteStream, readFileSync, rmSync, realpathSync } from 'node:fs';
 import { loadConfig, saveConfig, patchConfig, publicConfig, dataDir, readRawConfig, configRevision, collectSecrets, restoreMaskedSecrets, invalidatedSecrets, DEFAULTS, longTaskSettings, formatSpan } from './config.js';
@@ -47,6 +48,7 @@ import { createCapabilityStore } from './capability-store.js';
 import { createExtGroups } from './ext-groups.js';
 import { createQuota, shouldCharge, QUOTA_DEFAULTS } from './quota.js';
 import { createSetup } from './setup.js';
+import { createDesktopOnboarding } from './desktop-onboarding.js';
 import { isDesktopManaged } from './desktop-managed.js';
 import { checkUrlSync } from './ssrf.js';
 import { shouldRegisterQqTools } from './qq-tools.js';
@@ -368,6 +370,25 @@ import {
   pendingRestore, restoreRetentionRows, stageRestore, versionGapText,
 } from './backup.js';
 import { pushBackup, scheduleDue } from './backup-remote.js';
+
+/** Stable revision for a resource snapshot; callers never need to parse it. */
+function resourceRevision(value) {
+  const canonical = typeof value === 'string'
+    ? value
+    : JSON.stringify(canonicalRevisionValue(value));
+  return createHash('sha256').update(canonical).digest('hex');
+}
+
+function canonicalRevisionValue(value) {
+  if (Array.isArray(value)) return value.map(canonicalRevisionValue);
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(
+    Object.keys(value)
+      .sort()
+      .filter((key) => value[key] !== undefined)
+      .map((key) => [key, canonicalRevisionValue(value[key])]),
+  );
+}
 
 /**
  * 归到「翻记忆」这一项配额的工具名。
@@ -740,6 +761,8 @@ export function apply(ctx) {
   if (restoreApplied.applied) {
     log.info(`已从备份换上 ${restoreApplied.applied} 个文件，旧文件在 ${restoreApplied.kept || '（没有旧文件）'}`);
   }
+
+  const desktopOnboarding = createDesktopOnboarding({ dataDir: dataDir() });
 
   /**
    * 主动搭话那一轮，`qq_send` / `qq_close` 必须收走（`AWAKE_DENY_TOOLS`）。
@@ -1310,6 +1333,17 @@ export function apply(ctx) {
     ownership,
     log: (m) => log.warn(m),
   });
+  const personaScopeRevisionSnapshot = () => {
+    const state = personaScope.state();
+    const owned = ownership.get();
+    return {
+      wanted: state.wanted === true,
+      policy: owned.policy,
+      owner: owned.owner,
+      byChat: owned.byChat,
+      marks: owned.marks,
+    };
+  };
 
   const sessionsStore = createSessions({ dataDir: dataDir(), log: (m) => log.warn(m) });
   const sessions = personaScope.wrapSessions(sessionsStore);
@@ -3657,8 +3691,10 @@ export function apply(ctx) {
      * 冲突检测：面板拿的是旧快照就别整份覆盖。
      * 整份保存是「以提交的为准」，别处刚改过（比如换人格写了 byChat）就会被抹掉。
      */
+    /** 字段缺省才走旧插件兼容；一旦显式提供，空串也必须是有效快照匹配。 */
+    const hasRevision = Object.prototype.hasOwnProperty.call(body, '__revision');
     const revision = typeof body.__revision === 'string' ? body.__revision : '';
-    if (revision && revision !== configRevision()) {
+    if (hasRevision && revision !== configRevision()) {
       return {
         status: 409,
         body: {
@@ -12460,6 +12496,52 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
       })
     })
 
+    /**
+     * `/memory` 完整响应与 `view=scopes` 轻量响应共用的会话范围构造。
+     * 两边都从 `sessions.list()` 与最新 `lastScene` 生成，避免分页快路径和
+     * 默认完整响应出现两套 title / kind / ordering 口径。
+     */
+    const memoryScopesFor = (chatId) => {
+      /** 会话清单：chatId + 能看懂的标题（群名 / 私聊昵称）。
+       *  4.5：物理键 `xxx::p:<人格>` 统一还原成逻辑 chatId 再去重，
+       *  面板下拉不该冒出一串内部记号；排序后保留最新那条即可。 */
+      const chats = sessions
+        .list()
+        .map((c) => ({
+          chatId: unscopeKey(c.chatId),
+          title: String(c.title || ''),
+          preset: String(c.preset || ''),
+          /**
+           * 群还是私聊。
+           *
+           * 没有它，下拉里群和私聊会长得一模一样——群名在 QQ 那边取不到
+           * （官方只有 openid），ai-chat 就回退成发消息那个人的昵称，
+           * 于是两边 title 都是同一个人名。
+           */
+          kind: String(c.kind || kindFromPreset(c.preset)),
+          at: c.at,
+        }))
+        .sort((a, b) => (b.at || 0) - (a.at || 0))
+        /** 同一逻辑会话在多个人格下各有一条物理记录，下拉里只留最新的一条 */
+        .filter((c, i, arr) => arr.findIndex((x) => x.chatId === c.chatId) === i);
+
+      /**
+       * 当前这个 chatId 是谁。
+       * 最近说话的那个有准确名字（`lastScene.name`）；别的是从会话表里的
+       * title 取，取不到就只剩短码——宁可显示短码，也不能再拿「本群」糊过去。
+       */
+      const hit = chats.find((c) => c.chatId === chatId);
+      const scene = chatId
+        ? {
+            chatId,
+            kind: lastScene?.chatId === chatId ? lastScene.kind : (hit?.kind || ''),
+            name: (lastScene?.chatId === chatId ? lastScene.name : hit?.title) || '',
+            at: lastScene?.chatId === chatId ? lastScene.at : hit?.at || 0,
+          }
+        : null;
+      return { chats, scene };
+    };
+
     const offs = [
       /** 扩展作者引导那四条（在上面注册，见 authorOffs 的注释） */
       ...authorOffs,
@@ -13497,8 +13579,18 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
              * 改完清掉该会话的 `modelApplied` 缓存，下一轮才会重新套模型。
              */
             case 'model.get': {
+              /**
+               * revision 来自磁盘，值也必须来自同一份磁盘快照。不能拿进程内
+               * 旧 cfg 配新 revision，否则外部进程改配置后，面板会误用新版本号
+               * 提交旧模型选择。
+               */
+              cfg = loadConfig();
               /** 口径集中在 modelStateOf：面板与聊天命令不能各读一套 */
-              return send(res, 200, { ok: true, ...modelStateOf(String(arg?.chatId || chatId || ''), String(arg?.kind || '')) });
+              return send(res, 200, {
+                ok: true,
+                ...modelStateOf(String(arg?.chatId || chatId || ''), String(arg?.kind || '')),
+                revision: configRevision(),
+              });
             }
             case 'model.list': {
               try {
@@ -13527,7 +13619,25 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
                * 参数不合法抛 Error，这里转成 400 + 人话。
                */
               try {
-                return send(res, 200, setModelFor(arg || {}));
+                /** 冲突校验与 409 里的 current 必须来自同一份新鲜磁盘快照。 */
+                cfg = loadConfig();
+                const currentRevision = configRevision();
+                const hasExpected = Object.prototype.hasOwnProperty.call(arg || {}, '__revision')
+                  || Object.prototype.hasOwnProperty.call(arg || {}, 'revision');
+                const expectedRevision = arg?.__revision ?? arg?.revision;
+                if (hasExpected && String(expectedRevision ?? '') !== currentRevision) {
+                  return send(res, 409, {
+                    ok: false,
+                    httpStatus: 409,
+                    message: '模型配置在别处更新过，请刷新后继续',
+                    revision: currentRevision,
+                    current: modelStateOf(String(arg?.chatId || chatId || ''), String(arg?.kind || '')),
+                  });
+                }
+                return send(res, 200, {
+                  ...setModelFor(arg || {}),
+                  revision: configRevision(),
+                });
               } catch (e) {
                 return send(res, 400, { ok: false, message: e?.message ?? String(e) });
               }
@@ -14877,6 +14987,17 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
         const url = new URL(req.url || '/', 'http://x');
         const asked = String(url.searchParams.get('chatId') || '').trim();
         const chatId = asked || lastScene?.chatId || '';
+        const { chats, scene } = memoryScopesFor(chatId);
+
+        /**
+         * MemoryPanel 翻页时只需要会话范围和当前 scene。这个轻量视图必须在
+         * facts / journal / graph 等完整读取之前返回，避免分页请求重新装载
+         * 全量正文；未传 `view=scopes` 时继续走原有完整 `/memory` 契约。
+         */
+        if (url.searchParams.get('view') === 'scopes') {
+          return send(res, 200, { ok: true, chatId, scene, chats });
+        }
+
         const facts = memory.list(chatId, aliasesOf(chatId));
 
         /**
@@ -14917,44 +15038,6 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
         } catch (e) {
           evidence = { error: e.message };
         }
-
-        /** 会话清单：chatId + 能看懂的标题（群名 / 私聊昵称）。
-         *  4.5：物理键 `xxx::p:<人格>` 统一还原成逻辑 chatId 再去重，
-         *  面板下拉不该冒出一串内部记号；排序后保留最新那条即可。 */
-        const chats = sessions
-          .list()
-          .map((c) => ({
-            chatId: unscopeKey(c.chatId),
-            title: String(c.title || ''),
-            preset: String(c.preset || ''),
-            /**
-             * 群还是私聊。
-             *
-             * 没有它，下拉里群和私聊会长得一模一样——
-             * 群名在 QQ 那边取不到（官方只有 openid），ai-chat 就回退成
-             * 发消息那个人的昵称，于是两边 title 都是同一个人名。
-             */
-            kind: String(c.kind || kindFromPreset(c.preset)),
-            at: c.at,
-          }))
-          .sort((a, b) => (b.at || 0) - (a.at || 0))
-          /** 同一逻辑会话在多个人格下各有一条物理记录，下拉里只留最新的一条 */
-          .filter((c, i, arr) => arr.findIndex((x) => x.chatId === c.chatId) === i);
-
-        /**
-         * 当前这个 chatId 是谁。
-         * 最近说话的那个有准确名字（`lastScene.name`）；别的是从会话表里的 title 取，
-         * 取不到就只剩短码——宁可显示短码，也不能再拿「本群」两个字糊过去。
-         */
-        const hit = chats.find((c) => c.chatId === chatId);
-        const scene = chatId
-          ? {
-              chatId,
-              kind: lastScene?.chatId === chatId ? lastScene.kind : (hit?.kind || ''),
-              name: (lastScene?.chatId === chatId ? lastScene.name : hit?.title) || '',
-              at: lastScene?.chatId === chatId ? lastScene.at : hit?.at || 0,
-            }
-          : null;
 
         let jr = null;
         try {
@@ -15403,10 +15486,90 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
        * 一起搬，权重与出处不会丢。
        */
       route('/memory/fact', async (req, res) => {
+        const url = new URL(req.url || '/', 'http://x');
+        const factView = (chatId, scope, key) => {
+          const wanted = String(key ?? '').trim();
+          if (!wanted) return null;
+          const full = memory.listFull(chatId, factAliasesOf(chatId));
+          const rows = scope === 'chat' ? full?.chat : full?.global;
+          const fact = (Array.isArray(rows) ? rows : [])
+            .find((row) => row?.id === wanted || row?.text === wanted) || null;
+          if (!fact) return null;
+          /**
+           * A fact revision belongs only to this exact fact. Exclude rendered
+           * clock-derived fields so repeated reads stay stable.
+           */
+          const { brightness, trend, ...stableFact } = fact;
+          void brightness;
+          void trend;
+          return {
+            fact,
+            revision: resourceRevision({
+              scope,
+              chatId: scope === 'chat' ? String(chatId ?? '') : '',
+              fact: stableFact,
+            }),
+          };
+        };
+
+        if (req.method === 'GET') {
+          const scope = url.searchParams.get('scope') === 'chat' ? 'chat' : 'global';
+          const chatId = String(url.searchParams.get('chatId') || lastScene?.chatId || '');
+          const id = String(url.searchParams.get('id') || '').trim();
+          if (!id) return send(res, 400, { ok: false, message: '缺事实 id' });
+          const current = factView(chatId, scope, id);
+          if (!current) {
+            return send(res, 404, { ok: false, message: '没找到这条事实（可能已删或换了会话）' });
+          }
+          return send(res, 200, {
+            ok: true,
+            scope,
+            chatId,
+            fact: current.fact,
+            revision: current.revision,
+          });
+        }
+
         const b = await readBody(req);
         const action = String(b?.action ?? '').trim();
         const scope = b?.scope === 'chat' ? 'chat' : 'global';
         const chatId = String(b?.chatId ?? lastScene?.chatId ?? '');
+        const idOrText = String(
+          b?.id ?? b?.key ?? (action === 'update' ? '' : b?.text) ?? '',
+        ).trim();
+        const current = factView(chatId, scope, idOrText);
+        const hasExpected = Object.prototype.hasOwnProperty.call(b || {}, '__revision')
+          || Object.prototype.hasOwnProperty.call(b || {}, 'revision');
+        const expectedRevision = b?.__revision ?? b?.revision;
+        if (hasExpected && (!current || String(expectedRevision ?? '') !== current.revision)) {
+          if (!current) {
+            return send(res, 404, { ok: false, message: '没找到这条事实（可能已删或换了会话）' });
+          }
+          return send(res, 409, {
+            ok: false,
+            httpStatus: 409,
+            message: '这条事实在别处更新过，请刷新后继续',
+            scope,
+            chatId,
+            revision: current.revision,
+            current: current.fact,
+          });
+        }
+        const sendFactMutation = (result, status = 200) => {
+          if (!result?.ok) {
+            return send(res, status, {
+              ...result,
+              revision: current?.revision,
+              fact: current?.fact,
+            });
+          }
+          const next = factView(chatId, scope, result.id || result.text || idOrText);
+          return send(res, 200, {
+            ...result,
+            revision: next?.revision,
+            fact: next?.fact || null,
+          });
+        };
         const patch = {};
         switch (action) {
           case 'update':
@@ -15444,7 +15607,7 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
                 message: it?.message || '没找到这条事实（可能已删或换了会话）',
               });
             }
-            return send(res, 200, { ok: true, ...it, message: reviewSummary(it) });
+            return sendFactMutation({ ok: true, ...it, message: reviewSummary(it) });
           }
           case 'tier': patch.tier = b?.tier; break;
           /**
@@ -15462,9 +15625,8 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
             return send(res, 400, { ok: false, message: '不认识的编辑动作' });
         }
         /** update 时 text 是**新正文**，不能拿它定位；必须给 id 或 key */
-        const idOrText = String(b?.id ?? b?.key ?? (action === 'update' ? '' : b?.text) ?? '').trim();
         const r = memory.editFact(chatId, scope, idOrText, patch, factAliasesOf(chatId));
-        return send(res, r?.ok ? 200 : 400, r);
+        return sendFactMutation(r, r?.ok ? 200 : 400);
       }),
 
       /**
@@ -17297,6 +17459,21 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
          */
         const mode = new URL(req.url || '/', 'http://x').searchParams.get('mode');
         const out = applyConfigBody(body, { mode });
+        return send(res, out.status, out.body);
+      }),
+      route('/desktop/onboarding', async (req, res) => {
+        if (req.method === 'GET') {
+          const current = desktopOnboarding.read();
+          return send(res, 200, {
+            ok: true,
+            onboarding: current.onboarding,
+            revision: current.revision,
+            ...(current.warning ? { warning: current.warning } : {}),
+          });
+        }
+        if (req.method !== 'POST') return send(res, 405, { ok: false, message: '只支持 GET / POST' });
+        const body = await readBody(req).catch(() => null);
+        const out = desktopOnboarding.save(body);
         return send(res, out.status, out.body);
       }),
       /**
@@ -19545,6 +19722,8 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
           policy: st.policy,
           owner: st.owner,
           byChat: st.byChat,
+          marks: st.marks,
+          revision: resourceRevision(personaScopeRevisionSnapshot()),
           policies: LEGACY_POLICIES.map((id) => ({ id, label: LEGACY_LABELS[id] })),
           personas: (() => {
             try { return personas.list().map((x) => ({ id: x.id, name: x.name || x.label || x.id })); }
@@ -19571,10 +19750,34 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
         if (want && policy === 'owner' && !owner) {
           return send(res, 400, { ok: false, message: '选了「归某一个人格」，还要指定是哪个人格' });
         }
+        const currentSnapshot = personaScopeRevisionSnapshot();
+        const currentRevision = resourceRevision(currentSnapshot);
+        const hasExpected = Object.prototype.hasOwnProperty.call(b || {}, '__revision')
+          || Object.prototype.hasOwnProperty.call(b || {}, 'revision');
+        const expectedRevision = b?.__revision ?? b?.revision;
+        if (hasExpected && String(expectedRevision ?? '') !== currentRevision) {
+          return send(res, 409, {
+            ok: false,
+            httpStatus: 409,
+            message: '人格作用域在别处更新过，请刷新后继续',
+            revision: currentRevision,
+            current: currentSnapshot,
+          });
+        }
         const saved = ownership.save({ policy, owner, byChat });
         if (saved?.ok === false) return send(res, 500, { ok: false, message: saved.error || '归属没存上' });
         cfg = patchConfig({ persona: { scope: { enabled: want } } });
-        return send(res, 200, { ok: true, enabled: personaScope.state().enabled, policy, owner });
+        const st = personaScope.state();
+        return send(res, 200, {
+          ok: true,
+          enabled: st.enabled,
+          wanted: st.wanted,
+          policy: st.policy,
+          owner: st.owner,
+          byChat: st.byChat,
+          marks: st.marks,
+          revision: resourceRevision(personaScopeRevisionSnapshot()),
+        });
       }),
 
       route('/personas', (req, res) => {
@@ -19627,7 +19830,14 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
         if (!id) return send(res, 400, { ok: false, message: '缺 id' });
         const p = personas.read(id);
         if (!p) return send(res, 404, { ok: false, message: `没有「${id}」这个人格` });
-        return send(res, 200, { ok: true, id, label: p.label || p.name, name: p.label || p.name, raw: p.raw });
+        return send(res, 200, {
+          ok: true,
+          id,
+          label: p.label || p.name,
+          name: p.label || p.name,
+          raw: p.raw,
+          revision: resourceRevision(String(p.raw ?? '')),
+        });
       }),
 
       /**
@@ -19814,12 +20024,38 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
       route('/personas/save', async (req, res) => {
         const b = await readBody(req);
         if (!b.id) return send(res, 400, { ok: false, message: '缺 id' });
+        const current = personas.read(String(b.id));
+        const currentRevision = current ? resourceRevision(String(current.raw ?? '')) : '';
+        const hasExpected = Object.prototype.hasOwnProperty.call(b, '__revision')
+          || Object.prototype.hasOwnProperty.call(b, 'revision');
+        const expectedRevision = b.__revision ?? b.revision;
+        if (hasExpected && String(expectedRevision ?? '') !== currentRevision) {
+          return send(res, 409, {
+            ok: false,
+            httpStatus: 409,
+            message: `「${String(b.id)}」在别处更新过，请刷新后继续`,
+            revision: currentRevision,
+            current: current
+              ? {
+                id: current.id,
+                label: current.label || current.name,
+                name: current.label || current.name,
+                raw: current.raw,
+              }
+              : null,
+          });
+        }
         try {
           personas.save(b.id, b.raw ?? '');
         } catch (e) {
           return send(res, 400, { ok: false, message: e.message });
         }
-        return send(res, 200, { ok: true, message: '已保存', id: b.id });
+        return send(res, 200, {
+          ok: true,
+          message: '已保存',
+          id: b.id,
+          revision: resourceRevision(String(b.raw ?? '')),
+        });
       }),
 
       /**

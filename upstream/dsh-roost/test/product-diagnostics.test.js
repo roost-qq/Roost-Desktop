@@ -1,0 +1,187 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+
+import {
+  buildDiagnosticHealth,
+  buildDiagnosticVersions,
+  buildDiagnosticsInput,
+  readDesktopMetadataProjection,
+  redactDiagnosticText,
+} from '../client/src/product/diagnostics-panel.js'
+import { createDiagnosticsServices } from '../client/src/shared/diagnostics.js'
+import { createRequestScope } from '../client/src/shared/request-scope.js'
+
+const secretToken = `sk-${'a'.repeat(28)}`
+const secretAppSecret = `app-${'b'.repeat(36)}`
+const privateLog = 'CHAT_BODY_MUST_NOT_EXPORT'
+const memoryBody = 'MEMORY_BODY_MUST_NOT_EXPORT'
+
+test('diagnostic errors redact embedded JSON secrets and Windows usernames', () => {
+  const message = `render failed C:\\Users\\alice.real\\AppData\\Local `
+    + `{"token":"${secretToken}","appSecret":"${secretAppSecret}","message":"not-a-raw-log"}`
+  const cleaned = redactDiagnosticText(message)
+  assert.doesNotMatch(cleaned, /alice\.real/)
+  assert.doesNotMatch(cleaned, new RegExp(secretToken))
+  assert.doesNotMatch(cleaned, new RegExp(secretAppSecret))
+  assert.match(cleaned, /\[redacted-user]/)
+  assert.match(cleaned, /\[redacted]/)
+})
+
+test('whitelist export excludes raw logs, chat, persona and memory bodies', () => {
+  const snapshot = {
+    checkedAt: 100,
+    service: {
+      state: 'ready',
+      installed: true,
+      running: true,
+      listening: true,
+      port: 1234,
+      source: 'desktop+/setup',
+      checkedAt: 100,
+    },
+    qq: { state: 'online', configured: true, owners: 1, source: '/status', checkedAt: 100 },
+    directLink: { state: 'ready', connected: true, source: '/status.roost', checkedAt: 100 },
+    model: { provider: 'provider', model: 'model', source: '/config', checkedAt: 100 },
+    response: { state: 'configured', enabled: true, source: '/config', checkedAt: 100 },
+    errors: [
+      `C:\\Users\\alice.real\\AppData {"token":"${secretToken}","appSecret":"${secretAppSecret}"}`,
+    ],
+    logs: [{ message: privateLog }],
+    chat: { content: privateLog },
+    persona: { body: memoryBody },
+    memory: { body: memoryBody },
+  }
+  const input = buildDiagnosticsInput({
+    snapshot,
+    support: { versions: { dsh: '1.0', roost: '1.0' }, health: { ok: true } },
+  })
+  const diagnostics = createDiagnosticsServices({ now: () => 101 })
+  const text = diagnostics.toJson(input)
+  assert.doesNotMatch(text, /CHAT_BODY_MUST_NOT_EXPORT/)
+  assert.doesNotMatch(text, /MEMORY_BODY_MUST_NOT_EXPORT/)
+  assert.doesNotMatch(text, /alice\.real/)
+  assert.doesNotMatch(text, new RegExp(secretToken))
+  assert.doesNotMatch(text, new RegExp(secretAppSecret))
+  assert.doesNotMatch(text, /"entries"/)
+  assert.doesNotMatch(text, /"logs"/)
+  assert.match(text, /redacted-user/)
+})
+
+test('real host and desktop version sources fill product, dsh, roost and qqBot', () => {
+  const support = {
+    ok: true,
+    version: '1.4.12',
+    frameworkVersion: '1.2.5',
+    frameworkRunning: true,
+  }
+  const desktopMetadata = {
+    productRelease: '0.2.0-beta.1',
+    dshCoreVersion: '0.2.3-alpha.3',
+  }
+  const snapshot = {
+    checkedAt: 123,
+    service: {
+      state: 'stopped',
+      installed: true,
+      running: false,
+      listening: false,
+      checkedAt: 120,
+    },
+    qq: { configured: true },
+    directLink: { connected: false },
+    model: {},
+    response: {},
+  }
+  const input = buildDiagnosticsInput({ snapshot, support, desktopMetadata })
+  assert.deepEqual(input.versions, {
+    product: '0.2.0-beta.1',
+    dsh: '0.2.3-alpha.3',
+    roost: '1.4.12',
+    qqBot: '1.2.5',
+  })
+  assert.deepEqual(input.safeHealth, {
+    installed: true,
+    running: false,
+    listening: false,
+    configured: true,
+    connected: false,
+    state: 'stopped',
+    checkedAt: 123,
+  })
+  assert.equal(Object.hasOwn(input.versions, 'build'), false)
+  assert.equal(Object.hasOwn(input.safeHealth, 'ok'), false)
+})
+
+test('missing desktop metadata never substitutes another component version', () => {
+  const versions = buildDiagnosticVersions({
+    version: '1.4.12',
+    frameworkVersion: '1.2.5',
+  }, null)
+  assert.deepEqual(versions, {
+    roost: '1.4.12',
+    qqBot: '1.2.5',
+  })
+  assert.equal(buildDiagnosticHealth({ service: {}, qq: {}, directLink: {} }).checkedAt, undefined)
+})
+
+test('desktop metadata uses one bounded generation and ignores the superseded late read', async () => {
+  const requestScope = createRequestScope()
+  let calls = 0
+  let resolveFirst
+  const services = {
+    requestScope,
+    desktopMetadata: {
+      read() {
+        calls += 1
+        if (calls === 1) {
+          return new Promise((resolve) => {
+            resolveFirst = resolve
+          })
+        }
+        return Promise.resolve({
+          productRelease: '0.2.0-beta.1',
+          dshCoreVersion: '0.2.3-alpha.3',
+        })
+      },
+    },
+  }
+  const first = readDesktopMetadataProjection(services)
+  await new Promise((resolve) => setImmediate(resolve))
+  const second = readDesktopMetadataProjection(services)
+  const [superseded, current] = await Promise.all([first, second])
+  resolveFirst({
+    productRelease: '0.1.0-old',
+    dshCoreVersion: '0.1.0-old',
+  })
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(superseded.kind, 'cancelled')
+  assert.equal(superseded.reason, 'superseded')
+  assert.deepEqual(current.value, {
+    productRelease: '0.2.0-beta.1',
+    dshCoreVersion: '0.2.3-alpha.3',
+  })
+  requestScope.dispose()
+})
+
+test('frozen diagnostic preview stays byte-identical after clock advances', () => {
+  let clock = 1_000
+  const diagnostics = createDiagnosticsServices({ now: () => clock })
+  const preview = diagnostics.createPreview({
+    versions: { product: '0.2.0', dsh: '1.0.0' },
+    status: { listening: true, actualPort: 1234 },
+    statusErrors: ['{"token":"hidden"}'],
+  })
+  const frozenText = diagnostics.toJson(preview)
+  clock = 99_000
+  let saved = null
+  const outcome = diagnostics.download(preview, {
+    saveAs(payload) {
+      saved = payload
+    },
+  })
+  assert.equal(outcome.kind, 'ok')
+  assert.equal(saved.text, frozenText)
+  assert.equal(saved.preview.generatedAt, preview.generatedAt)
+  assert.equal(saved.preview.generatedAt, 1_000)
+})
+

@@ -87,6 +87,19 @@ function isRoostPageRequest(source: URL): boolean {
   return hasOrigin(source.href, 'dsh-app:', 'roost')
 }
 
+/**
+ * The WebUI uses `#plugins` to restore its fixed initial tab. Electron may
+ * preserve that fragment on the protocol navigation, while the managed origin
+ * remains the same. Normalize only the exact fixed fragment on an HTML entry.
+ */
+function normalizeRoostPageSource(source: URL): URL {
+  if (source.hash !== '#plugins'
+    || (source.pathname !== '/' && source.pathname !== '/index.html')) return source
+  const normalized = new URL(source.href)
+  normalized.hash = ''
+  return normalized
+}
+
 function isTrustedReferer(value: string): boolean {
   return hasOrigin(value, 'dsh-app:', 'roost')
 }
@@ -215,7 +228,7 @@ export class RoostWebProxy {
    * @returns A streamed Host response, a cancellation-safe access rejection, or a generic unavailable page.
    */
   async handle(request: RoostProtocolRequest): Promise<Response> {
-    const source = new URL(request.url)
+    const source = normalizeRoostPageSource(new URL(request.url))
     if (!isRoostPageRequest(source)) return new Response(null, { status: 404 })
     if (this.#disposed) return unavailable()
     const access = requestAccess(request, source)

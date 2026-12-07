@@ -4,7 +4,12 @@ import type { FileSaveResult } from '@deepseek-ai/dsh-client-ui-file-actions/typ
 import type { DesktopChannelState, DesktopChannelChangeResult } from '@deepseek-ai/dsh-client-ui-settings-general/types'
 import type { DesktopShortcutInput, ShortcutConfigSnapshot, ShortcutSaveResult } from '@deepseek-ai/dsh-client-shortcuts/protocol'
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import { DESKTOP_IPC, SCHEME, type DshDesktopProductApi, type DesktopUpdatePresentation } from './ipc.ts'
+import {
+  DESKTOP_IPC, SCHEME,
+  type DesktopRendererLeaveRequest,
+  type DshDesktopProductApi,
+  type DesktopUpdatePresentation,
+} from './ipc.ts'
 import { PLATFORM_IPC } from './platform-ipc.ts'
 import { markDocumentPlatform, syncWindowFullscreen } from './preload-platform.ts'
 import { syncNativeTheme } from './preload-theme.ts'
@@ -15,6 +20,48 @@ import type { FileDragHandle } from '@deepseek-ai/dsh-util-file-drag'
 import { createSharedTextureClientExport } from './shared-texture/preload.ts'
 
 function createProductApi(): DshDesktopProductApi {
+  const rendererLeaveListeners = new Set<
+    (request: DesktopRendererLeaveRequest) => void | boolean | Promise<boolean>
+  >()
+  const respondRendererLeave = (requestId: string, proceed: boolean): Promise<boolean> => ipcRenderer.invoke(
+    DESKTOP_IPC.rendererLeaveResponse,
+    Object.freeze({ requestId, proceed }),
+  ) as Promise<boolean>
+  const respondRendererLeaveSafely = (requestId: string, proceed: boolean): void => {
+    void respondRendererLeave(requestId, proceed).catch(() => {
+      // Main-process shutdown or renderer loss has already cancelled the request.
+    })
+  }
+  const handleRendererLeaveRequest = (_event: Electron.IpcRendererEvent, input: unknown): void => {
+    if (typeof input !== 'object' || input === null) return
+    const candidate = input as Partial<DesktopRendererLeaveRequest>
+    if (typeof candidate.requestId !== 'string' || candidate.requestId.length === 0 || candidate.reason !== 'quit') return
+    const request: DesktopRendererLeaveRequest = Object.freeze({
+      requestId: candidate.requestId,
+      reason: 'quit',
+    })
+    const listener = [...rendererLeaveListeners].at(-1)
+    if (listener === undefined) {
+      // No product runtime subscriber means there is no renderer-owned dirty
+      // state to preserve; a setup failure must not strand ordinary quits.
+      respondRendererLeaveSafely(request.requestId, true)
+      return
+    }
+    let handled: void | boolean | Promise<boolean>
+    try {
+      handled = listener(request)
+    } catch {
+      respondRendererLeaveSafely(request.requestId, false)
+      return
+    }
+    if (handled === undefined) return
+    void Promise.resolve(handled).then(
+      proceed => { respondRendererLeaveSafely(request.requestId, proceed === true) },
+      () => { respondRendererLeaveSafely(request.requestId, false) },
+    )
+  }
+  ipcRenderer.on(DESKTOP_IPC.rendererLeaveRequest, handleRendererLeaveRequest)
+
   return {
     protocolVersion: 1,
     fileActions: {
@@ -35,6 +82,14 @@ function createProductApi(): DshDesktopProductApi {
       }) },
     },
     deviceInfo: () => ipcRenderer.invoke(DESKTOP_IPC.deviceInfo) as Promise<string>,
+    productMetadata: () => ipcRenderer.invoke(DESKTOP_IPC.productMetadata),
+    rendererLeave: {
+      onRequest(listener) {
+        rendererLeaveListeners.add(listener)
+        return () => { rendererLeaveListeners.delete(listener) }
+      },
+      respond: respondRendererLeave,
+    },
     keyboard: {
       closeWindow: revision => ipcRenderer.invoke(DESKTOP_IPC.shortcutsCloseWindow, revision) as Promise<void>,
       subscribe: (listener) => {

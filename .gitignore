@@ -54,12 +54,20 @@ Desktop.ini
 # Build trees and packaged applications
 /.desktop-build/
 /**/.desktop-build/
+/**/.dsh-build/
 /**/win-unpacked/
 /**/unsigned-artifacts/
 /**/unnotarized-artifacts/
 /**/prepared-runtime/
 /**/packed-runtime/
 /artifacts/
+/upstream/dsh-roost/client/client.js.map
+/upstream/dsh-roost/client/client.meta.json
+
+# Roost runtime and local test residue
+/upstream/qq-bot-roost/data/
+/upstream/qq-bot-roost/config/bots/
+$null
 
 # Windows installers and release artifacts
 *.exe

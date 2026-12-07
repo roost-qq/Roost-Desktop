@@ -9,8 +9,9 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-import { loadConfig, saveConfig, patchConfig, readRawConfig, DEFAULTS, dataDir, publicConfig, migrateRetentionMode, restoreMaskedSecrets } from '../src/config.js';
+import { ABSENT_CONFIG_REVISION, configRevision, loadConfig, saveConfig, patchConfig, readRawConfig, DEFAULTS, dataDir, publicConfig, migrateRetentionMode, restoreMaskedSecrets } from '../src/config.js';
 
 /** 每个用例一个干净的 data 目录（dataDir() 每次读 env） */
 function freshDir() {
@@ -28,6 +29,23 @@ test('配置：没有配置文件时用新默认值（85/75）', () => {
   const c = loadConfig();
   assert.equal(c.compact.atPercentGroup, 85);
   assert.equal(c.compact.atPercentC2C, 75);
+});
+
+test('配置 revision：缺失文件有正式 token，其他读取错误不被吞掉', () => {
+  const workspaceTmp = fileURLToPath(new URL('../../../.tools/tmp/', import.meta.url));
+  const d = mkdtempSync(join(workspaceTmp, 'roost-config-revision-'));
+  process.env.DSH_ROOST_DATA = d;
+  assert.equal(configRevision(), ABSENT_CONFIG_REVISION);
+  assert.ok(configRevision(), '缺失文件的 revision 不能为空');
+
+  const blocked = join(d, 'not-a-directory');
+  writeFileSync(blocked, 'x', 'utf8');
+  process.env.DSH_ROOST_DATA = blocked;
+  assert.throws(() => configRevision(), (error) => {
+    assert.equal(error?.code, 'ENOENT', '父路径异常必须原样上抛，不能返回缺失 token');
+    assert.match(String(error?.path || ''), /config\.json/);
+    return true;
+  });
 });
 
 /**

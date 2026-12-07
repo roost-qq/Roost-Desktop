@@ -13,16 +13,32 @@ import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type { SidebarPanelMetadata, SidebarRootInjected, SidebarSectionInjected } from './contract/slots.ts'
 import { createPanelPins } from './panel-pins.ts'
 import { HeaderLeadingControls } from './HeaderLeadingControls.tsx'
+import { navigateRoostProductPanel, ROOST_PRODUCT_PANEL_ITEMS } from './roost-product-nav.tsx'
+import { installRoostDshNavigationBridge } from './roost-dsh-navigation-bridge.ts'
 import { SidebarRoot } from './SidebarRoot.tsx'
 import { PanelIcon, PanelTrailing } from './PanelIcon.tsx'
 import { en, ja, es, fr, de, ru, pt, zh, type SidebarKey } from './locales.ts'
 
 export type {
   SidebarBrandMarkOwnerProps, SidebarBrandNameOwnerProps, SidebarFooterActionOwnerProps,
-  SidebarPanelActionEntry, SidebarPanelActionsOwnerProps, SidebarPanelIconOwnerProps, SidebarPanelMetadata,
+  SidebarFooterStatusOwnerProps, SidebarPanelActionEntry, SidebarPanelActionsOwnerProps, SidebarPanelIconOwnerProps, SidebarPanelMetadata,
   SidebarRootComponentProps, SidebarRootInjected, SidebarSectionOwnerProps, SidebarSessionActionOwnerProps,
   SidebarSettingsOwnerProps, SectionScroller, SidebarSectionHookContext, SidebarSectionInjected, UseSectionScroller,
 } from './contract/slots.ts'
+export {
+  getRoostProductNavigationBridge, isRoostProductManagementPanel, isRoostProductPanelId, navigateRoostProductPanel,
+  ROOST_PRODUCT_PANEL_IDS, ROOST_PRODUCT_PANEL_ITEMS,
+} from './roost-product-nav.tsx'
+export type {
+  RoostProductFooterStatus, RoostProductFooterStatusSources, RoostProductNavigationBridge,
+  RoostProductNavigationTarget, RoostProductPanelCommit, RoostProductPanelItem, RoostProductSection,
+} from './roost-product-nav.tsx'
+export {
+  installRoostDshNavigationBridge,
+} from './roost-dsh-navigation-bridge.ts'
+export type {
+  InstallRoostDshNavigationBridgeOptions, RoostDshNavigationBridge, RoostDshNavigationInstaller,
+} from './roost-dsh-navigation-bridge.ts'
 export type { SidebarKey } from './locales.ts'
 
 /** The section occupant receives the scroller hook from each render's hookContext. */
@@ -52,6 +68,11 @@ export const inject = ['slots', 'layout', 'uiWorkspace', 'locale', 'shortcuts']
  */
 export function apply(ctx: ClientContext): void {
   const workspaceNavigation = ctx.get('uiWorkspace') as unknown as WorkspaceNavigation
+  const disposeRoostDshNavigation = ctx.reflect.provide('roostDshNavigation', Object.freeze({
+    install: installRoostDshNavigationBridge,
+  }))
+  ctx.effect(() => disposeRoostDshNavigation, 'ui-sidebar: Roost DSH navigation installer')
+  let latestProductNavigation = 0
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-sidebar: dictionaries')
   const panels = createSnapshotStore<readonly SidebarPanelMetadata[]>([])
   const syncPanels = (): void => {
@@ -81,6 +102,20 @@ export function apply(ctx: ClientContext): void {
     startSession: (workspaceId) => { workspaceNavigation.startSession(workspaceId) },
     toggleSidebar: () => { ctx.layout.toggleSidebar() },
     selectPanel: (id) => { ctx.layout.selectPanel(id) },
+    navigateProductPanel: (id) => {
+      const request = ++latestProductNavigation
+      const productPanelsRegistered = ROOST_PRODUCT_PANEL_ITEMS.every(item =>
+        ctx.slots.entriesOfSlot('sidebar.panellist').some(entry => entry.options.id === item.id))
+      if (!productPanelsRegistered || !ROOST_PRODUCT_PANEL_ITEMS.some(item => item.id === id)) {
+        ctx.layout.selectPanel(id)
+        return true
+      }
+      return navigateRoostProductPanel(
+        id,
+        panelId => { ctx.layout.selectPanel(panelId) },
+        () => request === latestProductNavigation,
+      )
+    },
     setPinned: panelPins.setPinned,
     trackEntryClick: (attributes) => { ctx.get('productAnalytics')?.track('sidebar_menu_click', attributes) },
     hooks: { panels, shortcuts: ctx.shortcuts.catalog, entryPins: panelPins.unpinned, entryActions },
@@ -102,6 +137,7 @@ export function apply(ctx: ClientContext): void {
         'sidebar.brand.name': { kind: 'single', scope: 'root' },
         'sidebar.toggle.badge': { kind: 'single', scope: 'root' },
         'sidebar.panellist.actions': { kind: 'list', scope: 'root' },
+        'sidebar.footer.status': { kind: 'list', scope: 'root' },
         'sidebar.workspaces': { kind: 'single', scope: 'root', inject: SIDEBAR_SECTION_INJECT },
         'sidebar.settings': { kind: 'single', scope: 'root' },
         'sidebar.footer.action': { kind: 'list', scope: 'root' },

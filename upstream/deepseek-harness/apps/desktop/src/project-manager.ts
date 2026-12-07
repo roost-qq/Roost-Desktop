@@ -33,6 +33,7 @@ const ROOST_BUNDLE = 'dsh-roost'
 const ROOST_PROFILE_UI_MIGRATION = 'roost-profile-ui-v1.json'
 const ROOST_PROFILE_LITE_MIGRATION = 'roost-profile-lite-v1.json'
 const ROOST_PROFILE_SPECIALIST_MIGRATION = 'roost-profile-specialist-v1.json'
+const ROOST_PROFILE_WORKSPACE_MIGRATION = 'roost-profile-workspace-v1.json'
 const WEB_PROFILE = PROFILE_TEMPLATES.web as ProfileTemplate
 const WORKSPACE_SETTINGS = 'nodeLinker: hoisted\nautoInstallPeers: false\n'
 function writeJson(path: string, value: unknown): void {
@@ -133,6 +134,12 @@ ${ROOST_PROFILE_SPECIALIST_DISABLED_ROWS.map(id => `- id: ${id}
   disabled: true`).join('\n')}
 `
 
+const ROOST_PROFILE_WORKSPACE_PATCHES = `# Roost Desktop workspace profile v1: keep first-use creation inside the managed data root.
+- id: workspace-controller
+  config:
+    documentsDirectory: !!js dshHomePath('workspaces')
+`
+
 interface RoostProfileMigration {
   readonly marker: string
   readonly backupSuffix: string
@@ -159,7 +166,19 @@ const ROOST_PROFILE_MIGRATIONS: readonly RoostProfileMigration[] = [
     patches: ROOST_PROFILE_SPECIALIST_PATCHES,
     declaration: 'desktop-specialist-profile',
   },
+  {
+    marker: ROOST_PROFILE_WORKSPACE_MIGRATION,
+    backupSuffix: '.roost-workspace-v1.bak',
+    patches: ROOST_PROFILE_WORKSPACE_PATCHES,
+    declaration: 'desktop-workspace-root',
+  },
 ]
+
+function hasExplicitWorkspaceControllerConfig(
+  patches: readonly { readonly id?: string; readonly config?: unknown }[],
+): boolean {
+  return patches.some(patch => patch.id === 'workspace-controller' && patch.config !== undefined)
+}
 
 function appendRoostProfilePatches(source: string, patchesValue: string): string {
   const newline = source.includes('\r\n') ? '\r\n' : '\n'
@@ -222,6 +241,22 @@ export function applyRoostProfileDefaults(projectDir: string): boolean {
 
     const source = existsSync(patchPath) ? readFileSync(patchPath, 'utf8') : ''
     validateRoostPatchBase(patchPath, source)
+    if (migration.marker === ROOST_PROFILE_WORKSPACE_MIGRATION) {
+      const existing = existsSync(patchPath)
+        ? loadOptionalPatches('desktop-product: roost', patchPath) ?? []
+        : []
+      if (hasExplicitWorkspaceControllerConfig(existing)) {
+        // A profile patch replaces the controller config wholesale, so any explicit row is user-owned.
+        writeDurableAtomic(marker, `${JSON.stringify({
+          schemaVersion: 1,
+          product: 'roost',
+          declaration: migration.declaration,
+          defaultApplied: false,
+        }, undefined, 2)}\n`)
+        applied = true
+        continue
+      }
+    }
     const backup = `${patchPath}${migration.backupSuffix}`
     if (!existsSync(backup)) writeDurableAtomic(backup, source)
     writeDurableAtomic(patchPath, appendRoostProfilePatches(source, migration.patches), (temporaryPath) => {
@@ -232,6 +267,7 @@ export function applyRoostProfileDefaults(projectDir: string): boolean {
       schemaVersion: 1,
       product: 'roost',
       declaration: migration.declaration,
+      ...(migration.marker === ROOST_PROFILE_WORKSPACE_MIGRATION ? { defaultApplied: true } : {}),
     }, undefined, 2)}\n`)
     applied = true
   }

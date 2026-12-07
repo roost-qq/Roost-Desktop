@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { loadDesktopPackageEnvironment, localMacOSPackageEnvironment, validateDesktopPackageEnvironment } from '../scripts/desktop-package-environment.mjs'
 import { resolveWindowsPackageSettings } from '../scripts/windows-package-settings.mjs'
@@ -102,6 +102,21 @@ describe('Desktop local packaging configuration', () => {
         .toEqual({ DSH_DESKTOP_PACKAGE_CACHE_DIR: directory })
     })
   })
+
+  it('preserves the target build root in the isolated Roost packaging environment', () => {
+    const buildRoot = resolve('fixture-target-build')
+    const metadataCache = resolve('fixture-npm-metadata-cache')
+    expect(loadDesktopPackageEnvironment('win32', {
+      DSH_DESKTOP_PRODUCT: 'roost',
+      DSH_DESKTOP_BUILD_ROOT: buildRoot,
+      DSH_DESKTOP_NPM_METADATA_CACHE_DIR: metadataCache,
+    }, 'unused')).toMatchObject({
+      DSH_DESKTOP_PRODUCT: 'roost',
+      DSH_DESKTOP_BUILD_ROOT: buildRoot,
+      DSH_DESKTOP_NPM_METADATA_CACHE_DIR: metadataCache,
+    })
+  })
+
   it('selects macOS local defaults while excluding inherited release settings and retaining build networking', () => {
     const parent = {
       PATH: 'build-tools', HTTPS_PROXY: 'http://proxy.example:8080', DSH_DESKTOP_NPM_REGISTRY: 'https://registry.npmmirror.com',

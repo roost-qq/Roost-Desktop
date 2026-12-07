@@ -28,6 +28,8 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-client-product-analytics/client'
+import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
+import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type {
   SettingsOnboardingStep, SettingsRootInjected, SettingsSectionRow,
 } from './shell-contract.ts'
@@ -78,7 +80,10 @@ const NS = 'settings'
  * ui-settings' apply, whose activation order relative to this one is NOT
  * constrained; registrations depend on their slots through `slots.inject()`.
  */
-export const inject = ['slots', 'locale', 'connection', 'remote', 'remote.settings', 'configForms', 'shortcuts', 'modules', 'remoteAccess']
+export const inject = [
+  'slots', 'locale', 'connection', 'remote', 'remote.settings', 'configForms',
+  'shortcuts', 'modules', 'remoteAccess', 'layout',
+]
 
 /**
  * Register the `settings` dictionaries, the chrome content, and the General
@@ -257,6 +262,18 @@ export function apply(ctx: ClientContext): void {
       const shellHandle = createSettingsShellStore()
       const shellInstance = shellHandle.create()
       const shellStore: typeof shellHandle = { ...shellHandle, create: () => shellInstance }
+      // Keep this as a child fiber: the settings owner stays mounted while a
+      // late, unloaded, or reloaded sidebar provides its installer service.
+      const dshNavigationFiber = ctx.inject(['roostDshNavigation'], bridgeCtx => {
+        bridgeCtx.effect(() => bridgeCtx.roostDshNavigation.install({
+          openModelSettings: section => {
+            shellInstance.actions.openSection(section ?? 'models')
+            return true
+          },
+          selectPanel: panelId => bridgeCtx.layout.selectPanel(panelId),
+          getActivePanelId: () => bridgeCtx.layout.panelInfo.getSnapshot().activePanelId,
+        }), 'ui-settings-general: Roost DSH navigation bridge')
+      })
       const disposeCommand = ctx.shortcuts.register({
         id: 'settings.open' as ShortcutCommandId, label: () => t('shortcut.open'), aliases: ['settings', 'preferences'],
         defaults: {
@@ -292,7 +309,11 @@ export function apply(ctx: ClientContext): void {
         },
         inject: shellInjected,
       }, SettingsRoot)
-      return () => { disposeCommand(); disposeSlot() }
+      return () => {
+        disposeCommand()
+        disposeSlot()
+        void dshNavigationFiber.dispose()
+      }
     }))
 
   ctx.slots.inject('settings.trigger', () =>

@@ -871,11 +871,71 @@
   flex-direction: column;
 }
 
+.footerStatus,
 .settingsArea,
 .footerActions {
   flex: none;
   min-width: 0;
   width: 100%;
+}
+
+.footerStatus {
+  display: grid;
+  gap: 2px;
+  padding-bottom: 4px;
+}
+
+.footerStatus button {
+  display: flex;
+  min-width: 0;
+  min-height: 28px;
+  align-items: center;
+  gap: var(--dsh-sidebar-label-gap);
+  padding: 3px calc(var(--dsh-sidebar-row-padding) - var(--dsh-sidebar-paint-inset));
+  border: var(--dsh-sidebar-paint-inset) solid transparent;
+  border-radius: var(--dsw-radius-md);
+  background: transparent;
+  color: var(--dsw-alias-label-caption);
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.footerStatus button[data-tone='ready'] {
+  color: var(--dsw-alias-label-primary);
+}
+
+.footerStatus button[data-tone='attention'] {
+  color: var(--dsw-alias-state-warning-primary);
+}
+
+.footerStatus button[data-tone='error'] {
+  color: var(--dsw-alias-state-danger-primary);
+}
+
+.footerStatus [data-part='label'] {
+  flex: none;
+  color: var(--dsw-alias-label-primary);
+}
+
+.footerStatus [data-part='detail'] {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (hover: hover) {
+  .footerStatus button:hover {
+    background-color: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.footerStatus button:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
 }
 
 .footerActions {
@@ -886,11 +946,31 @@
   align-items: center;
 }
 
+.collapsed .footerStatus,
 .collapsed .settingsArea,
 .collapsed .footerActions {
   display: flex;
   justify-content: center;
   width: auto;
+}
+
+.collapsed .footerStatus {
+  align-items: center;
+  padding-bottom: 4px;
+}
+
+.collapsed .footerStatus button {
+  width: 36px;
+  min-height: 32px;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+}
+
+.collapsed .footerStatus [data-part='label'] {
+  writing-mode: vertical-rl;
+  font-size: 10px;
+  line-height: 14px;
 }
 
 @media (prefers-reduced-motion: reduce) {

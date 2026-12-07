@@ -1,7 +1,674 @@
 {
   "schemaVersion": 1,
-  "recordedDate": "2026-12-05",
-  "qualification": "candidate-not-yet-built",
+  "recordedDate": "2026-12-08",
+  "qualification": "phase1-user-accepted;phase2-0.2.0-beta.1-final-artifact-verified-user-accepted-20261208;component-versions-frozen",
+  "integration": {
+    "baselineProductRelease": "0.1.0-beta.1",
+    "baselineAcceptance": {
+      "status": "accepted",
+      "date": "2026-12-07",
+      "publishedSourceCommit": "e78f8749440655bd57aaa64ab4075f1ff82d9a2d",
+      "releaseRecord": "reports/github-release-beta1-published-20261207.json",
+      "acceptedDelivery": "reports/postsendfix-delivery-20261206.json"
+    },
+    "candidateProductRelease": "0.2.0-beta.1",
+    "candidateStatus": "final-artifact-verified-user-accepted",
+    "candidateStatusSummary": "The user accepted the fix3 delivery and authorized source and installer publication on 2026-12-08. Automated P0 coverage remains 6 passed / 20 pending / 0 blocked.",
+    "deliveryPlan": {
+      "directory": "E:\\codxwork\\Roost验收\\RoostDesktop-0.2.0-beta.1-20261208-fix3",
+      "status": "user-accepted",
+      "deliveryReady": true,
+      "deliveryReadyScope": "User-accepted release artifact; publish exact installer without rebuilding.",
+      "buildContext": "reports/phase2-plugins-entry-build-context-20261208.json",
+      "previousDelivery": {
+        "directory": "E:\\codxwork\\Roost验收\\RoostDesktop-0.2.0-beta.1-20261208-fix2",
+        "status": "user-accepted-qq-autostart-fix-only",
+        "acceptanceScope": "prior round QQ account step 03 automatic-start behavior; not all P0 items",
+        "assemblyReport": "reports/phase2-delivery-assembly-20261207T165930314Z-496672edb570.json",
+        "installerSha256": "e7af6984fb0633eaf01bd15160ca445b83be21f266df5129091ecc791827af07",
+        "appAsarSha256": "006787c0f31c88e5a870ed81bbdd699fc25e30af99da5152e29673ed46632ab9"
+      },
+      "assemblyReport": "reports/phase2-delivery-assembly-20261207T184133768Z-04cbe62cd102.json",
+      "installerSha256": "b65c95b4ffb2f267f2dcdab406ea4dfaaa92e110c450195b2d265ab65b38596c",
+      "appAsarSha256": "6ed4712983087fad3e81b69c32680410046803a360ea468c8ce83b999a774e57",
+      "finalUserAcceptance": "accepted",
+      "release": {
+        "repository": "roost-qq/Roost-Desktop",
+        "tag": "v0.2.0-beta.1",
+        "url": "https://github.com/roost-qq/Roost-Desktop/releases/tag/v0.2.0-beta.1",
+        "publicationEvidence": "reports/github-release-beta2-published-20261208.json"
+      }
+    },
+    "componentVersionsFrozen": true,
+    "updateMode": "manual",
+    "signingMode": "unsigned",
+    "automationEvidence": {
+      "status": "partial",
+      "recordedDate": "2026-12-08",
+      "recordedAt": "2026-12-07T18:40:29.888Z",
+      "evidenceIndex": "reports/phase2-automation-evidence-20261207.json",
+      "p0Checklist": "packaging/phase2-p0-checklist.json",
+      "p0Status": "partial;six-passed-twenty-pending-zero-blocked;user-accepted-20261208",
+      "qqAutostartFix": {
+        "status": "user-accepted-prior-round-qq-fix-only",
+        "behavior": "entering setup wizard QQ account step 03 starts Roost automatically",
+        "sourceScope": "upstream/dsh-roost/client/src/product/home-pages.js and focused tests",
+        "source": {
+          "path": "upstream/dsh-roost/client/src/product/home-pages.js",
+          "sha256": "c224eb1c3ccfecf45991a210fd8774bf81ef43f3a5b796b868414c713a49e81f",
+          "bytes": 62038,
+          "stableSince": "2026-12-08T00:24:54.1147324+08:00",
+          "agentReceipt": "reports/phase2-qq-autostart-agent-receipt-20261208.json",
+          "receiptProvenance": "agent-reported completion receipt; no captured stdout transcript"
+        },
+        "currentSourceEvidence": {
+          "lifecycle": {
+            "status": "passed",
+            "passed": 8,
+            "failed": 0,
+            "total": 8,
+            "evidence": "reports/phase2-qq-autostart-lifecycle-20261208.log"
+          },
+          "productIntegration": {
+            "status": "passed",
+            "passed": 13,
+            "failed": 0,
+            "total": 13,
+            "evidence": "reports/phase2-qq-autostart-product-integration-20261208.log"
+          },
+          "builtIntegration": {
+            "status": "passed",
+            "passed": 9,
+            "failed": 0,
+            "total": 9,
+            "evidence": "reports/phase2-qq-autostart-built-integration-20261208.log"
+          },
+          "sourceFocused": {
+            "status": "agent-reported-passed",
+            "passed": 11,
+            "failed": 0,
+            "total": 11,
+            "evidence": "reports/phase2-qq-autostart-agent-receipt-20261208.json"
+          },
+          "builtReplay": {
+            "status": "agent-reported-passed",
+            "passed": 2,
+            "failed": 0,
+            "total": 2,
+            "evidence": "reports/phase2-qq-autostart-agent-receipt-20261208.json"
+          },
+          "nodeSyntax": {
+            "status": "agent-reported-passed",
+            "evidence": "reports/phase2-qq-autostart-agent-receipt-20261208.json"
+          },
+          "clientBuild": {
+            "status": "passed",
+            "evidence": "reports/phase2-qq-autostart-client-build-20261208.log"
+          }
+        },
+        "currentPackage": {
+          "status": "historical-accepted-prior-round",
+          "buildRoot": "staging/phase2-qq-autostart-build-20261208-001436",
+          "buildContext": "reports/phase2-qq-autostart-build-context-20261208.json",
+          "packageLog": "reports/phase2-qq-autostart-package-20261208.log",
+          "buildGatePassed": 10,
+          "buildGateTotal": 10,
+          "preRuntimeSmoke": "passed",
+          "postRuntimeSmoke": "passed",
+          "offlinePluginInstallRemove": "passed",
+          "roostStatusHttp": 200,
+          "clientGraphEntries": 57,
+          "runtimeInstaller": "passed",
+          "artifact": "passed",
+          "finalCandidate": false
+        },
+        "artifactVerification": {
+          "status": "historical-superseded-by-plugins-entry-fix",
+          "report": "reports/history/before-plugins-entry-20261208/phase2-candidate-artifact.json",
+          "installerSha256": "e7af6984fb0633eaf01bd15160ca445b83be21f266df5129091ecc791827af07",
+          "appAsarSha256": "006787c0f31c88e5a870ed81bbdd699fc25e30af99da5152e29673ed46632ab9",
+          "sourceCoverageVersion": 2,
+          "packagedSourceCount": 38,
+          "clientSourceFileCount": 27,
+          "criticalPayloadFileCount": 185,
+          "seedManagedFileCount": 147,
+          "seedIndependentlyVerified": true,
+          "allListedFilesMatched": true
+        },
+        "guiRecheck": {
+          "status": "historical-passed-limited-superseded-by-plugins-entry-fix",
+          "report": "reports/history/before-plugins-entry-20261208/phase2-candidate-gui-selfcheck-20261207.json",
+          "installerSha256": "e7af6984fb0633eaf01bd15160ca445b83be21f266df5129091ecc791827af07",
+          "appAsarSha256": "006787c0f31c88e5a870ed81bbdd699fc25e30af99da5152e29673ed46632ab9",
+          "cleanDataRoot": "staging/phase2-qq-autostart-gui-20261208-final",
+          "observations": [
+            "fresh isolated workbench showed Roost installed and stopped",
+            "QQ account step 03 displayed automatic-start and readiness states",
+            "registration controls became available after service readiness",
+            "leaving to step 04 and returning to step 03 showed a running healthy service",
+            "Application > Quit left zero processes for the exact candidate executable"
+          ],
+          "limits": [
+            "only the QQ automatic-start, readiness, reentry and normal-quit observations are bound to the current hashes",
+            "no QR registration, account login, model call, QQ message or security-setting change was performed",
+            "earlier multi-theme, diagnostics, first-save, model and memory GUI observations remain historical"
+          ]
+        },
+        "deliveryAssembly": "user-accepted-qq-autostart-fix-only"
+      },
+      "revisionAcceptanceFixes": {
+        "status": "historical-superseded-by-qq-autostart-fix",
+        "scope": "previous fix1 revision-acceptance evidence",
+        "regressions": {
+          "hostRevision": {
+            "passed": 238,
+            "total": 238,
+            "evidence": "reports/phase2-revision-host-regression-20261207.log"
+          },
+          "product": {
+            "passed": 81,
+            "total": 81,
+            "evidence": "reports/phase2-revision-product-regression-20261207.log"
+          },
+          "root": {
+            "passed": 36,
+            "total": 36,
+            "evidence": "reports/phase2-revision-root-regression-20261207.log"
+          },
+          "builtClient": {
+            "passed": 11,
+            "total": 11,
+            "evidence": "reports/phase2-revision-built-client-20261207.log"
+          },
+          "buildPathsMetadataTypeScript": {
+            "status": "passed-reported-by-main-agent",
+            "passed": 167,
+            "total": 167,
+            "evidence": null,
+            "evidenceNote": "The count was reported by the main agent; no independent durable log path was supplied."
+          }
+        },
+        "packageRun": {
+          "status": "historical-passed-superseded",
+          "completedAt": "2026-12-07T15:35:22.289Z",
+          "runDirectory": "upstream/deepseek-harness/apps/desktop/.desktop-build/packaging-runs/2026-12-07T15-22-44.489Z-GGpdxz",
+          "evidence": "reports/phase2-revision-final-package-20261207.log",
+          "finalCandidate": false,
+          "currentSourceApplicable": false
+        },
+        "artifactVerification": {
+          "status": "superseded-by-qq-autostart-fix",
+          "artifactVerifierStatus": "passed",
+          "evidence": "reports/history/before-qq-autostart-fix-20261208/phase2-candidate-artifact.json",
+          "verifierLog": "reports/phase2-revision-artifact-verify-20261207.log",
+          "recordedAt": "2026-12-07T15:36:09.889Z",
+          "completedAt": "2026-12-07T15:36:20.544Z",
+          "installerSha256": "5ec55941f8c2e2bdd4cc1a11ebd505cc0026161c8f74fd6dbd8cbdfa7b4d7fda",
+          "appAsarSha256": "9fffccd051f6e8a26fb3684ab5e1d8b086c614cfa5de116f825097128ecbd760",
+          "sourceCoverageVersion": 2,
+          "packagedSourceCount": 38,
+          "clientSourceFileCount": 27,
+          "seedManagedFileCount": 147,
+          "sourceBytesMatch": true,
+          "seedBytesMatch": true,
+          "phase1FrozenBytesMatch": true,
+          "currentSourceApplicable": false,
+          "finalCandidate": false,
+          "deliveryReady": false
+        },
+        "guiSelfCheck": {
+          "status": "superseded-by-qq-autostart-fix",
+          "evidence": "reports/history/before-qq-autostart-fix-20261208/phase2-candidate-gui-selfcheck-20261207.json",
+          "finalCandidateHashMatch": false,
+          "artifactSha256": "5ec55941f8c2e2bdd4cc1a11ebd505cc0026161c8f74fd6dbd8cbdfa7b4d7fda",
+          "syntheticDataRoot": "staging/phase2-revision-gui-20261207-final",
+          "configFileAbsentBeforeClick": true,
+          "unicodeModelDefaultSave": true,
+          "saveFeedback": "green saved state",
+          "defaultMarkerUpdated": true,
+          "effectiveValueUpdated": true,
+          "footerUpdated": true,
+          "layouts": [
+            "1280x800 dark",
+            "635x800 dark with long model name, buttons and next-line notice",
+            "635x800 light with full long model row, both buttons and green next-line saved notice",
+            "1280x800 light workbench"
+          ],
+          "configModelDefault": {
+            "provider": "deepseek-official",
+            "model": "[满血]gemini-3.8-flash",
+            "configFileSha256": "4c731b790d5d0a97737f89622ba0a77234f007f8edf7d264bb77f7e2a3e9748d"
+          },
+          "restart": {
+            "status": "passed",
+            "reusedNonEmptySyntheticRoot": true,
+            "launchReport": "reports/phase2-gui-isolated-20261207T155049698Z-5e0f4370b6bd.json",
+            "workbenchShowsRoostDefault": true,
+            "modelPageDefaultPreserved": true,
+            "modelPageEffectivePreserved": true,
+            "modelPageDropdownPreserved": true,
+            "realInferenceCalled": false
+          },
+          "exit": {
+            "firstLaunchExactCandidateProcessCount": 0,
+            "reusedLaunchExactCandidateProcessCount": 0,
+            "menuExitWorked": true
+          },
+          "pending": [
+            "final user acceptance"
+          ],
+          "priorGuiEvidenceScope": "Earlier GUI reports remain bound to their own old artifact hashes and do not substitute for this artifact."
+        },
+        "confirmedFixes": [
+          "missing config uses absent:config-v1 only for a valid-parent-directory ENOENT",
+          "other config I/O read failures are explicit",
+          "empty config revision does not bypass write protection",
+          "failed or timed-out model reads can be retried without discarding drafts",
+          "row-default success waits for a complete readback",
+          "row notices render on their own line",
+          "dirty-form prompts and rebuilt QQ registration controls remain covered",
+          "default workspace initialization and recovery remain covered"
+        ]
+      },
+      "automatedSuites": {
+        "root": {
+          "status": "passed",
+          "passed": 36,
+          "total": 36,
+          "failed": 0,
+          "skipped": 0,
+          "evidence": "reports/phase2-plugins-entry-root-20261208.log",
+          "scope": "plugins-entry-fix-current-source",
+          "currentCandidateRerun": true
+        },
+        "dshRoostRoutes": {
+          "passed": 171,
+          "total": 171,
+          "evidence": "reports/phase2-routes-final-20261207.log"
+        },
+        "sharedServices": {
+          "passed": 21,
+          "total": 21,
+          "evidence": "reports/phase2-config-envelope-regression-20261207.log"
+        },
+        "productUi": {
+          "passed": 46,
+          "total": 46,
+          "evidence": "reports/phase2-product-final-20261207.log"
+        },
+        "client": {
+          "bundleSmoke": {
+            "passed": 3,
+            "total": 3,
+            "evidence": "reports/phase2-final-config-envelope-bundle-smoke-20261207.log"
+          },
+          "modularization": {
+            "passed": 23,
+            "total": 23,
+            "evidence": "reports/phase2-client-modularization-final-20261207.log"
+          },
+          "desktopPanel": {
+            "passed": 6,
+            "total": 6,
+            "evidence": "reports/phase2-client-desktop-panel-final-20261207.log"
+          },
+          "legacyRegression": {
+            "passed": 188,
+            "total": 188,
+            "evidence": "reports/phase2-client-legacy-final-20261207.log"
+          },
+          "typescript": {
+            "status": "passed",
+            "evidence": "reports/phase2-package-singlewriter-20261207.log"
+          }
+        },
+        "keylessWebReplay": {
+          "status": "passed",
+          "passed": 1,
+          "failed": 0,
+          "skipped": 17,
+          "total": 18,
+          "modelCalls": 0,
+          "evidence": "reports/phase2-keyless-web-20261207.log"
+        },
+        "finalSourceFocused": {
+          "clientBuiltBundle": {
+            "passed": 32,
+            "total": 32,
+            "evidence": "reports/phase2-final-built-client-20261207.log"
+          },
+          "product": {
+            "status": "passed-before-config-envelope-fix",
+            "passed": 51,
+            "total": 51,
+            "evidence": "reports/phase2-product-gui-fixes-20261207.log"
+          },
+          "shared": {
+            "status": "passed-after-config-envelope-fix",
+            "passed": 21,
+            "total": 21,
+            "evidence": "reports/phase2-config-envelope-regression-20261207.log"
+          }
+        },
+        "phase1Regression": {
+          "roostCore": {
+            "passed": 67,
+            "total": 67,
+            "evidence": "reports/phase2-core-regression-20261207.log"
+          },
+          "dshCore": {
+            "passed": 13,
+            "total": 13,
+            "evidence": "reports/phase2-dsh-core-regression-20261207.log"
+          }
+        }
+      },
+      "packageBuildGate": {
+        "status": "passed",
+        "passed": 10,
+        "failed": 0,
+        "skipped": 0,
+        "total": 10,
+        "evidence": "reports/phase2-plugins-entry-fragment-package-20261208.log",
+        "scope": "plugins-entry-fix-current-source",
+        "candidateArtifactProduced": true,
+        "finalCandidate": true,
+        "currentSourceApplicable": true
+      },
+      "packageConcurrencyIncident": {
+        "status": "resolved",
+        "cause": "two package-target writers concurrently replaced the same runtime/target",
+        "observedFailure": "prepare:dsh EPERM",
+        "resolution": "single-writer package execution",
+        "supersededFailureEvidence": "reports/phase2-package-first-failed-20261207.log",
+        "successfulOldCandidateEvidence": "reports/phase2-package-singlewriter-20261207.log"
+      },
+      "packageRuntimeAssembly": {
+        "status": "passed",
+        "candidateArtifactProduced": true,
+        "postPackageSmoke": "passed",
+        "offlinePluginInstallRemove": "passed",
+        "roostStatusHttp": 200,
+        "clientGraphEntries": 57,
+        "evidence": "reports/phase2-plugins-entry-fragment-package-20261208.log",
+        "buildRoot": "staging/phase2-plugins-entry-fragment-build-20261208-021807",
+        "buildContext": "reports/phase2-plugins-entry-build-context-20261208.json",
+        "scope": "plugins-entry-fix-current-source",
+        "finalCandidate": true,
+        "currentSourceApplicable": true
+      },
+      "candidateArtifactVerification": {
+        "status": "passed",
+        "artifactVerifierStatus": "passed",
+        "evidence": "reports/phase2-candidate-artifact.json",
+        "verifierLog": "reports/phase2-plugins-entry-fragment-artifact-verify-20261208.log",
+        "scope": "plugins-entry-fix-current-source",
+        "recordedAt": "2026-12-07T18:34:45.268Z",
+        "completedAt": "2026-12-07T18:34:56.783Z",
+        "candidateArtifactProduced": true,
+        "finalCandidate": true,
+        "currentPackage": true,
+        "currentCandidateRerun": true,
+        "currentSourceApplicable": true,
+        "supersededBySourceChanges": false,
+        "requiredSourceCoverageVersion": 2,
+        "sourceCoverageVersion": 2,
+        "version": 2,
+        "packagedSourceCount": 41,
+        "clientSourceFileCount": 27,
+        "includesContentPanels": true,
+        "allListedFilesMatched": true,
+        "installerSha256": "b65c95b4ffb2f267f2dcdab406ea4dfaaa92e110c450195b2d265ab65b38596c",
+        "appAsarSha256": "6ed4712983087fad3e81b69c32680410046803a360ea468c8ce83b999a774e57",
+        "executableSha256": "b12e10a2068e3a897eaba1b759e985c884d38451b236a821b1f7a70e7f69136c",
+        "criticalPayloadFileCount": 185,
+        "seedManagedFileCount": 147,
+        "seedIndependentlyVerified": true,
+        "phase1FrozenBytesMatch": true,
+        "artifactInputs": {
+          "installer": "staging/phase2-plugins-entry-fragment-build-20261208-021807/targets/win-x64/unsigned-artifacts/roost-desktop-0.2.0-beta.1-win-x64-unsigned.exe",
+          "winUnpacked": "staging/phase2-plugins-entry-fragment-build-20261208-021807/targets/win-x64/unsigned-artifacts/win-unpacked",
+          "sevenZip": ".tools/bin/7zip-1.0.0-win-x64-v2/bin/7za.exe"
+        }
+      },
+      "guiSelfCheck": {
+        "status": "passed-limited",
+        "evidence": "reports/phase2-candidate-gui-selfcheck-20261207.json",
+        "finalCandidateStatus": "passed-limited",
+        "currentSourceApplicable": true,
+        "finalCandidate": {
+          "status": "passed-limited",
+          "recordedAt": "2026-12-08T02:40:29.4468903+08:00",
+          "cleanLaunchReport": "reports/phase2-gui-isolated-20261207T183536472Z-22466960c178.json",
+          "cleanDataRoot": "staging/phase2-plugins-entry-fragment-gui-20261208-final",
+          "observations": [
+            "Fresh isolated packaged GUI showed nine product sidebar items, with 插件管理 immediately after 模型.",
+            "Opening 插件管理 while stopped showed start and retry controls. Start transitioned to the native frame without the earlier timeout.",
+            "Native page loaded at dsh-app://roost/#plugins with the installed-plugins subtab selected, search/filter controls and the synthetic empty list.",
+            "The optional first-use setup overlay was dismissed with 稍后再说 without entering credentials or changing access settings.",
+            "The native 插件市场 subtab was opened read-only and displayed 21/21 catalog items. No plugin installation, update, removal or enable/disable action was performed.",
+            "Leaving to 工作台 and returning directly loaded #plugins again; the native first-use overlay for an unconfigured bot reappeared as expected, while the plugin page and both subtabs were present.",
+            "Application menu > Quit completed normally; exact final executable process count was zero at 2026-12-08T02:39:57+08:00."
+          ],
+          "limits": [
+            "Only this direct-entry, synthetic startup, native list/market viewing, navigation reentry and quit check is bound to the final hashes.",
+            "No real bot credentials, QR registration, QQ messages or model calls were used.",
+            "Real plugin installation/configuration and existing-user-data behavior remain for user acceptance.",
+            "Broader P0, exact window/DPI matrices, long-duration stability and installer execution were not verified in this round."
+          ],
+          "normalQuitExactProcessCount": 0,
+          "finalUserAcceptance": "accepted",
+          "packageLog": "reports/phase2-plugins-entry-fragment-package-20261208.log",
+          "artifactReport": "reports/phase2-candidate-artifact.json",
+          "installerSha256": "b65c95b4ffb2f267f2dcdab406ea4dfaaa92e110c450195b2d265ab65b38596c",
+          "appAsarSha256": "6ed4712983087fad3e81b69c32680410046803a360ea468c8ce83b999a774e57"
+        },
+        "finalUserAcceptance": "accepted"
+      },
+      "finalRebuild": {
+        "status": "passed",
+        "scope": "plugins-entry-fix-current-source",
+        "reason": "Current-source build, artifact verification and bounded GUI self-check passed. The user subsequently accepted fix3 and authorized publication on 2026-12-08.",
+        "currentCandidateRerun": true,
+        "requiredSourceCoverageVersion": 2,
+        "buildGate": {
+          "status": "passed",
+          "passed": 10,
+          "failed": 0,
+          "skipped": 0,
+          "total": 10,
+          "evidence": "reports/phase2-plugins-entry-fragment-package-20261208.log",
+          "scope": "plugins-entry-fix-current-source",
+          "candidateArtifactProduced": true,
+          "finalCandidate": true,
+          "currentSourceApplicable": true
+        },
+        "packageAssembly": {
+          "status": "passed",
+          "candidateArtifactProduced": true,
+          "postPackageSmoke": "passed",
+          "offlinePluginInstallRemove": "passed",
+          "roostStatusHttp": 200,
+          "clientGraphEntries": 57,
+          "evidence": "reports/phase2-plugins-entry-fragment-package-20261208.log",
+          "buildRoot": "staging/phase2-plugins-entry-fragment-build-20261208-021807",
+          "buildContext": "reports/phase2-plugins-entry-build-context-20261208.json",
+          "scope": "plugins-entry-fix-current-source",
+          "finalCandidate": true,
+          "currentSourceApplicable": true
+        },
+        "runtimeSmoke": {
+          "prePackage": "passed",
+          "postPackage": "passed"
+        },
+        "artifactVerification": {
+          "status": "passed",
+          "artifactVerifierStatus": "passed",
+          "evidence": "reports/phase2-candidate-artifact.json",
+          "verifierLog": "reports/phase2-plugins-entry-fragment-artifact-verify-20261208.log",
+          "scope": "plugins-entry-fix-current-source",
+          "recordedAt": "2026-12-07T18:34:45.268Z",
+          "completedAt": "2026-12-07T18:34:56.783Z",
+          "candidateArtifactProduced": true,
+          "finalCandidate": true,
+          "currentPackage": true,
+          "currentCandidateRerun": true,
+          "currentSourceApplicable": true,
+          "supersededBySourceChanges": false,
+          "requiredSourceCoverageVersion": 2,
+          "sourceCoverageVersion": 2,
+          "version": 2,
+          "packagedSourceCount": 41,
+          "clientSourceFileCount": 27,
+          "includesContentPanels": true,
+          "allListedFilesMatched": true,
+          "installerSha256": "b65c95b4ffb2f267f2dcdab406ea4dfaaa92e110c450195b2d265ab65b38596c",
+          "appAsarSha256": "6ed4712983087fad3e81b69c32680410046803a360ea468c8ce83b999a774e57",
+          "executableSha256": "b12e10a2068e3a897eaba1b759e985c884d38451b236a821b1f7a70e7f69136c",
+          "criticalPayloadFileCount": 185,
+          "seedManagedFileCount": 147,
+          "seedIndependentlyVerified": true,
+          "phase1FrozenBytesMatch": true,
+          "artifactInputs": {
+            "installer": "staging/phase2-plugins-entry-fragment-build-20261208-021807/targets/win-x64/unsigned-artifacts/roost-desktop-0.2.0-beta.1-win-x64-unsigned.exe",
+            "winUnpacked": "staging/phase2-plugins-entry-fragment-build-20261208-021807/targets/win-x64/unsigned-artifacts/win-unpacked",
+            "sevenZip": ".tools/bin/7zip-1.0.0-win-x64-v2/bin/7za.exe"
+          }
+        },
+        "guiRecheck": {
+          "status": "passed-limited",
+          "finalUserAcceptance": "accepted",
+          "finalReport": "reports/phase2-candidate-gui-selfcheck-20261207.json",
+          "cleanLaunchReport": "reports/phase2-gui-isolated-20261207T183536472Z-22466960c178.json",
+          "cleanDataRoot": "staging/phase2-plugins-entry-fragment-gui-20261208-final",
+          "installerSha256": "b65c95b4ffb2f267f2dcdab406ea4dfaaa92e110c450195b2d265ab65b38596c",
+          "appAsarSha256": "6ed4712983087fad3e81b69c32680410046803a360ea468c8ce83b999a774e57",
+          "confirmed": [
+            "Fresh isolated packaged GUI showed nine product sidebar items, with 插件管理 immediately after 模型.",
+            "Opening 插件管理 while stopped showed start and retry controls. Start transitioned to the native frame without the earlier timeout.",
+            "Native page loaded at dsh-app://roost/#plugins with the installed-plugins subtab selected, search/filter controls and the synthetic empty list.",
+            "The optional first-use setup overlay was dismissed with 稍后再说 without entering credentials or changing access settings.",
+            "The native 插件市场 subtab was opened read-only and displayed 21/21 catalog items. No plugin installation, update, removal or enable/disable action was performed.",
+            "Leaving to 工作台 and returning directly loaded #plugins again; the native first-use overlay for an unconfigured bot reappeared as expected, while the plugin page and both subtabs were present.",
+            "Application menu > Quit completed normally; exact final executable process count was zero at 2026-12-08T02:39:57+08:00."
+          ],
+          "limits": [
+            "Only this direct-entry, synthetic startup, native list/market viewing, navigation reentry and quit check is bound to the final hashes.",
+            "No real bot credentials, QR registration, QQ messages or model calls were used.",
+            "Real plugin installation/configuration and existing-user-data behavior remain for user acceptance.",
+            "Broader P0, exact window/DPI matrices, long-duration stability and installer execution were not verified in this round."
+          ],
+          "normalQuitExactProcessCount": 0
+        },
+        "evidence": {
+          "packageLog": "reports/phase2-plugins-entry-fragment-package-20261208.log",
+          "buildContext": "reports/phase2-plugins-entry-build-context-20261208.json",
+          "artifactReport": "reports/phase2-candidate-artifact.json",
+          "artifactReportStatus": "passed",
+          "guiReport": "reports/phase2-candidate-gui-selfcheck-20261207.json",
+          "requiredSourceCoverageVersion": 2
+        },
+        "previousEvidence": "reports/history/before-plugins-entry-20261208/"
+      },
+      "docsAggregate": {
+        "status": "incomplete",
+        "passed": 16,
+        "failed": 5,
+        "total": 21,
+        "blockers": [
+          "four repository-scanning gates require an absent .git directory",
+          "pre-existing RequestErrorAction type-equivalence entry is stale"
+        ],
+        "evidence": "reports/phase2-baseline/dsh-sidebar/FINAL-CHECK.md"
+      },
+      "notAcceptanceEvidence": [
+        "real model account and paid request",
+        "real QQ registration, receive and send",
+        "real legacy-data upgrade",
+        "exact 1024x720 and Windows 125%/150% scaling",
+        "eight-hour stability",
+        "manual install, upgrade, uninstall and rollback",
+        "complete legacy-page GUI coverage"
+      ],
+      "pluginsEntryFix": {
+        "status": "user-accepted-20261208",
+        "behavior": "Sidebar 插件管理 directly opens native Roost #plugins with installed plugins and market tabs.",
+        "delegatedImplementation": "DeepSeek subagent Bohr",
+        "sourceFocused": {
+          "status": "passed",
+          "passed": 35,
+          "total": 35,
+          "evidence": "reports/phase2-plugins-entry-agent-tests-20261208.log"
+        },
+        "sidebar": {
+          "status": "passed",
+          "passed": 9,
+          "total": 9,
+          "evidence": "reports/phase2-plugins-entry-sidebar-final-tests-tsc-20261208.log"
+        },
+        "webProxy": {
+          "status": "passed",
+          "passed": 40,
+          "total": 40,
+          "evidence": "reports/phase2-plugins-entry-proxy-focused-20261208.log"
+        },
+        "regression": {
+          "status": "passed",
+          "passed": 15,
+          "total": 15,
+          "evidence": "reports/phase2-plugins-entry-qq-regression-20261208.log"
+        },
+        "builtIntegration": {
+          "status": "passed",
+          "passed": 14,
+          "total": 14,
+          "evidence": "reports/phase2-plugins-entry-built-integration-fixed-20261208.log"
+        },
+        "sourceAudit": "reports/phase2-plugins-entry-source-audit-20261208.json",
+        "initialGuiFailure": "reports/phase2-plugins-entry-initial-gui-20261208.json",
+        "frameLoadFailure": "reports/phase2-plugins-entry-sidebar-gui-20261208.json",
+        "frameLoadReproduction": "reports/phase2-plugins-entry-proxy-repro-20261208.log",
+        "resolution": "Added the missing sidebar panel identity and a narrow fixed plugins-fragment allowance at the HTML entry. Sidebar and desktop shell bundles are included in artifact hash verification.",
+        "packageLog": "reports/phase2-plugins-entry-fragment-package-20261208.log",
+        "artifact": "reports/phase2-candidate-artifact.json",
+        "gui": "reports/phase2-candidate-gui-selfcheck-20261207.json",
+        "rootTests": {
+          "status": "passed",
+          "passed": 36,
+          "total": 36,
+          "failed": 0,
+          "skipped": 0,
+          "evidence": "reports/phase2-plugins-entry-root-20261208.log",
+          "scope": "plugins-entry-fix-current-source",
+          "currentCandidateRerun": true
+        }
+      },
+      "acceptanceRecord": "reports/phase2-user-acceptance-20261208.json"
+    },
+    "userAcceptance": {
+      "schemaVersion": 1,
+      "kind": "roost-phase2-user-acceptance",
+      "recordedDate": "2026-12-08",
+      "timezone": "Asia/Shanghai",
+      "status": "accepted",
+      "productVersion": "0.2.0-beta.1",
+      "acceptedDelivery": "RoostDesktop-0.2.0-beta.1-20261208-fix3",
+      "userStatement": "验收通过。把仓库源码更新，上传新的安装包",
+      "publicationAuthorized": true,
+      "installer": {
+        "name": "roost-desktop-0.2.0-beta.1-win-x64-unsigned.exe",
+        "bytes": 263590921,
+        "sha256": "b65c95b4ffb2f267f2dcdab406ea4dfaaa92e110c450195b2d265ab65b38596c"
+      },
+      "automatedP0": {
+        "passed": 6,
+        "pending": 20,
+        "blocked": 0,
+        "note": "User acceptance authorizes this release; it does not synthesize missing per-item automated evidence."
+      },
+      "priorEvidence": "reports/phase2-plugins-entry-final-delivery-20261208.json"
+    }
+  },
   "components": [
     {
       "id": "deepseek-harness",

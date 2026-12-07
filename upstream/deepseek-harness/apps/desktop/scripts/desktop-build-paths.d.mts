@@ -10,6 +10,7 @@ export interface DesktopTargetBuildPaths {
   readonly packageSet: string
   readonly dsh: string
   readonly dshPnpm: string
+  readonly npmMetadataCache: string
   readonly electron: string
   readonly packedDsh: string
   readonly packedVendor: string
@@ -34,7 +35,7 @@ export function resolveDesktopBuildTarget(
 /**
  * Return the mutable preparation and artifact directories owned by one release target.
  * @param target - Supported Desktop target name.
- * @param environment - Packaging environment with an optional absolute cache directory.
+ * @param environment - Packaging environment. An absolute `DSH_DESKTOP_BUILD_ROOT` replaces only the root above `targets/<target>`; `DSH_DESKTOP_PACKAGE_CACHE_DIR` independently selects the shared caches.
  * @returns Target paths plus shared download and package caches.
  */
 export function desktopTargetBuildPaths(target: DesktopAutoUpdateTarget, environment?: NodeJS.ProcessEnv): DesktopTargetBuildPaths
