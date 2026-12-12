@@ -86,7 +86,7 @@ import {
   type DesktopProduct,
 } from './roost-product.ts'
 import { materializeRoostSeed } from './roost-seed.ts'
-import { prepareDesktopKernel, type KernelBoot } from './desktop-kernel.js'
+import { prepareDesktopKernel, resolveKernelProxies, type KernelBoot } from './desktop-kernel.js'
 import { desktopProductMetadata } from './roost/desktop-metadata.ts'
 import { DesktopRendererLeaveCoordinator, isDesktopRendererLeaveResponse } from './roost/renderer-leave.ts'
 
@@ -1865,6 +1865,7 @@ if (product !== undefined) {
       let kernel: KernelBoot | undefined
       if (product.kind === 'roost') {
         const seedDirectory = resolveRoostSeedDirectory(product, process.env, process.resourcesPath)
+        process.env.ROOST_DESKTOP_KERNEL_PROXIES = await resolveKernelProxies(url => session.defaultSession.resolveProxy(url))
         kernel = await prepareDesktopKernel(product.paths.roostHome, seedDirectory, materializeRoostSeed, globalThis.fetch, safeStorage)
         if (kernel.root !== undefined) process.env.ROOST_DESKTOP_KERNEL_ROOT = kernel.root
       }

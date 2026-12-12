@@ -6,6 +6,8 @@ export interface KernelBoot {
   readonly confirm?: (url: string, cookie: string) => Promise<void>
 }
 
+export declare function resolveKernelProxies(resolveProxy: (url: string) => Promise<string>): Promise<string>
+
 export declare function prepareDesktopKernel(
   home: string, seed: string, materialize: typeof materializeRoostSeed,
   request: typeof globalThis.fetch, protection: typeof import('electron').safeStorage,

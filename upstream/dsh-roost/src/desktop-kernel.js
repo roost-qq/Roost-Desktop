@@ -1,12 +1,13 @@
 // The Electron bundle and the managed Host both use this module. No renderer
 // input can supply a server, a filesystem path, a checksum or executable code.
 import { createHash, randomUUID } from 'node:crypto';
+import { Agent, get } from 'node:https';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
 
 export const KERNEL = Object.freeze({
-  protocol: 1, build: 2026121201, plugin: '1.4.13', framework: '1.2.7',
+  protocol: 1, build: 2026121202, plugin: '1.4.13', framework: '1.2.7',
 });
 const REPO = 'roost-qq/Roost-Desktop';
 const FEED = 'https://raw.githubusercontent.com/' + REPO + '/main/product/kernel.json';
@@ -25,21 +26,67 @@ function descriptor(data) {
   const { protocol, build, plugin, framework, tag, size, sha256 } = data;
   return { protocol, build, plugin, framework, tag, size, sha256 };
 }
+// Electron resolves system proxy settings including per-host bypass rules.
+// The Node-mode Host only inherits credential-free HTTP(S) proxy endpoints
+// for these GitHub hosts. No global proxy is installed for QQ, models or IPC.
+export async function resolveKernelProxies(resolveProxy) {
+  const pairs = [...OFFICIAL].map(async host => {
+    try {
+      const result = await resolveProxy('https://' + host + '/');
+      const first = result.split(';')[0].trim();
+      const match = /^(PROXY|HTTPS) ([a-z0-9.-]+|\[[0-9a-f:]+\]):(\d{1,5})$/i.exec(first);
+      if (!match || Number(match[3]) === 0) return null;
+      const url = new URL((match[1].toUpperCase() === 'PROXY' ? 'http://' : 'https://') + match[2] + ':' + match[3]);
+      return [host, url.origin];
+    } catch { return null; }
+  });
+  let timer;
+  try {
+    const routes = await Promise.race([
+      Promise.all(pairs), new Promise(resolve => { timer = setTimeout(() => resolve([]), 1500); }),
+    ]);
+    return JSON.stringify(Object.fromEntries(routes.filter(Boolean)));
+  } finally { clearTimeout(timer); }
+}
+
+async function githubRequest(request, target, signal) {
+  const routes = process.env.ROOST_DESKTOP_KERNEL_PROXIES;
+  const proxy = request === globalThis.fetch && routes && JSON.parse(routes)[target.hostname];
+  if (!proxy) return request(target.href, { signal, redirect: 'manual', credentials: 'omit', cache: 'no-store' });
+  const endpoint = new URL(proxy);
+  check(['http:', 'https:'].includes(endpoint.protocol) && endpoint.origin === proxy);
+  // Node 24's per-request Agent uses CONNECT for HTTPS with standard TLS
+  // validation. Redirects still pass through the same host allowlist below.
+  const agent = new Agent({ proxyEnv: { HTTPS_PROXY: proxy }, keepAlive: false });
+  return new Promise((resolve, reject) => {
+    const req = get(target, { agent, signal, headers: { 'Cache-Control': 'no-cache', 'Accept-Encoding': 'identity' } }, res => {
+      const headers = new Headers();
+      for (const name of ['location', 'content-length']) {
+        if (res.headers[name]) headers.set(name, res.headers[name]);
+      }
+      if (res.statusCode !== 200) res.destroy();
+      resolve({ status: res.statusCode, headers, body: res.statusCode === 200 ? res : null });
+    });
+    req.once('error', reject);
+  });
+}
+
 async function download(request, url, maxBytes, timeout) {
   const signal = AbortSignal.timeout(timeout);
   for (let attempt = 0; attempt < 4; attempt++) {
     const target = new URL(url);
     check(target.protocol === 'https:' && !target.port && !target.username && !target.password && OFFICIAL.has(target.hostname));
-    const res = await request(target.href, { signal, redirect: 'manual', credentials: 'omit', cache: 'no-store' });
+    const res = await githubRequest(request, target, signal);
     if (res.status >= 300 && res.status < 400) {
-      await res.body?.cancel();
+      await res.body?.cancel?.();
       const next = res.headers.get('location');
       check(next && target.hostname !== 'raw.githubusercontent.com');
       url = new URL(next, target).href;
       continue;
     }
     if (res.status !== 200 || Number(res.headers.get('content-length')) > maxBytes) {
-      await res.body?.cancel();
+      if (res.body?.destroy) res.body.destroy();
+      else await res.body?.cancel();
       throw new Error('Kernel download unavailable');
     }
     const chunks = [];

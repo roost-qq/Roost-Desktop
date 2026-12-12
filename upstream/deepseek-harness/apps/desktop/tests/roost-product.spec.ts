@@ -135,6 +135,7 @@ describe('early Roost bootstrap', () => {
       roost_desktop_managed: '0',
       ROOST_DESKTOP_KERNEL_ROOT: 'C:\\stale-kernel',
       roost_desktop_kernel_root: 'C:\\other-kernel',
+      ROOST_DESKTOP_KERNEL_PROXIES: 'untrusted',
       roost_desktop_parent_origin: 'https://stale.example',
       dsh_desktop_user_data_dir: 'C:\\stale-user-data',
     }
@@ -176,6 +177,7 @@ describe('early Roost bootstrap', () => {
     expect(environment.roost_desktop_managed).toBeUndefined()
     expect(environment.ROOST_DESKTOP_KERNEL_ROOT).toBeUndefined()
     expect(environment.roost_desktop_kernel_root).toBeUndefined()
+    expect(environment.ROOST_DESKTOP_KERNEL_PROXIES).toBeUndefined()
     expect(environment.roost_desktop_parent_origin).toBeUndefined()
     expect(environment.dsh_desktop_user_data_dir).toBeUndefined()
   })

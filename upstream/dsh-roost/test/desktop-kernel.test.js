@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { gzipSync } from 'node:zlib'
-import { KERNEL, createKernelUpdater, prepareDesktopKernel, unpackKernel } from '../src/desktop-kernel.js'
+import { KERNEL, createKernelUpdater, prepareDesktopKernel, resolveKernelProxies, unpackKernel } from '../src/desktop-kernel.js'
 
 const feed = 'https://raw.githubusercontent.com/roost-qq/Roost-Desktop/main/product/kernel.json'
 const app = 'http://127.0.0.1:30123/'
@@ -63,6 +63,21 @@ async function fixture(t) {
   rig.updater = createKernelUpdater(home, rig.request)
   return rig
 }
+
+test('Windows proxy rules stay scoped to GitHub, with bypasses and credentials excluded', async () => {
+  const proxies = await resolveKernelProxies(async url => {
+    const host = new URL(url).hostname
+    if (host === 'raw.githubusercontent.com') return 'PROXY 127.0.0.1:9080; DIRECT'
+    if (host === 'github.com') return 'DIRECT; PROXY 127.0.0.1:9020'
+    if (host === 'release-assets.githubusercontent.com') return 'HTTPS example.test:8080'
+    if (host === 'objects.githubusercontent.com') return 'PROXY user:secret@example.test:3333'
+    throw new Error('unsupported route')
+  })
+  assert.deepEqual(JSON.parse(proxies), {
+    'raw.githubusercontent.com': 'http://127.0.0.1:9080',
+    'release-assets.githubusercontent.com': 'https://example.test:8080',
+  })
+})
 
 test('periodic checks only fetch metadata, cache the answer and coalesce explicit downloads', async t => {
   const r = await fixture(t)
