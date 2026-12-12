@@ -36,7 +36,7 @@ import { createInboundServer, postReply } from './server.js';
 import { renderInbound, chatOf, speakerTag, normalizeKind, sceneOfKind, isPrivateKind, isChannelChat, isChannelEvent, stripSystemCards } from './inbound.js';
 import { createAsrRecent } from './asr-recent.js';
 import { createAvatarCache } from './avatar-cache.js';
-import { bucketOf, modeFor, describeSpeaker, rulesFor, planGuestTools, planDenyTools, planPersonaTools, GUEST_KEEP_TOOLS, guestKeepTools, memberLookAllowed, AWAKE_DENY_TOOLS, protectOutputTools, isOwnerSender, shouldSteerTighten } from './permissions.js';
+import { bucketOf, modeFor, describeSpeaker, rulesFor, planGuestTools, planDenyTools, planPersonaTools, planNoToolsDeny, GUEST_KEEP_TOOLS, guestKeepTools, memberLookAllowed, AWAKE_DENY_TOOLS, protectOutputTools, isOwnerSender, shouldSteerTighten } from './permissions.js';
 import { createQqToolState, buildOutputPrompt, registeredToolNames } from './qq-tool-state.js';
 import { resolvePolicy, dangerOf, BUCKETS, defaultStore } from './capabilities.js';
 import { FEATURES, FEATURE_GROUPS, FEATURE_HOME, visibleFeatures, visibleGroups, readFeatures, readSettings, rawFeature, forcedDenyTools, patchForFeature, cannotEnable, featureDef, kindOf, normalizeSetting, isOff, isOn } from './features.js';
@@ -49,7 +49,9 @@ import { createExtGroups } from './ext-groups.js';
 import { createQuota, shouldCharge, QUOTA_DEFAULTS } from './quota.js';
 import { createSetup } from './setup.js';
 import { createDesktopOnboarding } from './desktop-onboarding.js';
-import { isDesktopManaged } from './desktop-managed.js';
+import { readDesktopComponentUpdates } from './desktop-component-updates.js';
+import { KERNEL, createKernelUpdater } from './desktop-kernel.js';
+import { isDesktopManaged, isDesktopSessionRequest } from './desktop-managed.js';
 import { checkUrlSync } from './ssrf.js';
 import { shouldRegisterQqTools } from './qq-tools.js';
 import { createMemory, W_EXPLICIT } from './memory.js';
@@ -318,7 +320,7 @@ import {
 } from './ext-author.js';
 import { analyzeStyle, styleMemoryEntry } from './speech-style.js';
 import { polishText, POLISH_PRESETS } from './persona-polish.js';
-import { createAutotelic, TUNABLE } from './autotelic.js';
+import { createAutotelic, planDailyReview, TUNABLE } from './autotelic.js';
 import { createPurposeState } from './purpose-state.js';
 import { createDecisionLog, verifyDecisionLog } from './autotelic-decisions.js';
 import { createPlanner, reviewRound } from './autotelic-planner.js';
@@ -366,7 +368,7 @@ import { pickMarkerContract } from './marker-contract.js';
 import { applyWeights, createGptSovits, shouldAutoStartGpt, startOptsFromConfig, weightReadyConfig } from './gpt-sovits.js';
 import { probeGptFeatures } from './tts-providers.js';
 import {
-  applyPendingRestore, cancelRestore, createBackup, isFullBackupName, listBackups,
+  applyPendingRestore, cancelRestore, createBackup, failedRestore, isFullBackupName, listBackups,
   pendingRestore, restoreRetentionRows, stageRestore, versionGapText,
 } from './backup.js';
 import { pushBackup, scheduleDue } from './backup-remote.js';
@@ -749,18 +751,36 @@ export function apply(ctx) {
    * 按契约放在最前面：`loadConfig()` / `createMemory()` / `createJournal()`
    * 都在后面把盘上的内容读进内存。先换盘再让任何 store 初始化，才不必赌
    * 「刚恢复、又被旧内存写回」——各部署的写回时机并不一致。
-   * 失败只记日志，不让一份坏备份拖垮整个插件激活；`.restore/` 与
-   * pending 原样留着，下次启动还能再试。
+   *
+   * 失败不让一份坏备份拖垮整个插件激活（`try/catch` 保留），但**不是「只记日志」**：
+   * `applyPendingRestore` 会**反序回滚**，把已经换上去的文件还原成恢复前，
+   * 数据目录不留半新半旧（见 `backup.js:rollbackFailedRestore`）。回滚干净时
+   * `.restore/` 与 pending 一起清掉；**有残留时两者保留**（人工还能从暂存里捞
+   * 新内容），但会写 `.restore-failed.json` 拦住下次启动的自动重跑——`.restore/`
+   * 已被部分消耗，再跑一遍只会把更乱的状态当新状态换上去。这份标记下面会读一次
+   * 打 `log.warn`，面板也靠它显示「上次恢复失败」。
    */
   let restoreApplied = { applied: 0, kept: null };
   try {
     restoreApplied = applyPendingRestore({ root: dataDir() });
   } catch (e) {
-    log.warn(`备份恢复失败（原数据没动，暂存保留）：${e?.message ?? e}`);
+    log.warn(`备份恢复失败（已回滚到恢复前状态）：${e?.message ?? e}`);
   }
   if (restoreApplied.applied) {
     log.info(`已从备份换上 ${restoreApplied.applied} 个文件，旧文件在 ${restoreApplied.kept || '（没有旧文件）'}`);
   }
+  /**
+   * 018 的失败标记：上次恢复失败过就明确说出来——回滚是静默的，用户只看得到
+   * 文件变回去（而且残留态被标记拦住的那次启动**根本不抛错**，日志里连一行都没有）。
+   *
+   * **只读**：不删标记、不改状态。清标记是「重新导入并成功换上」的职责
+   * （`applyPendingRestore` 成功路径已做）。
+   * 这段在 `loadConfig()` 之前，标记文件坏了不能影响启动，所以整段兜 `try/catch`。
+   */
+  try {
+    const f = failedRestore(dataDir());
+    if (f) log.warn(`上次备份恢复失败（${f.atText || f.at}）：${f.error ?? '未知原因'}；残留 ${(f.residual || []).length} 项`);
+  } catch { /* 标记坏了不该影响启动 */ }
 
   const desktopOnboarding = createDesktopOnboarding({ dataDir: dataDir() });
 
@@ -938,10 +958,38 @@ export function apply(ctx) {
     }
   }
 
-  function restrictTurnTools(agent, { mode, bucket, chatId, personaTools, denyExtra = [] }) {
+  function restrictTurnTools(agent, { mode, bucket, chatId, personaTools, denyExtra = [], noTools = false }) {
     const t = agent?.ctx?.tools;
     if (!t || typeof t.restrict !== 'function') {
       return { ok: false, reason: '这个 agent 的 tools 服务没有 restrict（版本差异）' };
+    }
+
+    /**
+     * `noTools`：这一轮**只准说话**（追问轮用）。
+     *
+     * 必须放在 `planByCapabilities` **之前** return——能力策略一旦算得出结果
+     * 就直接返回，摆在它后面等于被绕过，这一轮又拿回全量工具。
+     *
+     * 这里不走 `protectOutputTools`：保留名单是 `NO_TOOLS_KEEP`（三件），
+     * 比输出通道多一个 `qq_send_file`，语义也不同（那是「这一轮怎么表达」，
+     * 不是「被动回话的输出保证」），混用会把发文件在别的路径上一并放行。
+     */
+    if (noTools) {
+      const plan = planNoToolsDeny(t);
+      /** 禁不掉就别跑：`fatal` 是给调用方的信号（放弃这一轮），与 `nothing`（可以跑）区分 */
+      if (!plan.ok) return { ok: false, reason: plan.reason, fatal: true };
+      if (!plan.deny.length) return { ok: true, off: () => {}, names: [], nothing: true };
+      try {
+        const off = t.restrict({ deny: plan.deny });
+        qqToolRegistry.setDenied(agent, plan.deny);
+        return {
+          ok: true,
+          off: qqToolRegistry.wrapRestore(agent, off),
+          names: plan.deny,
+        };
+      } catch (e) {
+        return { ok: false, reason: `${e?.message || e}（清单：${plan.deny.join('、')}）`, fatal: true };
+      }
     }
 
     /**
@@ -982,7 +1030,7 @@ export function apply(ctx) {
      * 「启用能力策略」。那也得真的发不出去——否则页面上关着、实际能用，
      * 是最坏的一种不一致。
      */
-    const forced = forcedDenyTools(cfg, capStore.get());
+    const forced = (forcedDenyTools)(cfg, capStore.get());
     const extra = planDenyTools(t, [...denyExtra, ...forced]);
     /** 输出通道硬保证：能力策略没启用时这条旧路同样要保住发言出口 */
     const deny = protectOutputTools(
@@ -1269,7 +1317,7 @@ export function apply(ctx) {
        * 合成就按指纹跳过重试——用户会一直听到别人的声音且不会自愈。
        * 留空指纹，下一句合成会按配置里的角色重新切。
        */
-      tts.markGptWeightsReady(
+      (tts.markGptWeightsReady)(
         weightReadyConfig({ weightsApplied, cfg: cfg.tts?.gptSovits || {}, baseUrl }) || {},
       );
       log.info(`GPT-SoVITS 就绪，配置已自动填好：127.0.0.1:${port}（${info.weightVersion || info.apiVersion}）${adapter ? ' + 语义缓存' : ''}`);
@@ -1435,6 +1483,15 @@ export function apply(ctx) {
     getLlm: () => ctx.get?.('llm'),
     log: (m) => log.warn(m),
   });
+  // 与 DSH 的模型选择器同步。官方 API 在未配置凭据时返回空列表；
+  // 其他供应商已有模型时，旧清单仍可能命中十分钟缓存。Cordis 随插件
+  // 卸载清理 ctx.on 注册。这里只使缓存失效，不读取凭据、不调用模型。
+  for (const event of [
+    'llm/adapters-updated', 'llm/models-updated', 'settings/document-updated',
+    'credentials/record-updated', 'credentials/reference-updated',
+  ]) {
+    ctx.on?.(event, modelCatalog.invalidate);
+  }
 
   /**
    * 工具次数守卫要**在激活阶段**挂，不能等到第一条消息。
@@ -1662,7 +1719,7 @@ export function apply(ctx) {
         const r = quota.charge({ feature, key: callKey, ...who });
         if (r.ok) return undefined;
         /** 具体工具超了，把刚才预扣的总量退回去——那次调用不会真的发生 */
-        total.undo?.();
+        (total).undo?.();
         try { extRejections?.record({ layer: 'guard', tool: name, bucket: who.bucket, rule: `工具额度：${r.message}` }); } catch { /* 旁路 */ }
 
         /**
@@ -2024,6 +2081,7 @@ export function apply(ctx) {
    */
   const applyCfg = (patch) => (cfg = patchConfig(patch));
 
+  const kernel = isDesktopManaged() ? createKernelUpdater(process.env.ROOST_HOME) : null;
   const setup = createSetup({
     cfgOf: () => cfg,
     // 面板改配置时要同时更新这里的 cfg 引用，否则下次 detect 还是旧路径
@@ -2161,6 +2219,18 @@ export function apply(ctx) {
         mode: 'all', bucket: 'owner', chatId: chat.chatId,
         personaTools: personaToolsFor(chat), noTools: true,
       });
+      /**
+       * 限制没落地就**放弃这一轮**：不带全量工具硬跑（那等于限制从未存在）。
+       *
+       * 返回 `'skipped'` 而不是 `'sent'`——外层 `.then` 只在 `'sent'` 时推进标记，
+       * 所以下一分钟会重新判断，不是「追过了」。
+       * 也**不加** `markCool`：那是给异常用的 15 分钟退避，用在「清单读不到」上
+       * 会让一次故障冷却太久。
+       */
+      if (!cut.ok && cut.fatal) {
+        log.warn(`追问这一轮放弃：类型限制没落地（${cut.reason}）`);
+        return 'skipped';
+      }
       try {
         /**
          * 喂最近 2 条主人真话（P3 补齐）：追问时能看到上文，不会答非所问。
@@ -2266,7 +2336,13 @@ export function apply(ctx) {
       if (masterOff()) return { ok: false, message: '插件总开关没开启' };
       const bin = await pythonBin();
       if (!bin) return { ok: false, message: '本机没探测到 Python；面板「自驱引擎」页可手填解释器路径' };
-      const r = runPython({ dir: dataDir(), pythonBin: bin, code, timeoutMs: Number(c.scriptTimeoutMs) || 120000 });
+      /**
+       * `runPython` 主路径返回 Promise（`return new Promise(...)`）：
+       * 少一个 await 拿到的是 Promise 本身，`r.ok` / `r.ms` 全是 undefined，
+       * 面板永远显示「没跑成（undefinedms）」——脚本其实跑了，输出也丢了。
+       * 早退分支返回普通对象，await 普通值是安全的。
+       */
+      const r = await runPython({ dir: dataDir(), pythonBin: bin, code, timeoutMs: Number(c.scriptTimeoutMs) || 120000 });
       return {
         ok: r.ok,
         message: `${r.ok ? '跑完了' : '没跑成'}（${r.ms}ms）${r.error ? '：' + r.error : ''}${r.stdout ? '\n输出：' + String(r.stdout).slice(0, 3000) : ''}`,
@@ -2332,8 +2408,23 @@ export function apply(ctx) {
      * 正常落地（她自己决定说不说），不是宿主替她发。
      */
     let timer = null;
+    /**
+     * 这一轮是否已经落盘「在途」（`sending`）。只有落过盘的失败才算「结果不明」——
+     * 忙、拿不到 agent、挂工具失败这些**还没开轮**的失败没有投递风险，仍走原来的
+     * 5 分钟重试；开了轮之后崩/超时/报错就必须当 unknown，绝不再跑第二轮。
+     */
+    let armed = false;
+    /**
+     * 超时/收场标记。`Promise.race` 只丢弃输掉那一方的**返回值**，不会取消它——
+     * 超时之后那段 IIFE 仍会继续跑到 `markSending` / `sendOut`。所以收场后必须
+     * 让它自己看到 `settled` 并中止，否则会出现「同一轮被发两次」。
+     */
+    let settled = false;
     const timeout = new Promise((resolve) => {
-      timer = setTimeout(() => resolve({ ok: false, why: '等回复超时' }), 4 * 60_000); // timer-ok：finally 里 clearTimeout + unref
+      timer = setTimeout(() => { // timer-ok：finally 里 clearTimeout + unref
+        settled = true;
+        resolve({ ok: false, why: '等回复超时', unclear: armed });
+      }, 4 * 60_000);
       timer.unref?.();
     });
     let result;
@@ -2341,6 +2432,7 @@ export function apply(ctx) {
       result = await Promise.race([
         (async () => {
           try {
+            /** 私聊正忙：这一轮什么都没发出去，交给原来的重试链，不存在双发风险 */
             if (turnQueue?.isBusy(target)) return { ok: false, why: '这个私聊正忙，这轮让位' };
             const chat = { kind: 'c2c', chatId: target, sessionKey: target, name: '小闹钟', preset: 'roost-private' };
             const { agent } = await agentFor(chat);
@@ -2356,37 +2448,97 @@ export function apply(ctx) {
               mode: isOwner ? 'all' : 'chat', bucket, chatId: chat.chatId,
               personaTools: personaToolsFor(chat), denyExtra: AWAKE_DENY_TOOLS,
             });
+            /**
+             * 开轮**之前**落盘「在途」（对齐 aurabot `098a083` 的 deliveryReceipt）：
+             * 进程若在「已开始回话、sendOut 还没确认」时崩掉，重启读到 `sending`
+             * 会被 normalizeReminder 改写成 `unknown`，心跳不再取件 → 不会重发。
+             * 这是本改动唯一的防双发落点，位置不能挪到 sendOut 之后。
+             *
+             * 放在 `finally { cut.off }` 里面：`markSending` 自己抛错（磁盘满/只读）
+             * 时工具收窄也必须还原，否则权限残留到下一轮。
+             */
             try {
+              /** 已超时收场：孤儿 IIFE 不许再落盘在途，更不许投递 */
+              if (settled) return { ok: false, why: '已超时收场', aborted: true };
+              reminderStore.markSending(r.id);
+              armed = true;
               const raw = await withSpeaker(agent, { chatId: target, bucket }, () =>
                 turns.run(agent, text, { source: { kind: 'roost-reminder' } }));
               const rawText = String(raw ?? '');
-              /** 她决定不说：这条就到这里，别投递、也别重试 */
+              /** 她决定不说：这条就到这里，别投递、也别重试（advance 会把在途标记清掉） */
               if (/<<\s*skip\s*>>/i.test(rawText)) return { ok: true, skipped: true };
               /** 去掉 <<image: #N>> 之类的标记，只留真要说的话 */
               const said = rawText.replace(/<<[^>]*>>/g, '').trim();
               if (!said) return { ok: true, skipped: true };
+              /**
+               * 收场后才轮到投递：这一轮已经被超时分支处理掉了（写 unknown / 顺延），
+               * 现在再发就是把同一轮发第二次。
+               */
+              if (settled) return { ok: false, why: '已超时收场', aborted: true };
               /**
                * 补投递：这一句已经在 DSH 会话里显示过，现在把它真正发到 QQ。
                * 成功判据以 `sendOut` 的返回为准——以前是「模型吐了字就算成功」，
                * 于是面板记「已触发」而用户一条都没收到。
                */
               const sent = await sendOut({ scene: 'c2c', target, text: said });
-              if (!sent?.ok) return { ok: false, why: sent?.message || '没发出去', code: sent?.code };
+              /**
+               * 报错也可能是「其实发出去了、只是回执没拿到」，按结果不明处理：
+               * 不回滚、不重试。宁可少追一次，也不能冒双发。
+               */
+              if (!sent?.ok) return { ok: false, why: sent?.message || '没发出去', code: sent?.code, unclear: true };
               return { ok: true, sent: true };
             } finally { try { cut.off?.(); } catch {} }
-          } catch (e) { return { ok: false, why: e?.message || String(e) }; }
+          } catch (e) { return { ok: false, why: e?.message || String(e), unclear: armed }; }
         })(),
         timeout,
       ]);
     } finally {
       if (timer) clearTimeout(timer);
+      /** 收场之后孤儿 IIFE 一律不许再投递（见上面 `settled` 的说明） */
+      settled = true;
+    }
+    /**
+     * `unclear` 是超时那一刻读的 `armed`，可能已经过时：孤儿 IIFE 也许刚在收场后
+     * 才把 `sending` 落盘。**盘上状态才是权威判据**——只要已有 `deliveryStatus`，
+     * 这一轮就按「结果不明」收场，绝不再排重试（否则会重发）。
+     */
+    if (!result.ok && !result.unclear) {
+      const cur = reminderStore.load().find((x) => x.id === r.id);
+      if (cur?.deliveryStatus) result = { ...result, unclear: true };
+    }
+    /**
+     * 结果不明（等回复超时 / sendOut 报错 / 开轮后抛错）：不再重试。
+     * 一次性闹钟写回 `unknown` 终态（15 分钟宽限后由 prune 清掉）；
+     * 周期闹钟顺延到下一周期——沿用本文件既有铁律「周期绝不因一次失败就整条消失」，
+     * 顺延不是重试（不发这一轮），下个周期照常。
+     */
+    if (!result.ok && result.unclear) {
+      const rep = String(r.repeat || 'none');
+      if (rep === 'none') {
+        reminderStore.markUnknown(r.id, result.why);
+        log.warn(`小闹钟结果不明，已停止重试：${r.atText} ${r.note}（${result.why}）`);
+      } else {
+        const step = reminderStore.defer(r.id, result.why);
+        log.warn(`小闹钟本轮结果不明，不重试${step.drop ? '且周期已到截止' : `，顺延到 ${step.reminder?.atText || '下一周期'}`}：${r.atText}（${result.why}）`);
+      }
+      return { ok: false, why: `${result.why}（结果不明，本轮不重试）` };
     }
     if (result.ok) {
+      /**
+       * 真投递成功才记 confirmed（skip / 空回复不算送达）；
+       * 紧接着 advance：一次性删掉、周期续到下一次。advance 会清在途标记。
+       */
+      if (result.sent) reminderStore.markConfirmed(r.id);
       /**
        * 一次性删掉；周期闹钟续到下一次（含她回 <<skip>> 的那轮——
        * 到点照常再问，不因一次沉默就停掉整条周期）。
        */
       const step = reminderStore.advance(r.id, Date.now());
+      /** 条目已不在（多进程/多实例同时收场）：如实报，别打出「下次 undefined」 */
+      if (!step.ok) {
+        log.warn(`小闹钟收场失败，条目已不在：${r.atText} ${r.note}`);
+        return { ok: false, why: step.message };
+      }
       const tail = step.done
         ? (step.expired ? '（周期到期）' : '（一次性，完成）')
         : `，下次 ${step.atText}`;
@@ -2412,7 +2564,12 @@ export function apply(ctx) {
   async function tickReminders() {
     if (reminderBusy || !remindersOn()) return false;
     const now = Date.now();
-    const due = reminderStore.list(now).find((r) => Number(r.nextAt) <= now);
+    /**
+     * 带 `deliveryStatus` 的一律不取：`sending` 只在开轮前存在一瞬（正常会被 advance
+     * 清掉），读盘时又已改写成 `unknown`；`unknown` 是「结果不明、绝不重试」的终态。
+     * 少了这个判断，重启后仍会把在途条目当到期条目再跑一轮——正是要防的双发。
+     */
+    const due = reminderStore.list(now).find((r) => !r.deliveryStatus && Number(r.nextAt) <= now);
     if (!due) return false;
     reminderBusy = true;
     try { await fireReminder(due); return true; }
@@ -2499,7 +2656,11 @@ export function apply(ctx) {
        * 只有「官方额度」这种一次性资源不该被试运行消耗。
        */
       if (r?.dryRun) {
-        log('试运行：互动召回没真发，不占窗口额度');
+        /**
+         * `log` 是 `{debug,info,warn,error}` 对象，不是函数：直接 `log('…')` 会抛
+         * TypeError，把下面这个 `return` 整段跳过（试运行明明没发，却拿不到「没占额度」的结论）。
+         */
+        log.info('试运行：互动召回没真发，不占窗口额度');
         return {
           ok: true, dryRun: true, anchor: plan.anchor, cycle: plan.cycle, window: plan.label,
           message: `试运行：本来会发（${plan.label}），没真发、没占额度`,
@@ -5832,6 +5993,21 @@ export function apply(ctx) {
     cfg: () => cfg,
     /** 不回应名单的主人豁免：主人 openid + 手动登记的其他渠道 id */
     ownerIds: () => [ownerId(), ...(Array.isArray(cfg.ownerAliases) ? cfg.ownerAliases : [])],
+    /**
+     * 引用判定：这条被引用的消息是不是她自己发的。
+     *
+     * `replyToMe` 打开时才有用（默认关，整段跳过）。数据源是出站动作层的
+     * 「最近 8 条」（`outbound-actions.ts` 的 `recentSentOf`，`qq_retract`
+     * 也在用），所以更早的消息引用识别不到 —— 退化成「不按引用判」，
+     * 不影响其它三条必回触发。`outActions` 在本函数上面已创建，闭包直接可用。
+     */
+    isOwnMessage: (chatId, msgId) => {
+      const id = String(msgId ?? '');
+      if (!id) return false;
+      try {
+        return outActions.recentSentOf(String(chatId ?? '')).some((x) => x.id === id);
+      } catch { return false; }
+    },
   });
 
   /**
@@ -6169,7 +6345,7 @@ export function apply(ctx) {
         quotedImageUrls: payload.quotedImageUrls ?? [],
       });
       /** 多条批次里每条已经自带 `名字(openid)：`，上层不要再套统一标签 */
-      payload.batch = { count: batch.count, multi: batch.multi, refs: batch.refs };
+      (payload).batch = { count: batch.count, multi: batch.multi, refs: batch.refs };
       /**
        * **合并批的出处必须补全**（2026-11-25 修）。
        *
@@ -6294,7 +6470,7 @@ export function apply(ctx) {
     rounds.delete(id);
     /** 下一轮要重新套模型：不清会以为「已经套过了」，新会话拿不到模型 */
     modelApplied.delete(sid);
-    modelFailed.delete(sid);
+    modelPending.delete(sid);
     return { had: true };
   }
 
@@ -7940,9 +8116,25 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
    * 结果第一轮就报「没有 API key / 没有模型」。这里建完补一次 selectModel。
    * 拿不到默认值或宿主不支持就静默跳过——不影响正常流程。
    */
-  const modelApplied = new Set();
-  /** 套过模型但失败过的会话：下次进来再试一次（成功就移出） */
-  const modelFailed = new Set();
+  const modelApplied = new Map();
+  /** 选择失败或显式还原为跟随 DSH 的会话，下轮需要再选一次。 */
+  const modelPending = new Set();
+  function roostSelection(chatId, kind, model = cfg.model) {
+    return pickModelFor({ chatId, kind, byChat: model?.byChat, byKind: model?.byKind, defaultSel: model?.default });
+  }
+  function updateModelRoutes(previous) {
+    // Capture removal of an override even if the session has not been
+    // opened since restart. Leave unrelated, DSH-only sessions alone.
+    for (const row of sessionsStore.list()) {
+      if (!row.sessionId) continue;
+      const id = unscopeKey(row.chatId);
+      const kind = row.kind || kindFromPreset(row.preset);
+      if (roostSelection(id, kind, previous) && !roostSelection(id, kind)) {
+        modelPending.add(row.sessionId);
+        modelApplied.delete(row.sessionId);
+      }
+    }
+  }
   /** 每种原因只告警一次（用 Set 而不是单个 bool：否则第一条会把后面真问题永久盖住） */
   const modelWarned = new Set();
   const warnOnce = (key, msg) => {
@@ -7995,6 +8187,7 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
    * 合并，删掉的 chatId 会被旧配置「合」回来，`/model off` 等于没生效。
    */
   function setModelFor(arg = {}) {
+    const previousModel = cfg.model;
     /** 两件「不针对某个聊天」的事先处理：键和下面两层不一样 */
     if (arg && Object.prototype.hasOwnProperty.call(arg, 'effort')) {
       const effort = String(arg.effort ?? '').trim();
@@ -8003,8 +8196,8 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
       curEffort.model = { ...(curEffort.model || {}), effort };
       cfg = saveConfig(curEffort);
       /** 所有会话下一轮重新套（effort 只有套模型那一刻才用得上） */
+      for (const sid of modelApplied.keys()) modelPending.add(sid);
       modelApplied.clear();
-      modelFailed.clear();
       return { ok: true, effort };
     }
     if (arg && Object.prototype.hasOwnProperty.call(arg, 'default')) {
@@ -8025,8 +8218,7 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
       }
       curDefault.model = next;
       cfg = saveConfig(curDefault);
-      modelApplied.clear();
-      modelFailed.clear();
+      updateModelRoutes(previousModel);
       return { ok: true, default: next.default || null };
     }
 
@@ -8055,8 +8247,7 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
       const curKind = loadConfig();
       curKind.model = { ...(curKind.model || {}), byKind };
       cfg = saveConfig(curKind);
-      modelApplied.clear();
-      modelFailed.clear();
+      updateModelRoutes(previousModel);
       return { ok: true, kind, byKind: byKind[kind] || null };
     }
 
@@ -8080,12 +8271,7 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
     const cur = loadConfig();
     cur.model = { ...(cur.model || {}), byChat: next };
     cfg = saveConfig(cur);
-    /** 已存在的会话要重新套一次（`modelApplied` 缓存会挡住） */
-    const sid = sessions.get(cid);
-    if (sid) {
-      modelApplied.delete(sid);
-      modelFailed.delete(sid);
-    }
+    updateModelRoutes(previousModel);
     return { ok: true, chatId: cid, override: next[cid] || null };
   }
 
@@ -8099,8 +8285,8 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
    * 不支持就不传——官方文档明确「显式 effort 会在任何 provider I/O 之前校验，
    * 不支持直接失败」，不能拿别的模型的档位硬塞。
    */
-  async function applyDefaultModel(sessionId, chatId = '', kind = '') {
-    if (!sessionId || modelApplied.has(sessionId)) return;
+  async function applyDefaultModel(sessionId, chatId = '', kind = '', resolvedAgent = null) {
+    if (!sessionId) return;
     try {
       const dm = ctx.get?.('agentDefaultModel');
       const sel = pickModelFor({
@@ -8113,7 +8299,7 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
         globalSel: dm?.currentSelection?.(),
       });
       if (!sel) {
-        modelFailed.add(sessionId);
+        modelPending.add(sessionId);
         warnOnce('no-default', 'DSH 没有默认模型（或宿主没暴露 agentDefaultModel），新会话可能拿不到模型');
         return;
       }
@@ -8132,6 +8318,11 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
         chatId, kind,
         recommendByKind: cfg.model?.effortByKind !== false,
       });
+      const route = JSON.stringify([sel.provider, sel.model, wantEffort]);
+      if (!modelPending.has(sessionId) && modelApplied.get(sessionId) === route) {
+        const current = resolvedAgent?.model?.current?.();
+        if (!current || (current.provider === sel.provider && current.model === sel.model)) return;
+      }
       const effort = await pickReasoningEffort({ ...sel, reasoningEffort: wantEffort }, llm?.resolveModelInfo?.bind(llm));
       const choice = {
         provider: sel.provider,
@@ -8140,22 +8331,23 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
       };
 
       /** 官方入口优先；拿不到 agent（刚建的会话还没 resolve）再走桌面版 remote */
-      const agent = ctx.agents?.get?.(sessionId) || ctx.agents?.get?.('session-' + sessionId);
+      const agent = resolvedAgent || ctx.agents?.get?.(sessionId) || ctx.agents?.get?.('session-' + sessionId);
       if (typeof agent?.model?.select === 'function') {
         await agent.model.select(choice);
       } else {
         const remote = controller().remote?.session;
         if (typeof remote?.selectModel !== 'function') {
-          modelFailed.add(sessionId);
+          modelPending.add(sessionId);
           warnOnce('no-select', '宿主没有暴露 agent.model.select / session.selectModel，新会话可能拿不到模型');
           return;
         }
-        await remote.selectModel({ sessionId, ...choice });
+        const result = await remote.selectModel({ sessionId, ...choice });
+        if (result?.ok === false) throw new Error('宿主未接受所选模型');
       }
-      modelApplied.add(sessionId);
-      modelFailed.delete(sessionId);
+      modelApplied.set(sessionId, route);
+      modelPending.delete(sessionId);
     } catch (e) {
-      modelFailed.add(sessionId);
+      modelPending.add(sessionId);
       warnOnce(`fail:${e.message}`, `套用模型失败：${e.message}`);
     }
   }
@@ -8181,8 +8373,9 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
     const sid = sessions.get(chat.sessionKey, chat.sessionKey === chat.chatId ? chat.aliases : []);
 
     if (sid) {
+      let agent;
       try {
-        const agent = await resolveAgent(sid);
+        agent = await resolveAgent(sid);
         /**
          * 名字后到也要能改标题：群名是异步拉的，第一句通常还没有；
          * 等拿到群名后（或旧标题是 openid/裸昵称时）补一次 rename。
@@ -8197,16 +8390,21 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
             sessions.set(chat.sessionKey, sid, { preset: chat.preset, title: want, kind: chat.kind });
           } catch {}
         }
-        /**
-         * 只补「套过但失败」的会话。
-         * 不能对所有既有会话都补：`modelApplied` 在内存里，重启后为空，
-         * 那样会把用户在 DSH 里手选的模型覆盖掉。
-         */
-        if (modelFailed.has(sid)) await applyDefaultModel(sid, chat.chatId, chat.kind);
-        return { agent, sessionId: sid };
       } catch (e) {
+        agent = null;
         log.warn(`${chat.chatId}：旧会话 ${sid.slice(-8)} 拉不起来了（${e.message}），重建`);
         sessions.remove(chat.sessionKey);
+      }
+      if (agent) {
+        // A restored DSH session retains its previous route. Honour explicit
+        // Roost choices without overwriting an inherited session on startup.
+        if (modelPending.has(sid) || roostSelection(chat.chatId, chat.kind)) {
+          await applyDefaultModel(sid, chat.chatId, chat.kind, agent);
+          // A failed change must not send this turn to the previous provider
+          // or cause the catch above to remove the conversation.
+          if (modelPending.has(sid)) throw new Error('所选模型未能应用，请检查模型和供应商设置后重试');
+        }
+        return { agent, sessionId: sid };
       }
     }
 
@@ -8218,8 +8416,12 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
     } catch {}
     sessions.set(chat.sessionKey, newSid, { preset: chat.preset, title, kind: chat.kind });
     log.info(`为 ${chat.chatId} 新建 DSH 会话 ${newSid.slice(-8)}（${chat.preset}）`);
-    await applyDefaultModel(newSid, chat.chatId, chat.kind);
-    return { agent: await resolveAgent(newSid), sessionId: newSid };
+    const agent = await resolveAgent(newSid);
+    await applyDefaultModel(newSid, chat.chatId, chat.kind, agent);
+    if (modelPending.has(newSid) && roostSelection(chat.chatId, chat.kind)) {
+      throw new Error('所选模型未能应用，请检查模型和供应商设置后重试');
+    }
+    return { agent, sessionId: newSid };
   }
 
   /**
@@ -9468,7 +9670,7 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
         /** 没指定问题就是在「描述画面」：顺手把能直接写进图库的字段解析出来 */
         if (!q) {
           const patch = parseDescribe(r.text);
-          if (patch) out.suggest = patch;
+          if (patch) (out).suggest = patch;
         }
         return out;
       };
@@ -11237,6 +11439,38 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
     } catch (e) { log.warn(`解封扫描失败：${e?.message || e}`); }
   };
 
+  /**
+   * 生成并落盘某一天的每日一页；返回是否写成功。
+   *
+   * 两条路径共用（014）：自动检查（`checkDailyReview`）与面板手动复盘
+   * （`/autotelic/review`）。手动那次也要落页——否则账本里有了 `review` 行、
+   * 文件却没有，晚间自动检查会误判「已经有一页」而静默跳过。
+   *
+   * 注意：`write` 失败**返回 false、不抛**（`autotelic-reflect.ts` 里是
+   * `try { … return true } catch { return false }`），只能看返回值。
+   */
+  function writeDailyPage(r) {
+    try {
+      if (!r?.ok || !r?.day) return false;
+      const tasks = autotelicBook.list().filter((t) => t.status !== 'active');
+      const page = buildDailyPage({
+        date: r.day,
+        tasks,
+        actionsToday: Number(r.stats?.total) || 0,
+        /** 「今天没敢说的」必须留给她自己写——不拿机械账本冒充主观自述 */
+        hushText: '',
+      });
+      if (!autotelicJournal.write('daily', r.day, page)) {
+        log.warn(`每日一页写盘失败：${r.day}`);
+        return false;
+      }
+      return true;
+    } catch (e) {
+      log.warn(`写每日一页刊物失败：${e?.message || e}`);
+      return false;
+    }
+  }
+
   const checkDailyReview = () => {
     try {
       const c = cfg.autotelic || {};
@@ -11281,30 +11515,32 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
       const hour = Number(c.dailyReviewHour ?? 23);
       const batch = Number(c.minBatchForReview ?? 3);
       const now = Date.now();
-      const day = new Date(now).toLocaleDateString('sv-SE');
       const rows = autotelic.recent(500).rows;
-      if (rows.some((r) => String(r?.kind) === 'review' && new Date(Number(r.at) || 0).toLocaleDateString('sv-SE') === day)) return;
-      const sinceLastReview = rows.findIndex((r) => String(r?.kind) === 'review');
-      const pending = sinceLastReview <= 0 ? rows.length : rows.slice(0, sinceLastReview).length;
-      const atHour = new Date(now).getHours() === hour;
-      if (!atHour && !(batch > 0 && pending >= batch)) return;
-      log.info(`自驱每日一页：${atHour ? '到点' : `攒够 ${pending} 条`}`);
-      autotelic.review().then((r) => {
-        /** 每日一页刊物（P3）：机械口径的今天干了什么 + 强制「今天没敢说的」段 */
-        try {
-          if (r?.ok && r?.day) {
-            const tasks = autotelicBook.list().filter((t) => t.status !== 'active');
-            const page = buildDailyPage({
-              date: r.day,
-              tasks,
-              actionsToday: Number(r.stats?.total) || 0,
-              /** 「今天没敢说的」必须留给她自己写——不拿机械账本冒充主观自述 */
-              hushText: '',
-            });
-            autotelicJournal.write('daily', r.day, page);
-          }
-        } catch (e) { log.warn(`写每日一页刊物失败：${e?.message || e}`); }
-      }).catch((e) => log.warn(`每日复盘失败：${e?.message || e}`));
+      /**
+       * 判定下沉到纯函数（可单测）：日期口径统一走 localDayOf，不再自己拼一套。
+       *
+       * `day` 只取一次、且只从 `planDailyReview` 取（宿主里不再算第二套日期）：
+       * 先不带 `hasPage` 跑一遍只为拿 `day`，再带着「文件在不在」正式判定。
+       * `already` 的判据是**当天 daily 文件是否存在**——不能用账本里的 `review` 行，
+       * 手动复盘路由也会写那种行却不写刊物（014）。
+       */
+      const day = planDailyReview({ enabled: c.enabled, rows, now, hour, batch }).day;
+      const plan = planDailyReview({
+        enabled: c.enabled, rows, now, hour, batch,
+        hasPage: autotelicJournal.exists('daily', day),
+      });
+      if (!plan.run) return;
+      log.info(`自驱每日一页：${plan.why === 'hour' ? '到点' : `攒够 ${plan.pending} 条`}`);
+      /**
+       * **同步执行**：`review()` 是同步函数（内部已 `appendLedger(kind:'review')`）。
+       * 这里原来对它的返回值挂了 `.then(...)`（把它当成 Promise），对普通对象调
+       * `.then` 必抛 `TypeError`，被 `.catch` 吞成一条「每日复盘失败」日志——于是
+       * `buildDailyPage` 与 `write('daily', …)` **从未执行过**，刊物目录一直是空的。
+       *
+       * 保留 try/catch：这段在 `setInterval` 回调里，抛出去会打断同一回调后面的
+       * 目的引擎心跳与朋友线。不要改成 async/await——`review()` 不是 Promise。
+       */
+      try { writeDailyPage(autotelic.review()); } catch (e) { log.warn(`每日复盘失败：${e?.message || e}`); }
     } catch (e) { log.warn(`每日复盘检查异常：${e?.message || e}`); }
   };
 
@@ -11612,7 +11848,7 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
       });
       const rs = createReadStream(abs);
       rs.on('error', (e) => {
-        log.warn(`发图失败：${abs}（${e?.code || e?.message || '读取中断'}）`);
+        log.warn(`发图失败：${abs}（${(e)?.code || e?.message || '读取中断'}）`);
         try { res.destroy?.(); } catch {}
       });
       rs.pipe(res);
@@ -12080,8 +12316,10 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
         try {
           fwGlobal = JSON.parse(readFileSync(join(dir, 'config', 'bot.json'), 'utf8'));
         } catch { /* 没装 / 配置坏了都当空，不挡导出 */ }
-        const key = fwGlobal?.webui?.accessKey;
-        if (typeof key === 'string' && key) secrets.push(key);
+        for (const name of ['accessKey', 'token', 'loginPassword']) {
+          const value = fwGlobal?.webui?.[name];
+          if (typeof value === 'string' && value) secrets.push(value);
+        }
         const bd = join(dir, 'config', 'bots');
         try {
           fwBots = readdirSync(bd)
@@ -12409,7 +12647,7 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
             message: '框架没在运行，网页版打不开——先去「首次接入」把它启动起来',
           })
         }
-        target = frameworkWebUrl(fw.webui)
+        target = frameworkWebUrl(setup.externalWebuiUrl())
         if (!target) return send(res, 400, { ok: false, message: '读不到框架面板地址（配置里没有 webui.port）' })
         isUrl = true
       } else if (which === 'dsh-logs') {
@@ -13375,7 +13613,7 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
                 .filter((b) => BUCKETS.includes(String(b)))
                 .map((b) => ({
                   bucket: String(b),
-                  ...resolvePolicy({ pool, bucket: String(b), chatId, store }),
+                  ...(resolvePolicy)({ pool, bucket: String(b), chatId, store }),
                 }));
               /**
                * 危险标记由服务端判：`danger` 名单和通配语义都在 `capabilities.js` 里，
@@ -13576,7 +13814,7 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
              * E10：QQ 命令 `/model` 的后端——看/改这个会话的模型覆盖。
              *
              * 写的是 `model.byChat[chatId]`（E6 的表），不碰 DSH 全局默认。
-             * 改完清掉该会话的 `modelApplied` 缓存，下一轮才会重新套模型。
+             * 下一轮按最新选择与会话实际模型判断是否需要切换。
              */
             case 'model.get': {
               /**
@@ -14209,7 +14447,8 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
                 /** 显示名是锦上添花：panel 读不到就退回原始 extId，不能拖垮主统计 */
                 const labels = {};
                 try {
-                  for (const e of extPanel.usageRows()) {
+                  /** `usageRows()` 返回的是 {rows, …} 对象，不是数组——直接 for…of 会抛 TypeError 被下面吞掉 */
+                  for (const e of extPanel.usageRows().rows) {
                     if (e?.id && e?.name) labels[e.id] = e.name;
                     if (e?.id) labels[`ext:${e.id}`] = e.name;
                   }
@@ -14950,7 +15189,13 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
               rank: i + 1,
               score: h.score,
               why: h.why || '',
-              when: h.at ? new Date(h.at).toISOString().slice(0, 10) : '',
+              /**
+               * 日期口径与「按天统计」一致：走本地日期，不用 `toISOString()`（永远 UTC）。
+               * UTC+8 的 00:00–08:00 在用户眼里已经是今天，UTC 却还算昨天——
+               * 命中时间显示成前一天，会让人以为「这条不是今天的」。
+               * 也不用 `toLocaleDateString`：格式随 locale 变，前端按 `YYYY-MM-DD` 用。
+               */
+              when: h.at ? localDayOf(h.at) : '',
               level: h.level || '',
               text: String(h.digest || h.text || '').slice(0, 120),
             })),
@@ -17024,9 +17269,7 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
        * 顶层导航带不了自定义头**，`window.open` 一条插件路由会直接 403。
        * 所以让前端按正常 `fetch` 取地址、再打开。
        *
-       * 地址里可能带访问密钥（`setup.webuiUrl()` 本来就带 key，向导那一屏也是
-       * 这么发给前端的）。这是同一份信任：能取到这个接口的人已经能用面板 API
-       * 读配置里的 `roostHost.token`，多一把面板密钥不改变边界。
+       * 受管桌面通过自己的页面代理连接原生面板。
        */
       route('/self/panel', async (req, res) => {
         let up = false;
@@ -17045,7 +17288,7 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
            * 追加 `#dev` 落到「开放平台」那一页：框架面板用 `location.hash` 选页
            * （`bot/web/app.js:285`，导航项的 `data-tab` 就叫 `dev`）。
            */
-          return send(res, 200, { ok: true, url: `${setup.webuiUrl()}#dev` });
+          return send(res, 200, { ok: true, url: setup.desktopEmbedUrl() || `${setup.webuiUrl()}#dev` });
         } catch (e) {
           return send(res, 200, { ok: false, message: String(e?.message || e) });
         }
@@ -17215,7 +17458,7 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
           const raw = JSON.parse(readFileSync(join(dataDir(), 'sessions.json'), 'utf8'));
           chats = raw?.chats && typeof raw.chats === 'object' ? raw.chats : {};
         } catch { chats = {}; }
-        const items = Object.entries(chats)
+        const items = (Object.entries(chats))
           .map(([key, e]) => ({
             key,
             chatId: unscopeKey(key),
@@ -17416,6 +17659,18 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
       }),
 
       /**
+       * 018 的失败标记（只读）：上次启动换备份失败、回滚后留下的那份。
+       *
+       * 为什么单开一条路由、不并进 `/memory`：面板备份页要的只是这一个状态，
+       * 而 `/memory` 那个聚合体的返回结构别处都在用，加字段是连带影响。
+       * 没有标记时 `lastFailure` 为 `null`，前端据此**不渲染**（零噪声）。
+       * **不做任何清理**——清标记只在「重新导入并成功换上」时发生。
+       */
+      route('/backup/status', (req, res) =>
+        send(res, 200, { ok: true, lastFailure: failedRestore(dataDir()) }),
+      ),
+
+      /**
        * 对话收尾（只私聊）。面板「记忆」页底部用。
        *
        * 为什么给面板看：收尾是**静默发生**的——模型写个标记就没了，
@@ -17461,6 +17716,29 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
         const out = applyConfigBody(body, { mode });
         return send(res, out.status, out.body);
       }),
+      route('/desktop/component-updates', async (req, res) => {
+        if (req.method !== 'GET') return send(res, 405, { ok: false, message: '只支持 GET' });
+        if (!isDesktopManaged()) return send(res, 403, { ok: false, message: '仅受管桌面版可检查组件版本' });
+        const force = new URL(req.url || '/', 'http://localhost').searchParams.get('force') === '1';
+        const [components, core] = await Promise.all([
+          readDesktopComponentUpdates(setup, { force }),
+          kernel?.status(force).catch(() => ({ current: KERNEL, state: 'unavailable' })),
+        ]);
+        return send(res, 200, { ...components, kernel: core });
+      }),
+      route('/desktop/kernel', async (req, res) => {
+        if (!kernel) return send(res, 403, { ok: false, message: '仅受管桌面版可更新内核' });
+        if (req.method === 'GET') return send(res, 200, KERNEL);
+        if (req.method !== 'POST') return send(res, 405, { ok: false });
+        try {
+          const body = await bodyOf(req);
+          if (!Number.isSafeInteger(body?.build)) return send(res, 400, { ok: false });
+          await kernel.install(body.build);
+          return send(res, 200, { ok: true, build: body.build });
+        } catch {
+          return send(res, 409, { ok: false, message: '内核未能下载或校验，当前版本已保留。请重新检查更新。' });
+        }
+      }),
       route('/desktop/onboarding', async (req, res) => {
         if (req.method === 'GET') {
           const current = desktopOnboarding.read();
@@ -17484,8 +17762,7 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
        */
       route('/setup', (req, res) => setup.detect().then((s) => send(res, 200, { ok: true, ...s }))),
       /**
-       * 桌面受管页专用。走与其它 /setup 路由相同的 Host 鉴权；URL 只由框架
-       * 真实监听端口与现读 key 拼成，不接受请求里的目标地址。
+       * 普通页面只获取桌面固定入口。会话由主进程通过独立接口取得。
        */
       route('/setup/embed', async (req, res) => {
         let state;
@@ -17503,21 +17780,16 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
             message: 'Roost 面板未就绪或身份校验未通过',
           });
         }
-        const url = setup.embedUrl();
         const desktopUrl = setup.desktopEmbedUrl();
-        if (!url || !desktopUrl) {
-          return send(res, 409, {
-            ok: false,
-            desktopManaged: true,
-            message: 'Roost 面板未就绪',
-          });
+        return send(res, 200, { ok: true, desktopManaged: true, desktopUrl });
+      }),
+      route('/setup/desktop-session', async (req, res) => {
+        if (req.method !== 'POST' || !isDesktopManaged() || !isDesktopSessionRequest(req.headers)) {
+          return send(res, 403, { ok: false, message: '仅桌面主进程可建立面板会话' });
         }
-        return send(res, 200, {
-          ok: true,
-          desktopManaged: true,
-          url,
-          desktopUrl,
-        });
+        const session = await setup.desktopPanelSession();
+        res.setHeader('Set-Cookie', `${session.cookie}; HttpOnly; SameSite=Strict; Path=/roost/api/setup/desktop-session`);
+        return send(res, 200, { ok: true, url: session.url, desktopUrl: setup.desktopEmbedUrl() });
       }),
 
       route('/setup/install', (req, res) => setup.install().then((r) => send(res, 200, r))),
@@ -17772,6 +18044,7 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
       route('/setup/start', (req, res) => setup.start().then((r) => send(res, 200, r))),
       route('/setup/stop', (req, res) => setup.stop().then((r) => send(res, 200, r))),
       route('/setup/webui', (req, res) => send(res, 200, { ok: true, url: setup.webuiUrl() })),
+      route('/setup/browser-url', (req, res) => send(res, 200, { ok: true, url: setup.externalWebuiUrl() })),
 
       /**
        * 框架自带更新：读状态 + 手动触发。
@@ -18033,7 +18306,7 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
         try {
           const cur = currentPool();
           if (Array.isArray(cur?.pool) && cur.pool.length) {
-            const policy = resolvePolicy({ pool: cur.pool, bucket, chatId, store: capStore.get() });
+            const policy = (resolvePolicy)({ pool: cur.pool, bucket, chatId, store: capStore.get() });
             /** 算不出来（策略模块报错）就不传工具层，别拿半份数据骗人 */
             if (policy.ok) tools = { pool: cur.pool, denied: policy.deny };
           }
@@ -18458,7 +18731,16 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
         return send(res, r.ok ? 200 : 409, r);
       }),
 
-      route('/autotelic/review', (req, res) => send(res, 200, autotelic.review())),
+      route('/autotelic/review', (req, res) => {
+        const r = autotelic.review();
+        /**
+         * 手动点一次也落一页（014）：否则账本有了 `review` 行、`daily/` 文件却没有，
+         * 晚间自动检查会误判「已经有一页」而静默跳过当天的页面。
+         * **不加 `enabled` 闸门**：面板手动点就是用户明确要求，与自驱总开关无关。
+         */
+        writeDailyPage(r);
+        return send(res, 200, r);
+      }),
 
       /**
        * 三段决策（阶段 4）：跑一轮「意图→把关→行动单」，零写盘到账本（decision 审计
@@ -18631,12 +18913,21 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
         const file = join(dataDir(), 'decisions.jsonl');
         let chain = { ok: true, total: 0, brokenAt: null, breaks: [] };
         try { chain = await verifyDecisionLog(file); } catch (e) { chain = { ok: false, reason: String(e?.message || e) }; }
+        /**
+         * `rows` 是**全部**解析成功的行，条数随自驱运行线性增长——原样发给面板，
+         * 响应体与面板 state 就跟着无限长大。它本来只给 `/autotelic/task-detail`
+         * 内部反查用（那条路由自己调 `verifyDecisionLog`，不依赖这里）。
+         *
+         * 摘的是**路由响应**里的 `rows`，不是 `verifyDecisionLog()` 的返回值：
+         * 改后者会让 task-detail 恒空。面板要看「最近几轮」用下面的 `tail` 就够。
+         */
+        const { rows: _rows, ...chainView } = chain;
         let tail = [];
         try {
           const lines = readFileSync(file, 'utf8').split('\n').filter((l) => l.trim());
           tail = lines.slice(-20).map((l) => { try { return JSON.parse(l); } catch { return { phase: 'corrupt' }; } }).reverse();
         } catch { /* 还没有决策日志 */ }
-        return send(res, 200, { ok: true, chain, tail });
+        return send(res, 200, { ok: true, chain: chainView, tail });
       }),
 
       /**
@@ -18699,35 +18990,106 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
        * A3 单任务流水账：从自驱账本按 id 捞该任务的全部行 + 决策链里相关阶段，
        * 数据全是现成的，这里只拼装。找不到 id 就如实说，不编条目。
        */
-      route('/autotelic/task-detail', (req, res) => {
+      route('/autotelic/task-detail', async (req, res) => {
         const id = String(new URL(req.url || '/', 'http://x').searchParams.get('id') || '').trim();
         if (!id) return send(res, 400, { ok: false, message: '缺 id' });
+        /**
+         * 定位账本行的键里必须有 `payload.id`：**账本行从来没有顶层 `id` / `taskId`**
+         * （`makeEntry` 只写 `seq/at/kind/note/payload` 与少量可选字段），而任务 id
+         * 是写在 payload 里的（立项落账 `kind:'ticket'` → `payload.id = tk-…`）。
+         * 只比顶层三个键，拿任务 id 查必然 404——这正是面板「按任务 id 打不开」的成因。
+         *
+         * `!== undefined && !== null` 的防护不能省：`String(null)` 会变成 `"null"`，
+         * 一查 `?id=null` 就会把所有缺字段的行都命中。
+         */
+        const hitOf = (r) => [r?.id, r?.taskId, r?.seq, r?.payload?.id, r?.payload?.ticketId];
         const rows = autotelic.recent(500).rows.filter((r) =>
-          String(r?.id || '') === id || String(r?.taskId || '') === id || String(r?.seq || '') === id);
+          hitOf(r).some((k) => k !== undefined && k !== null && String(k) === id));
         if (!rows.length) return send(res, 404, { ok: false, message: '账本里没有这条任务（可能已被修剪）' });
-        const chain = verifyDecisionLog(join(dataDir(), 'decisions.jsonl'));
-        const decisions = Array.isArray(chain?.rows) ? chain.rows.filter((r) => String(r?.taskId || r?.id || '') === id) : [];
-        return send(res, 200, { ok: true, rows, decisions, chainOk: chain?.ok !== false });
+        /**
+         * `verifyDecisionLog` 是 async：不 await 拿到的是 Promise，
+         * `chain.ok` 是 undefined → `chainOk` 恒 true、`chain.rows` 恒 undefined → decisions 恒空。
+         * 决策链被篡改就永远查不出来，等于这条审计形同不存在。
+         */
+        const chain = await verifyDecisionLog(join(dataDir(), 'decisions.jsonl'));
+        /**
+         * 任务 id 与轮次从**命中的那行**反查出来：面板「详情」传的是 `seq`，
+         * 而决策行认的是 `payload.ticketId` / `round`——不反查就永远打不中，
+         * 「相关决策阶段」恒空（这不是「没有决策记录」，是拿错了键）。
+         *
+         * `round` 可能是数字 `0`（`decide` 的默认参数），`0` 是真实轮次不是空值，
+         * 所以判空只用 `null / undefined / ''`，不能写成 falsy 判断。
+         */
+        const taskIdOf = (r) => {
+          const v = r?.payload?.id ?? r?.payload?.ticketId ?? r?.taskId ?? null;
+          return v === undefined || v === null || v === '' ? null : String(v);
+        };
+        const roundOf = (r) => {
+          const v = r?.payload?.round ?? null;
+          return v === undefined || v === null || v === '' ? null : String(v);
+        };
+        /**
+         * 决策行按四键宽匹配（`payload.ticketId` / `payload.taskId` / `payload.id` / `round`）：
+         * `intent` / `gate` 阶段的行只有 `round`、没有 `ticketId`，只比 ticketId 会漏掉
+         * 前半段决策过程。参与比较的键是「查询值 + 命中行反查出的任务 id / 轮次」，
+         * 所以传 `seq` 也能关联上；`project` / `step` 类行没有任务标识时键里只剩查询值，
+         * 行为与改动前一致（返回空），不报错。
+         */
+        const keys = new Set([id, taskIdOf(rows[0]), roundOf(rows[0])].filter((x) => x !== null));
+        const decisions = Array.isArray(chain?.rows)
+          ? chain.rows.filter((r) => [
+            r?.payload?.ticketId, r?.payload?.taskId, r?.payload?.id, r?.round,
+          ].some((k) => k !== undefined && k !== null && keys.has(String(k))))
+          : [];
+        return send(res, 200, {
+          ok: true, rows, decisions, chainOk: chain?.ok !== false,
+          /** 面板可显示「任务 tk-xxx」「第 N 轮」 */
+          taskId: taskIdOf(rows[0]) || null,
+          round: roundOf(rows[0]) || null,
+          /**
+           * 关联不上时前端要能区分「这条没有决策记录」与「接口坏了」：
+           * 有任务标识却查不到 = 真没有；连标识都没有 = 老账本行，压根无法关联。
+           */
+          decisionsNote: decisions.length ? '' : (taskIdOf(rows[0]) || roundOf(rows[0]) ? '这条任务没有决策阶段记录' : '这条账本行没有任务标识，无法关联决策链'),
+        });
       }),
 
       /**
        * A6 某天复盘：梦全文 + 当天账本 + 决策链校验，按日期回看「她那天想过什么」。
        * 只读取，不改任何状态。
        */
-      route('/autotelic/day', (req, res) => {
+      route('/autotelic/day', async (req, res) => {
         const date = String(new URL(req.url || '/', 'http://x').searchParams.get('date') || '').trim();
         if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return send(res, 400, { ok: false, message: '日期格式要 YYYY-MM-DD' });
-        const journal = typeof journalAdd?.byDay === 'function' ? journalAdd.byDay(date) : null;
-        const chain = verifyDecisionLog(join(dataDir(), 'decisions.jsonl'));
+        /**
+         * 聊天日记读的是 `journal`（createJournal 实例）；`journalAdd` 只是日记桥的 `.add`，
+         * 桥只 `return { add }`，对它取 `byDay` 永远拿不到 → 该字段恒 null。
+         *
+         * `byDay` 对没有日记的那天返回 `[]`（空数组是 truthy，不能只写 `|| null`），
+         * 这里统一折成 null：响应契约是「行数组或 null」，前端据此判断「那天没记」。
+         */
+        let dayJournal = null;
+        try {
+          const got = journal.byDay(date);
+          dayJournal = Array.isArray(got) && got.length ? got : null;
+        } catch { dayJournal = null }
+        /** 同 task-detail：不 await 就永远拿不到校验结果（chainOk 恒 true） */
+        const chain = await verifyDecisionLog(join(dataDir(), 'decisions.jsonl'));
+        /**
+         * 按**本地日期**过滤，和同响应里的 journal / autotelicDaily / dream 同一个 `date`
+         * （那三样本来就按用户传的日期串读）。用 UTC 切片会让 UTC+8 凌晨 0–8 点的账
+         * 落到前一天，同一条响应里出现两套日期。`localDayOf` 是 host 已有的本地日期
+         * 实现（`stats-snapshot.dayOf` 的别名），与 `journal.dayOf` 逐字相同。
+         */
         const rows = autotelic.recent(500).rows.filter((r) => {
           const t = Number(r?.at || r?.ts) || 0;
-          return t > 0 && new Date(t).toISOString().slice(0, 10) === date;
+          return t > 0 && localDayOf(t) === date;
         });
         return send(res, 200, {
           ok: true, date,
           dream: dream.text(date) || '',
           /** 聊天日记（主人那天说了什么）——保留旧字段，别覆盖 */
-          journal: journal || null,
+          journal: dayJournal,
           /** 自驱刊物（她那天自己写了什么）：daily/dreams 两本，与 journal 完全不同 */
           autotelicDaily: autotelicJournal.read('daily', date) || '',
           autotelicDream: autotelicJournal.read('dreams', date) || '',
@@ -19085,7 +19447,7 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
             sovitsWeights,
           });
           cfg = patchConfig({ tts: { gptSovits: { model, gptWeights, sovitsWeights } } });
-          tts.markGptWeightsReady({ ...g, model, gptWeights, sovitsWeights });
+          (tts.markGptWeightsReady)({ ...g, model, gptWeights, sovitsWeights });
           return send(res, 200, { ok: true, ...applied });
         } catch (e) {
           return send(res, 502, { ok: false, message: String(e?.message || e) });
@@ -20675,6 +21037,11 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
         clearInterval(stickerTagTimer);
         stickerTagTimer = null;
       }
+      /**
+       * 贴表情是实例级调度（面板开关管着），不随 timers 登记：它自己存句柄。
+       * 不调 stop 的话重载后旧实例每十分钟还会 tick 一次，同一张图可能连贴两遍。
+       */
+      stickerPost.stop();
       /** 使用次数还在内存里：退出前补一次，别把最近 30 秒的计数丢掉 */
       clearTimeout(usageTimer);
       flushUsage();

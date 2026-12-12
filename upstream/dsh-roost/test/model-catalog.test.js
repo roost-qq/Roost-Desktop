@@ -136,6 +136,35 @@ test('清单：缓存 10 分钟，refresh 能打破（新装的模型不用等�
   assert.equal(llm.calls.listProviders, 3, '过期后自己重拉');
 });
 
+test('清单：刷新时旧的能力探测晚返回，也不能覆盖新缓存', async () => {
+  const first = Promise.withResolvers();
+  const probing = Promise.withResolvers();
+  let attempt = 0;
+  const llm = {
+    listProviders: () => [{ id: 'deepseek-official' }],
+    listModels: async () => [{ id: 'deepseek-flash', name: 'Flash' }],
+    async resolveModelInfo() {
+      if (++attempt === 1) {
+        probing.resolve();
+        return first.promise;
+      }
+      return { inputModalities: ['text', 'image'], reasoning: { efforts: [{ id: 'high' }] } };
+    },
+  };
+  const cat = createModelCatalog({ getLlm: () => llm });
+  const stale = cat.list();
+  await probing.promise;
+  const fresh = await cat.list({ refresh: true });
+  first.resolve({ inputModalities: ['text'] });
+  await stale;
+  const next = await cat.list();
+  assert.equal(next.cached, true);
+  assert.deepEqual(next.list, fresh.list);
+  assert.deepEqual(next.list[0].reasoning.efforts, ['high']);
+  assert.equal(await cat.canSee('deepseek-official', 'deepseek-flash'), true);
+  assert.equal(attempt, 2);
+});
+
 test('canSee：拿能力缓存回答「能不能看图」，问不出来的返回 null', async () => {
   const llm = fakeLlm({
     models: { p1: [{ id: 'm1' }, { id: 'm2' }] },

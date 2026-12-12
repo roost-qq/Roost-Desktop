@@ -106,6 +106,23 @@ await ok('探测：installer 带 cmd 和 args，光有命令名不够', async ()
 
 /* ---------------- 可选 vs 必装 ---------------- */
 
+await ok('依赖安装子进程不继承宿主私有环境变量', async () => {
+  const dir = pluginDir({ name: 'test-env', dependencies: { a: '^1.0.0' } });
+  const key = 'ROOST_TEST_INSTALL_PRIVATE';
+  const previous = process.env[key];
+  process.env[key] = 'fixture';
+  try {
+    await ensurePluginDeps({
+      dir, manifest: {},
+      runtimes: { python: null, installer: fakeInstaller(`if (process.env.${key} !== undefined) process.exit(1)`) },
+    });
+  } finally {
+    if (previous === undefined) delete process.env[key];
+    else process.env[key] = previous;
+    clean(dir);
+  }
+});
+
 await ok('可选依赖 + 一个安装器都没有：只警告，绝不抛', async () => {
   const dir = pluginDir({ name: 'x', optionalDependencies: { 'silk-wasm': '^3.7.1' } });
   try {

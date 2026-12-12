@@ -158,6 +158,22 @@ test('backup.list 只读清单与待生效恢复状态', async (t) => {
   assert.ok(m.body.backups.some((x) => x.label === '记忆淡出前的原文'));
 });
 
+test('导入无效格式时宿主返回 400 并继续响应，配置和记忆字节不变', async (t) => {
+  const b = await boot();
+  t.after(b.done);
+  const name = 'dsh-roost-backup-format-check.zip';
+  mkdirSync(join(b.data, 'backups'), { recursive: true });
+  writeFileSync(join(b.data, 'backups', name), 'Roost backup format check');
+  const config = readFileSync(join(b.data, 'config.json'));
+  const memory = readFileSync(join(b.data, 'memory.json'));
+  const result = await b.call('/roost/api/backup/restore-local', { name });
+  assert.equal(result.statusCode, 400);
+  assert.equal(result.body.ok, false);
+  assert.equal((await b.quick('backup.list')).body.ok, true);
+  assert.deepEqual(readFileSync(join(b.data, 'config.json')), config);
+  assert.deepEqual(readFileSync(join(b.data, 'memory.json')), memory);
+});
+
 test('按份还原：原样插回、不误伤相似事实、幂等、停自动 sweep', async (t) => {
   const b = await boot({ retentionBackup: backupPayload(), appliedAt: 123456 });
   t.after(b.done);

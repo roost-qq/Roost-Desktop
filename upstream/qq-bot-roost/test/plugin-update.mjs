@@ -21,6 +21,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 const { syncCodeTree, updatePlugins } = await import('../src/plugin/market.js');
+const { hashDir } = await import('../src/hashdir.js');
 
 const KEEP = new Set(['node_modules', '.roost-cache', 'data', 'logs', 'config', 'env', '.cache']);
 
@@ -80,10 +81,13 @@ test('updatePlugins：正常路径也保留 data/，并清掉 .bak-', async () =
   await write(path.join(pluginsDir, 'p1', 'index.js'), '// v1');
   await write(path.join(pluginsDir, 'p1', 'data', 'store.json'), '{"n":1}');
   await write(path.join(tmp, 'plugins', 'p1', 'index.js'), '// v2');
+  await write(path.join(tmp, 'plugins', 'p1', 'README.md'), 'legacy documentation');
+  await write(path.join(tmp, 'plugins', 'p1', '.deps.json'), 'ignored');
+  const sha256 = await hashDir(path.join(tmp, 'plugins', 'p1'), { algo: 1 });
 
   const out = await updatePlugins({
     tmp,
-    index: { plugins: [{ id: 'p1', path: 'plugins/p1', version: '1.1.0' }] },
+    index: { plugins: [{ id: 'p1', path: 'plugins/p1', version: '1.1.0', sha256 }] },
     pluginsDir,
     localVersions: { p1: '1.0.0' },
   });
@@ -91,6 +95,8 @@ test('updatePlugins：正常路径也保留 data/，并清掉 .bak-', async () =
   assert.deepEqual(out.failed, []);
   assert.equal(out.updated.length, 1);
   assert.equal(await read(path.join(pluginsDir, 'p1', 'index.js')), '// v2');
+  assert.equal(await read(path.join(pluginsDir, 'p1', 'README.md')), 'legacy documentation');
+  assert.equal(await read(path.join(pluginsDir, 'p1', '.deps.json')), null);
   assert.equal(await read(path.join(pluginsDir, 'p1', 'data', 'store.json')), '{"n":1}');
   const left = await fs.readdir(pluginsDir);
   assert.deepEqual(left, ['p1'], '.bak-* 必须清理干净');

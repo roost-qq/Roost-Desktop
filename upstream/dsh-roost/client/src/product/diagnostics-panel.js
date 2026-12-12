@@ -4,11 +4,11 @@ export function redactDiagnosticText(value) {
   return String(value ?? '')
     .replace(/<[^>]*>/g, ' ')
     .replace(
-      /("?(?:api[_-]?key|app[_-]?secret|access[_-]?token|refresh[_-]?token|client[_-]?secret|token|secret|password|passphrase|authorization|cookie|openid)"?\s*:\s*)(?:"(?:\\.|[^"])*"|[^,}\s]+)/gi,
+      /("?(?:access[_-]?key|login[_-]?password|x-roost-desktop-auth|dsh-desktop-session|roost_sid|api[_-]?key|app[_-]?secret|access[_-]?token|refresh[_-]?token|client[_-]?secret|token|secret|password|passphrase|authorization|cookie|openid|key)"?\s*:\s*)(?:"(?:\\.|[^"])*"|[^,}\s]+)/gi,
       '$1"[redacted]"',
     )
     .replace(
-      /\b(api[_-]?key|app[_-]?secret|access[_-]?token|refresh[_-]?token|client[_-]?secret|token|secret|password|passphrase|authorization|cookie|openid)=([^&#\s,;}]+)/gi,
+      /\b(access[_-]?key|login[_-]?password|x-roost-desktop-auth|dsh-desktop-session|roost_sid|api[_-]?key|app[_-]?secret|access[_-]?token|refresh[_-]?token|client[_-]?secret|token|secret|password|passphrase|authorization|cookie|openid|key)=([^&#\s,;}]+)/gi,
       '$1=[redacted]',
     )
     .replace(/(\bC:\\+Users\\)[^\\\s"'<>]+/gi, '$1[redacted-user]')

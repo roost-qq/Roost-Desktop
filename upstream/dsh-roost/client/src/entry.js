@@ -5,6 +5,7 @@ import {
 } from './app/product-runtime.js'
 import { createProductViews } from './product/index.js'
 import { createClientServices } from './shared/index.js'
+import { createComponentUpdates } from './shared/component-updates.js'
 
 window.__ModuleLoader__.load({
   id: 'dsh-roost',
@@ -29,6 +30,10 @@ window.__ModuleLoader__.load({
           const bridge = globalThis.__ROOST_DSH_NAVIGATION_BRIDGE__
           if (typeof bridge?.openModelSettings !== 'function') return false
           return bridge.openModelSettings(String(section || 'models'))
+        },
+        subscribeSettingsClosed(listener) {
+          const bridge = globalThis.__ROOST_DSH_NAVIGATION_BRIDGE__
+          return bridge?.subscribeSettingsClosed?.(listener) ?? (() => {})
         },
       })
       const baseServices = createClientServices({
@@ -59,6 +64,7 @@ window.__ModuleLoader__.load({
       const services = Object.freeze({
         ...baseServices,
         desktopStatus,
+        componentUpdates: createComponentUpdates(baseServices.api, desktopStatus),
         desktopMetadata,
         dispose() {
           if (desktopStatus !== baseServices.desktopStatus) desktopStatus.dispose?.()

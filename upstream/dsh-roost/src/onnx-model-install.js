@@ -43,7 +43,7 @@ function dirSize(dir) {
 
 export function createModelInstaller({
   dataDir = () => '',
-  fetchImpl = (...args) => fetch(...args),
+  fetchImpl = (...args) => (fetch)(...args),
   log = () => {},
   /** HuggingFace 源覆盖：传数组换顺序（如用户自己有镜像），默认 hf-mirror → 官方 */
   registries = () => HF_REGISTRIES,

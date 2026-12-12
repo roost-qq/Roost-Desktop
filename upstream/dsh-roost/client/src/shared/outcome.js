@@ -59,15 +59,15 @@ export function cleanMessage(value, maxLength = 600) {
       '$1$2[redacted]',
     )
     .replace(
-      /((?:\\?["'])?(?:api[_-]?key|app[_-]?secret|access[_-]?token|refresh[_-]?token|client[_-]?secret|token|secret|password|passphrase|authorization|cookie|private[_-]?key|key)(?:\\?["'])?\s*:\s*)(?:\\?["'](?:\\.|[^"'\\])*\\?["']|[^,\s}\]]+)/gi,
+      /((?:\\?["'])?(?:access[_-]?key|login[_-]?password|x-roost-desktop-auth|dsh-desktop-session|roost_sid|api[_-]?key|app[_-]?secret|access[_-]?token|refresh[_-]?token|client[_-]?secret|token|secret|password|passphrase|authorization|cookie|private[_-]?key|key)(?:\\?["'])?\s*:\s*)(?:\\?["'](?:\\.|[^"'\\])*\\?["']|[^,\s}\]]+)/gi,
       '$1"[redacted]"',
     )
     .replace(
-      /\b(api[_-]?key|app[_-]?secret|access[_-]?token|refresh[_-]?token|client[_-]?secret|token|secret|password|passphrase|authorization|cookie|private[_-]?key|key)=([^&#\s,;}]+)/gi,
+      /\b(access[_-]?key|login[_-]?password|x-roost-desktop-auth|dsh-desktop-session|roost_sid|api[_-]?key|app[_-]?secret|access[_-]?token|refresh[_-]?token|client[_-]?secret|token|secret|password|passphrase|authorization|cookie|private[_-]?key|key)=([^&#\s,;}]+)/gi,
       '$1=[redacted]',
     )
     .replace(
-      /(?<![\\"])\b(api[_-]?key|app[_-]?secret|access[_-]?token|refresh[_-]?token|client[_-]?secret|token|secret|password|passphrase|authorization|cookie|private[_-]?key|key)\b\s*:\s*(?:"[^"]*"|'[^']*'|[^\s,;}]+)/gi,
+      /(?<![\\"])\b(access[_-]?key|login[_-]?password|x-roost-desktop-auth|dsh-desktop-session|roost_sid|api[_-]?key|app[_-]?secret|access[_-]?token|refresh[_-]?token|client[_-]?secret|token|secret|password|passphrase|authorization|cookie|private[_-]?key|key)\b\s*:\s*(?:"[^"]*"|'[^']*'|[^\s,;}]+)/gi,
       '$1: [redacted]',
     )
     .replace(/(https?:\/\/)[^/\s:@]+(?::[^/\s@]*)?@/gi, '$1<redacted>@')

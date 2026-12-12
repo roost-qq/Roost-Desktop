@@ -140,6 +140,7 @@ const BOOTSTRAP_NAMES = new Set([
   // Process launch and module resolution.
   'PATH', 'HOME', 'USERPROFILE', 'SHELL',
   'NODE_OPTIONS', 'NODE_PATH', 'NODE_EXTRA_CA_CERTS',
+  'ROOST_DESKTOP_MANAGED', 'ROOST_DESKTOP_KERNEL_ROOT',
   'LD_PRELOAD', 'LD_LIBRARY_PATH', 'LD_AUDIT',
   // Interpreter startup hooks.
   'BASH_ENV', 'ENV', 'SHELLOPTS', 'BASHOPTS',

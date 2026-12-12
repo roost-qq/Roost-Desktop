@@ -129,6 +129,9 @@ export function createConnectionPanels(React, uiDeps = {}) {
     dirtyForms = null,
     compact = false,
     onSaved = null,
+    wizardSaveRef = null,
+    onDraftChange = null,
+    onBusyChange = null,
   }) {
     const [registrations, setRegistrations] = React.useState({
       status: 'loading',
@@ -196,11 +199,13 @@ export function createConnectionPanels(React, uiDeps = {}) {
       void loadRegistrations()
       return () => {
         stopPolling()
+        generations.current.save++
+        generations.current.registrations++
         requestScope?.cancel?.('connections:registrations')
       }
     }, [loadRegistrations, requestScope, stopPolling])
 
-    const saveBot = React.useCallback(async (appId, appSecret) => {
+    const saveBot = React.useCallback(async (appId, appSecret, fromRegistration = false) => {
       if (!appId || !appSecret) {
         setError('AppID 和 AppSecret 都要填写')
         return null
@@ -233,7 +238,7 @@ export function createConnectionPanels(React, uiDeps = {}) {
         setSaveState({ tone: 'good', label: '已写入' })
         setManual({ appId: '', appSecret: '' })
         manualDirtyRef.current = false
-        onSaved?.(payloadOf(result))
+        if (fromRegistration) onSaved?.(payloadOf(result))
         return payloadOf(result)
       } catch (saveError) {
         if (generation !== generations.current.save) return null
@@ -266,6 +271,14 @@ export function createConnectionPanels(React, uiDeps = {}) {
       save: saveManual,
       discard: discardManual,
     }
+
+    React.useEffect(() => {
+      if (!wizardSaveRef) return undefined
+      wizardSaveRef.current = () => manualActionsRef.current.save()
+      return () => { wizardSaveRef.current = null }
+    }, [wizardSaveRef])
+    React.useEffect(() => { onDraftChange?.(manualDirtyRef.current) }, [manual, onDraftChange])
+    React.useEffect(() => { onBusyChange?.(busy) }, [busy, onBusyChange])
 
     React.useEffect(() => {
       if (typeof dirtyForms?.register !== 'function') return undefined
@@ -310,9 +323,9 @@ export function createConnectionPanels(React, uiDeps = {}) {
 
         if (status === 'done') {
           stopPolling()
-          setBusy(true)
-          const saved = await saveBot(value?.appId, value?.appSecret)
+          const saved = await saveBot(value?.appId, value?.appSecret, true)
           setManual({ appId: '', appSecret: '' })
+          setTask(null)
           setCheckState({
             tone: saved ? 'good' : 'bad',
             label: saved ? '凭证已保存，账号在线状态待读取' : '凭证保存失败',
@@ -341,6 +354,8 @@ export function createConnectionPanels(React, uiDeps = {}) {
 
     const startQr = async () => {
       stopPolling()
+      const generation = pollGeneration.current
+      setTask(null)
       setBusy(true)
       setError('')
       setRegistration(null)
@@ -350,6 +365,7 @@ export function createConnectionPanels(React, uiDeps = {}) {
           write: true,
           key: 'connections:qr-start',
         })
+        if (generation !== pollGeneration.current) return
         const value = payloadOf(result)
         if (outcomeOf(result).kind !== 'ok' || !value?.taskId) {
           setCheckState({ tone: 'bad', label: '二维码生成失败' })
@@ -366,11 +382,11 @@ export function createConnectionPanels(React, uiDeps = {}) {
         setTask(next)
         setRegistration(next)
         setCheckState({ tone: 'info', label: '等待扫码' })
-        const generation = ++pollGeneration.current
         pollTimer.current = setTimeout(() => {
           void poll(next.taskId, generation)
         }, 900)
       } catch (startError) {
+        if (generation !== pollGeneration.current) return
         setCheckState({ tone: 'bad', label: '二维码生成失败' })
         setError(String(startError?.message || startError))
       } finally {
@@ -399,7 +415,7 @@ export function createConnectionPanels(React, uiDeps = {}) {
               setRegistration(null)
               setMethod(event.target.value)
             },
-            disabled: registrations.status === 'loading' || busy,
+            disabled: registrations.status === 'loading' || busy || Boolean(wizardSaveRef && manualDirtyRef.current),
           },
             options.length
               ? options.map((item) => h('option', {
@@ -407,6 +423,8 @@ export function createConnectionPanels(React, uiDeps = {}) {
                   value: item.name,
                 }, item.label || item.name))
               : h('option', { value: '' }, '暂未读取接入方式')))),
+      registrations.error && h(Notice, { tone: 'warn', title: '接入方式读取失败' },
+        h(Button, { onClick: loadRegistrations }, '重新读取接入方式')),
       error ? h(Notice, { tone: 'bad', title: '接入未完成' }, error) : null,
       manualSelected
         ? h('div', { className: 'rpp-grid' },
@@ -419,6 +437,7 @@ export function createConnectionPanels(React, uiDeps = {}) {
                 type: 'password',
                 autoComplete: 'off',
                 value: manual.appId,
+                  disabled: busy,
                 onChange: (event) => setManual((current) => ({ ...current, appId: event.target.value })),
               })),
             h(Field, {
@@ -430,10 +449,15 @@ export function createConnectionPanels(React, uiDeps = {}) {
                 type: 'password',
                 autoComplete: 'off',
                 value: manual.appSecret,
+                  disabled: busy,
                 onChange: (event) => setManual((current) => ({ ...current, appSecret: event.target.value })),
               })),
             h('div', { className: 'rpp-row' },
-              h(Button, {
+              wizardSaveRef ? h(Button, {
+                variant: 'quiet',
+                disabled: busy || !manualDirtyRef.current,
+                onClick: discardManual,
+              }, '清空输入') : h(Button, {
                 variant: 'primary',
                 busy,
                 disabled: !manual.appId.trim() || !manual.appSecret.trim(),
@@ -467,7 +491,7 @@ export function createConnectionPanels(React, uiDeps = {}) {
                   `当前任务：${task.taskId} · 状态：${currentStatus || 'pending'}`
                   + (registration?.checkedAt ? ` · 检查：${formatterDate(registration.checkedAt)}` : ''))
               : null),
-      h(SaveCheck, { saved: saveState, checked: checkState }),
+      !wizardSaveRef || busy || task?.taskId || error ? h(SaveCheck, { saved: saveState, checked: checkState }) : null,
       compact ? null : h('div', { className: 'rpp-note' },
         registrations.error
           ? `接入方式读取失败：${registrations.error}`
@@ -479,6 +503,7 @@ export function createConnectionPanels(React, uiDeps = {}) {
     requestScope,
     dirtyForms = null,
     onChanged = null,
+    onBusyChange = null,
     onManage = null,
     compact = false,
   }) {
@@ -492,6 +517,8 @@ export function createConnectionPanels(React, uiDeps = {}) {
     const ownerDirtyRef = React.useRef(false)
     const ownerActionsRef = React.useRef({})
     const ownerHandleRef = React.useRef(null)
+    const changing = React.useRef(false)
+    React.useEffect(() => { onBusyChange?.(!!busy) }, [busy, onBusyChange])
 
     const load = React.useCallback(async () => {
       const capture = requestScope?.capture?.('connections:pair-owner')
@@ -522,6 +549,8 @@ export function createConnectionPanels(React, uiDeps = {}) {
     }, [load, requestScope])
 
     const run = async (id, action, successLabel) => {
+      if (changing.current) return null
+      changing.current = true
       setBusy(id)
       setError('')
       try {
@@ -547,6 +576,7 @@ export function createConnectionPanels(React, uiDeps = {}) {
         setSaveState({ tone: 'bad', label: '结果待确认' })
         return null
       } finally {
+        changing.current = false
         setBusy('')
       }
     }
@@ -610,10 +640,16 @@ export function createConnectionPanels(React, uiDeps = {}) {
     }, [ownerId])
 
     const owners = Array.isArray(setup?.owners) ? setup.owners : []
+    const main = Array.isArray(setup?.bots) ? setup.bots.find(bot => bot?.id === 'main') : null
+    const ownerBound = (main?.ownerCount ?? setup?.ownerCount ?? owners.length) > 0
+    const paired = pair?.step === 'ready' && pair.self?.enabled === true && pair.self?.tokenSet === true
     const bindingCapability = ownerBindingCapability(setup)
 
-    return h('div', { className: 'rpp-stack' },
-      compact ? null : h('div', { className: 'rpp-grid' },
+    return h('div', { className: 'rpp-stack', inert: busy ? true : undefined },
+      compact ? h('div', { className: 'rpp-row' },
+        h(Status, { tone: paired ? 'good' : 'unknown' }, paired ? '已配对' : '待配对'),
+        h(Status, { tone: ownerBound ? 'good' : 'unknown' },
+          ownerBound ? '已绑定主人' : '待绑定主人')) : h('div', { className: 'rpp-grid' },
         h(StatusCard, {
           title: 'Roost 直连',
           status: {
@@ -647,7 +683,7 @@ export function createConnectionPanels(React, uiDeps = {}) {
             key: 'connections:pair-enable',
           }), '直连配置已保存'),
         }, pair?.step === 'ready' ? '重新生成直连配置' : '建立直连配对'),
-        h(Button, {
+        compact ? null : h(Button, {
           busy: busy === 'test',
           onClick: async () => {
             setCheckState({ tone: 'info', label: '检测中' })
@@ -706,6 +742,7 @@ export function createConnectionPanels(React, uiDeps = {}) {
                 h('input', {
                   className: 'rpp-input rpp-code',
                   value: ownerId,
+                  disabled: Boolean(busy),
                   spellCheck: false,
                   autoComplete: 'off',
                   placeholder: '例如 32 位 QQ openid',

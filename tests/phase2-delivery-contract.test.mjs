@@ -18,6 +18,7 @@ import {
 
 const testDirectory = dirname(fileURLToPath(import.meta.url))
 const projectRoot = resolve(testDirectory, '..')
+const phase2EvidenceRoot = resolve(process.env.ROOST_PHASE2_EVIDENCE_ROOT || projectRoot)
 const finalStatuses = new Set(['pending', 'in-progress', 'passed', 'blocked'])
 const finalGuiStatuses = new Set([
   'awaiting-rebuild-and-gui-recheck',
@@ -36,7 +37,7 @@ function sha256File(path) {
 function assertExistingEvidence(value, label) {
   assert.equal(typeof value, 'string', `${label} must be a path`)
   assert.notEqual(value.trim(), '', `${label} must not be empty`)
-  assert.equal(existsSync(join(projectRoot, value)), true, `${label} is missing: ${value}`)
+  assert.equal(existsSync(join(phase2EvidenceRoot, value)), true, `${label} is missing: ${value}`)
 }
 
 function assertFinalArtifactReport(sourceLock) {
@@ -46,7 +47,7 @@ function assertFinalArtifactReport(sourceLock) {
   assert.equal(verification.finalCandidate, true)
   assertExistingEvidence(verification.evidence, 'final artifact report')
   const artifact = JSON.parse(
-    readFileSync(join(projectRoot, verification.evidence), 'utf8'),
+    readFileSync(join(phase2EvidenceRoot, verification.evidence), 'utf8'),
   )
   assert.equal(artifact.status, 'passed')
   assert.equal(artifact.candidateProductRelease, PHASE2_PRODUCT_RELEASE)
@@ -64,20 +65,20 @@ function assertFinalArtifactReport(sourceLock) {
 
   for (const source of artifact.checks.packagedSources) {
     assert.equal(source.matches, true, `packaged source did not match: ${source.source}`)
-    const sourcePath = join(projectRoot, source.source)
+    const sourcePath = join(phase2EvidenceRoot, source.source)
     assert.equal(existsSync(sourcePath), true, `reported source is missing: ${source.source}`)
     assert.equal(sha256File(sourcePath), source.sourceSha256)
     assert.ok(statSync(sourcePath).mtimeMs <= completedAt + 1000)
   }
 
-  const installerPath = join(projectRoot, artifact.inputs.installer)
+  const installerPath = join(phase2EvidenceRoot, artifact.inputs.installer)
   const executablePath = join(
-    projectRoot,
+    phase2EvidenceRoot,
     artifact.inputs.winUnpacked,
     'Roost Desktop.exe',
   )
   const asarPath = join(
-    projectRoot,
+    phase2EvidenceRoot,
     artifact.inputs.winUnpacked,
     'resources/app.asar',
   )
@@ -96,7 +97,7 @@ function assertFinalArtifactReport(sourceLock) {
   assert.match(
     readFileSync(
       join(
-        projectRoot,
+        phase2EvidenceRoot,
         sourceLock.integration.automationEvidence.finalRebuild.evidence.packageLog,
       ),
       'utf8',
@@ -172,6 +173,14 @@ test('candidate verifier maps the rebuilt client and key business sources', () =
   )
 
   const discovered = packagedSourceFiles(projectRoot)
+  for (const role of [
+    'desktop-module:desktop-component-updates.js',
+    'desktop-module:desktop-kernel.js',
+    'client-source:product/artwork.js',
+    'client-source:product/update-notice.js',
+    'client-source:product/wizard-checks.js',
+    'client-source:shared/component-updates.js',
+  ]) assert.ok(discovered.some(file => file.role === role), role)
   assert.ok(discovered.some(
     file => file.source === 'upstream/dsh-roost/src/desktop-onboarding.js',
   ))
@@ -221,8 +230,8 @@ test('candidate verifier maps the rebuilt client and key business sources', () =
     },
     {
       version: 2,
-      packagedSourceCount: 41,
-      clientSourceFileCount: 27,
+      packagedSourceCount: 47,
+      clientSourceFileCount: 31,
     },
   )
   assert.deepEqual(
@@ -282,38 +291,38 @@ test('candidate metadata accepts only beta1 manual metadata', () => {
 
 test('P0 registry requires evidence and GUI entries do not copy or delete data', () => {
   const checklist = JSON.parse(
-    readFileSync(join(projectRoot, 'packaging/phase2-p0-checklist.json'), 'utf8'),
+    readFileSync(join(phase2EvidenceRoot, 'packaging/phase2-p0-checklist.json'), 'utf8'),
   )
   const evidence = JSON.parse(
     readFileSync(
-      join(projectRoot, 'reports/phase2-automation-evidence-20261207.json'),
+      join(phase2EvidenceRoot, 'reports/phase2-automation-evidence-20261207.json'),
       'utf8',
     ),
   )
   const sourceLock = JSON.parse(
-    readFileSync(join(projectRoot, 'product/source-lock.json'), 'utf8'),
+    readFileSync(join(phase2EvidenceRoot, 'product/source-lock.json'), 'utf8'),
   )
   const packageLog = readFileSync(
-    join(projectRoot, 'reports/phase2-package-singlewriter-20261207.log'),
+    join(phase2EvidenceRoot, 'reports/phase2-package-singlewriter-20261207.log'),
     'utf8',
   )
   const keylessWebLog = readFileSync(
-    join(projectRoot, 'reports/phase2-keyless-web-20261207.log'),
+    join(phase2EvidenceRoot, 'reports/phase2-keyless-web-20261207.log'),
     'utf8',
   )
   const finalBuiltClientLog = readFileSync(
-    join(projectRoot, 'reports/phase2-final-built-client-20261207.log'),
+    join(phase2EvidenceRoot, 'reports/phase2-final-built-client-20261207.log'),
     'utf8',
   )
   const guiSelfCheck = JSON.parse(
     readFileSync(
-      join(projectRoot, 'reports/phase2-candidate-gui-selfcheck-20261207.json'),
+      join(phase2EvidenceRoot, 'reports/phase2-candidate-gui-selfcheck-20261207.json'),
       'utf8',
     ),
   )
   const finalArtifact = JSON.parse(
     readFileSync(
-      join(projectRoot, 'reports/phase2-candidate-artifact.json'),
+      join(phase2EvidenceRoot, 'reports/phase2-candidate-artifact.json'),
       'utf8',
     ),
   )
@@ -413,13 +422,13 @@ test('P0 registry requires evidence and GUI entries do not copy or delete data',
     'phase2-gui-isolated.ps1',
     'phase2-gui-existing-data.ps1',
   ]) {
-    const contents = readFileSync(join(projectRoot, 'packaging', name), 'utf8')
+    const contents = readFileSync(join(phase2EvidenceRoot, 'packaging', name), 'utf8')
     assert.doesNotMatch(contents, /\bCopy-Item\b/u)
     assert.doesNotMatch(contents, /\bRemove-Item\b/u)
   }
 
   const assembly = readFileSync(
-    join(projectRoot, 'packaging/phase2-assemble-delivery.ps1'),
+    join(phase2EvidenceRoot, 'packaging/phase2-assemble-delivery.ps1'),
     'utf8',
   )
   assert.match(assembly, /reportedSourceHashesMatchedCurrentWorkspace/u)

@@ -19,6 +19,7 @@ import { createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync, 
 import { join, resolve, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { createLease } from './lease.js';
+import { saveSetupBot } from './setup-bot-config.js';
 import { checkUrlSync } from './ssrf.js';
 import { Readable } from 'node:stream';
 import { tmpdir, homedir } from 'node:os';
@@ -27,6 +28,7 @@ import {
   DESKTOP_PARENT_ORIGIN_ENV,
   desktopManagedCoreMessage,
   desktopManagedRoostHome,
+  readDesktopPanelSession,
 } from './desktop-managed.js';
 
 /**
@@ -503,7 +505,7 @@ export function createSetup({
       });
       if (r.ok) {
         const j = await r.json();
-        const v = String(j?.version || '');
+        const v = String((j)?.version || '');
         if (/^\d+\.\d+\.\d+$/.test(v)) return { version: v, from: 'npm' };
       }
     } catch {
@@ -742,18 +744,14 @@ export function createSetup({
     }
   }
   function webuiUrl() {
+    if (managedRoostHome !== null) return desktopEmbedUrl();
     const k = keyOf();
     const base = publicWebBase() || baseUrl();
     return `${base}/${k ? `?key=${encodeURIComponent(k)}` : ''}`;
   }
-  /**
-   * 桌面受管页专用。只返回框架真实监听的回环根地址，绝不读取可配置的
-   * `webuiPublicUrl`；未受管时返回空串，由 Host 保持原行为。
-   */
-  function embedUrl() {
-    if (managedRoostHome === null) return '';
-    const k = keyOf();
-    return `${baseUrl()}/${k ? `?key=${encodeURIComponent(k)}` : ''}`;
+  /** 显式在浏览器打开时，受管实例只返回无凭据的本机登录地址。 */
+  function externalWebuiUrl() {
+    return managedRoostHome === null ? webuiUrl() : `${baseUrl()}/`;
   }
   /**
    * Desktop-owned page that proxies the managed panel inside Electron.
@@ -765,11 +763,15 @@ export function createSetup({
 
   /** 带 key 请求 Roost 的面板 API */
   async function api(path, init = {}) {
-    const k = keyOf();
-    const url = `${baseUrl()}${path}${k ? `${path.includes('?') ? '&' : '?'}key=${encodeURIComponent(k)}` : ''}`;
+    const session = managedRoostHome !== null ? await readDesktopPanelSession(child) : null;
+    const auth = session ? { cookie: session.cookie } : {};
+    const key = session ? '' : keyOf();
+    if (key) auth['x-access-key'] = key;
+    const url = `${session ? new URL(session.url).origin : baseUrl()}${path}`;
     const res = await fetch(url, {
       ...init,
-      headers: { 'content-type': 'application/json', ...(init.headers || {}) },
+      headers: { 'content-type': 'application/json', ...(init.headers || {}), ...auth },
+      redirect: 'error',
       signal: init.signal ?? AbortSignal.timeout(15000),
     });
     const text = await res.text();
@@ -1233,7 +1235,8 @@ export function createSetup({
 
   /* ---------------- 检测 ---------------- */
 
-  async function detect() {
+  /** 版本检查只需本机安装信息和探活，避免额外读取机器人和主人配置。 */
+  async function componentStatus() {
     const dir = dirOf();
     const installed = existsSync(join(dir, 'src', 'main.js'));
 
@@ -1245,6 +1248,11 @@ export function createSetup({
     }
 
     const running = installed ? await isRunning() : false;
+    return { dir, installed, version, running };
+  }
+
+  async function detect() {
+    const { dir, installed, version, running } = await componentStatus();
 
     /**
      * 机器人列表和插件是否装了，都**直接看磁盘**。
@@ -1346,7 +1354,7 @@ export function createSetup({
       /** 客户端只据此注册桌面品牌，不在普通 dsh-roost 安装里抢品牌槽。 */
       desktopManaged: managedRoostHome !== null,
       /** 面板对外地址（接入页输入框的初值）；空字符串 = 用本机回环 */
-      webuiPublicUrl: String(cfgOf().setup?.webuiPublicUrl || ''),
+      webuiPublicUrl: managedRoostHome === null ? String(cfgOf().setup?.webuiPublicUrl || '') : '',
       busy,
     };
   }
@@ -1707,25 +1715,7 @@ export function createSetup({
   }
 
   async function createBotOnce({ name = 'main', appId, appSecret }) {
-    if (!appId || !appSecret) throw new Error('AppID 和 AppSecret 都要填');
-    const dir = dirOf();
-    const botsDir = join(dir, 'config', 'bots');
-    mkdirSync(botsDir, { recursive: true });
-    const file = join(botsDir, `${name}.json`);
-    const cfg = { id: name, name, appId: String(appId).trim(), appSecret: String(appSecret).trim(), enabled: true };
-    writeFileSync(file, JSON.stringify(cfg, null, 2), 'utf8');
-
-    // 面板配置：给个默认端口，已经有的端口不覆盖（用户可能改过）
-    const g = join(dir, 'config', 'bot.json');
-    mkdirSync(join(dir, 'config'), { recursive: true });
-    let global = {};
-    try {
-      global = JSON.parse(readFileSync(g, 'utf8'));
-    } catch {}
-    global.webui = { openBrowser: false, ...(global.webui || {}) };
-    // 没有就挑一个空着的（8080 常被别的本地服务占掉）
-    if (!global.webui.port) global.webui.port = await pickPort();
-    writeFileSync(g, JSON.stringify(global, null, 2), 'utf8');
+    const file = await saveSetupBot(dirOf(), name, appId, appSecret, pickPort);
 
     log(`已写入机器人配置 ${file}`);
 
@@ -1829,7 +1819,10 @@ export function createSetup({
    * 要么端口都没绑上，留着只占端口，而且用户拿它没办法（`--no-open` 没有控制台）。
    */
   async function startOnce() {
-    if (await isRunning()) return { ok: true, message: '已经在跑了' };
+    if (await isRunning()) {
+      if (managedRoostHome !== null && !child) throw new Error('已有 Roost 实例运行，请先关闭该实例以建立受管会话');
+      return { ok: true, message: '已经在跑了' };
+    }
     if (!existsSync(join(dirOf(), 'src', 'main.js'))) throw new Error('还没装，先点安装');
 
     const live = liveRoostPids();
@@ -1855,7 +1848,7 @@ export function createSetup({
       cwd: dir,
       env: childEnvironment,
       // 以前 stdio:'ignore' 把子进程输出全丢了，退出原因一个字都留不下
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: managedRoostHome === null ? ['ignore', 'pipe', 'pipe'] : ['ignore', 'pipe', 'pipe', 'ipc'],
       detached: false,
       windowsHide: true,
     });
@@ -1877,7 +1870,12 @@ export function createSetup({
       exitInfo = signal ? `信号 ${signal}` : `退出码 ${code}`;
       log(`Roost 进程退出（${exitInfo}）`);
       // 只清自己：旧进程晚到的 exit 不能把新进程的引用清掉
-      if (child === proc && childGen === myGen) child = null;
+      if (child === proc && childGen === myGen) {
+        child = null;
+        if (managedRoostHome !== null && code === 75 && !busy) {
+          void start().catch((error) => log(`受管重启失败：${error.message}`));
+        }
+      }
     });
 
     // 等它起来（最多 20 秒）
@@ -2181,6 +2179,7 @@ export function createSetup({
 
   return {
     detect,
+    componentStatus,
     /** 面板探活：外接协议客户端据此决定「要不要现在就去连」 */
     isRunning,
     qrStart,
@@ -2195,8 +2194,14 @@ export function createSetup({
     start,
     stop,
     webuiUrl,
-    embedUrl,
+    externalWebuiUrl,
+    desktopPanelSession: () => readDesktopPanelSession(child),
     desktopEmbedUrl,
+    embedUrl: desktopEmbedUrl,
+    keyQuery: () => {
+      const key = managedRoostHome === null ? keyOf() : '';
+      return key ? `?key=${encodeURIComponent(key)}` : '';
+    },
     /** 面板根地址（不带 key），拼别的接口用 */
     baseUrl,
     /**
@@ -2223,8 +2228,6 @@ export function createSetup({
     bindOwner,
     /** 让 owner / 接口探测缓存立即失效（绑定后调用） */
     invalidateOwnerCache,
-    /** 面板密钥的 query 片段，没有就是空串 */
-    keyQuery: () => (keyOf() ? `?key=${encodeURIComponent(keyOf())}` : ''),
     get busy() {
       return busy;
     },

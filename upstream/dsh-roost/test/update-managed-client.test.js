@@ -34,7 +34,7 @@ function textOf(node) {
   return Object.values(props).map(textOf).join('')
 }
 
-test('更新页：受管核心只显示当前版本和桌面安装包提示', () => {
+test('更新页：受管核心显示当前版本和内核更新入口提示', () => {
   const text = renderUpdates({
     ok: true,
     kind: 'desktop-managed',
@@ -46,11 +46,11 @@ test('更新页：受管核心只显示当前版本和桌面安装包提示', ()
     cooling: true,
     registry: 'https://registry.example.test',
     command: 'dsh plugin --profile desktop add dsh-roost@9.9.9',
-    message: 'Roost Desktop 统一管理核心，请使用新的桌面安装包更新',
+    message: '请在 Roost Desktop 的“设置 → 更新”中下载兼容内核。',
   })
 
   assert.match(text, /当前 v1\.4\.12/)
-  assert.match(text, /Roost Desktop 统一管理核心，请使用新的桌面安装包更新/)
+  assert.match(text, /请在 Roost Desktop 的“设置 → 更新”中下载兼容内核。/)
   assert.doesNotMatch(text, /稳定版|测试版 beta/)
   assert.doesNotMatch(text, /更新到 v9\.9\.9|查询源|dsh plugin/)
 })
@@ -59,7 +59,7 @@ test('更新页：受管状态缺 message 时仍有明确兜底提示', () => {
   const text = renderUpdates({ ok: true, managed: true, own: '1.4.12' })
 
   assert.match(text, /当前 v1\.4\.12/)
-  assert.match(text, /Roost Desktop 统一管理核心，请使用新的桌面安装包更新/)
+  assert.match(text, /请在 Roost Desktop 的“设置 → 更新”中下载兼容内核。/)
 })
 
 test('更新页：非受管核心保留原有自更新入口', () => {

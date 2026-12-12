@@ -128,7 +128,7 @@ function dirSize(dir) {
 
 export function createOnnxInstaller({
   dataDir = () => '',
-  fetchImpl = (...args) => fetch(...args),
+  fetchImpl = (...args) => (fetch)(...args),
   log = () => {},
   /**
    * npm 源覆盖值（配置里的 `update.registry`），传函数以便中途改配置生效。

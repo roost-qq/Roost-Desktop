@@ -2,7 +2,7 @@
 
 const ROOST_PAGE_ORIGIN = 'dsh-app://roost'
 const ROOST_PAGE_URL = `${ROOST_PAGE_ORIGIN}/`
-const SETUP_PATH = '/roost/api/setup/embed'
+const SETUP_PATH = '/roost/api/setup/desktop-session'
 const BOOTSTRAP_TIMEOUT_MS = 15_000
 
 const WITHHELD_REQUEST_HEADERS = [
@@ -39,8 +39,7 @@ export interface RoostProtocolRequest extends Request {
 interface RoostSession {
   readonly host: RoostProxyHost
   readonly origin: string
-  readonly keyed: boolean
-  cookie: string | undefined
+  cookie: string
 }
 
 interface BootstrapTask {
@@ -149,9 +148,7 @@ function validateBootstrapUrl(value: unknown): URL | undefined {
   if (url.port === '' || url.port === '0') return undefined
   if (url.username !== '' || url.password !== '') return undefined
   if (url.pathname !== '/' || url.hash !== '') return undefined
-  const query = [...url.searchParams.entries()]
-  if (query.length !== 0
-    && (query.length !== 1 || query[0]?.[0] !== 'key' || query[0][1].length === 0)) return undefined
+  if (url.search !== '') return undefined
   return url
 }
 
@@ -243,10 +240,6 @@ export class RoostWebProxy {
       let response = await this.#forward(request, session, access)
       if (response.status !== 401) return await this.#relay(response, session, access.privateCookie)
       if (!access.privateCookie) return await this.#relay(response, session, false)
-      if (!session.keyed) {
-        session.cookie = undefined
-        return await this.#relay(response, session, true)
-      }
       if (request.method !== 'GET' && request.method !== 'HEAD') {
         this.#invalidateSession(session)
         return await this.#relay(response, session, true)
@@ -292,7 +285,12 @@ export class RoostWebProxy {
   async #bootstrapSession(host: RoostProxyHost, signal: AbortSignal): Promise<RoostSession> {
     const setupUrl = new URL(SETUP_PATH, host.url)
     const setupResponse = await this.#fetch(setupUrl, {
-      headers: { accept: 'application/json', cookie: host.cookie },
+      method: 'POST',
+      headers: {
+        accept: 'application/json',
+        cookie: host.cookie,
+        'x-roost-desktop-auth': host.cookie.slice('dsh-desktop-session='.length),
+      },
       redirect: 'manual',
       signal,
     })
@@ -307,29 +305,11 @@ export class RoostWebProxy {
     }
     const bootstrapUrl = validateBootstrapUrl(setup.url)
     if (bootstrapUrl === undefined) throw new Error('Roost embed URL is invalid')
-    if (bootstrapUrl.search === '') {
-      return { host, origin: bootstrapUrl.origin, keyed: false, cookie: undefined }
-    }
-
-    const landing = await this.#fetch(bootstrapUrl, { method: 'GET', redirect: 'manual', signal })
-    if (landing.status < 200 || landing.status >= 400) {
-      await discard(landing)
-      throw new Error('Roost embed bootstrap failed')
-    }
-    if (landing.status >= 300) {
-      const location = landing.headers.get('location')
-      if (location === null || new URL(location, bootstrapUrl).origin !== bootstrapUrl.origin) {
-        await discard(landing)
-        throw new Error('Roost embed bootstrap redirected off its owned origin')
-      }
-    }
-    const cookie = roostSessionCookie(landing.headers)
-    await discard(landing)
+    const cookie = roostSessionCookie(setupResponse.headers)
     if (cookie === undefined) throw new Error('Roost embed bootstrap did not establish a session')
     return {
       host,
       origin: bootstrapUrl.origin,
-      keyed: true,
       cookie,
     }
   }
@@ -345,7 +325,7 @@ export class RoostWebProxy {
     headers.delete('origin')
     headers.delete('referer')
     if (access.privateCookie) {
-      if (session.cookie !== undefined) headers.set('cookie', session.cookie)
+      headers.set('cookie', session.cookie)
       headers.set('origin', session.origin)
       headers.set('referer', `${session.origin}${source.pathname}${source.search}`)
       headers.set('sec-fetch-site', 'same-origin')

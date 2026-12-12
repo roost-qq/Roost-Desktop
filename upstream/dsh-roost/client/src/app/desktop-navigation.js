@@ -2,6 +2,7 @@ import {
   PRODUCT_PANEL_ID_LIST,
   PRODUCT_PANEL_ITEMS,
 } from './product-routes.js'
+import { glyph } from '../product/artwork.js'
 
 const activeInstallations = new WeakMap()
 
@@ -11,6 +12,7 @@ const disposeRegistration = (registration) => {
 }
 
 export function installProductPanels({
+  React,
   slots,
   legacy,
   createPanelView,
@@ -24,12 +26,13 @@ export function installProductPanels({
   const existing = activeInstallations.get(slots)
   if (existing) return existing
 
-  const icon = typeof legacy?.RoostIcon === 'function'
-    ? legacy.RoostIcon
-    : ({ size = 16 } = {}) => null
+  const fallback = typeof legacy?.RoostIcon === 'function' ? legacy.RoostIcon : () => null
   const registrations = []
 
   for (const item of PRODUCT_PANEL_ITEMS) {
+    const icon = React?.createElement
+      ? ({ size = 16 } = {}) => glyph(React.createElement, item.section, size)
+      : fallback
     registrations.push(slots.inject('main', () => slots.register(
       { name: 'main', key: item.id },
       createPanelView(item),

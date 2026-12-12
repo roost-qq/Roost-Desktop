@@ -270,6 +270,15 @@ export function apply(ctx: ClientContext): void {
             shellInstance.actions.openSection(section ?? 'models')
             return true
           },
+          subscribeSettingsClosed: listener => {
+            let wasOpen = shellInstance.getSnapshot().open
+            return shellInstance.subscribe(() => {
+              const open = shellInstance.getSnapshot().open
+              const closed = wasOpen && !open
+              wasOpen = open
+              if (closed) listener()
+            })
+          },
           selectPanel: panelId => bridgeCtx.layout.selectPanel(panelId),
           getActivePanelId: () => bridgeCtx.layout.panelInfo.getSnapshot().activePanelId,
         }), 'ui-settings-general: Roost DSH navigation bridge')

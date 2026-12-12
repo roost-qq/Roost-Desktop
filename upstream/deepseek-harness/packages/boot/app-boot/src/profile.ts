@@ -22,8 +22,8 @@
  */
 
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
-import { basename, dirname, join, relative, resolve, sep } from 'node:path'
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { EntryOptions } from '@deepseek-ai/cordis-plugin-loader'
 import { applyEntryPatches, type PatchOptions } from '@deepseek-ai/cordis-plugin-include'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
@@ -343,9 +343,50 @@ function profileDependencyNames(manifest: ProfileManifest): string[] {
     ...Object.keys(manifest.optionalDependencies ?? {})]
 }
 
+const ROOST_PACKAGE = 'dsh-roost'
+
+/**
+ * Only the desktop launcher selects a verified external kernel. Keep the patch, host and client on
+ * that same package. Reject a broken override instead of mixing it with the built-in installation.
+ */
+function managedRoostPackage(profileDir?: string): { dir: string; declarer: string; manifest: ProfileManifest } | undefined {
+  const root = process.env.ROOST_DESKTOP_KERNEL_ROOT
+  if (process.env.ROOST_DESKTOP_MANAGED !== '1' || root === undefined) return undefined
+  if (!isAbsolute(root) || (process.platform === 'win32' && !/^[a-z]:[\\/]/iu.test(root))
+    || root.split(/[\\/]/u).some(part => part === '.' || part === '..') || basename(root) === '') {
+    throw new Error('ROOST_DESKTOP_KERNEL_ROOT requires an absolute local kernel directory')
+  }
+  const modules = join(root, 'node_modules')
+  const dir = join(modules, ROOST_PACKAGE)
+  for (const path of [root, modules, dir, join(dir, 'src'), join(dir, 'client')]) {
+    if (!lstatSync(path, { throwIfNoEntry: false })?.isDirectory()) {
+      throw new Error(`Invalid managed Roost kernel directory: ${path}`)
+    }
+  }
+  for (const file of ['package.json', PROFILE_PATCH_FILENAME, 'src/host.js', 'client/client.js']) {
+    if (!lstatSync(join(dir, file), { throwIfNoEntry: false })?.isFile()) {
+      throw new Error(`Invalid managed Roost kernel file: ${file}`)
+    }
+  }
+  const manifest = readProfileManifest('dsh', dir)
+  const entryPoints = 'exports' in manifest ? manifest.exports : undefined
+  if (manifest.name !== ROOST_PACKAGE || typeof manifest.version !== 'string' || !manifest.version
+    || manifest.dsh?.bundle?.patch !== './cordis.patch.yml'
+    || !entryPoints || typeof entryPoints !== 'object'
+    || !('.' in entryPoints) || entryPoints['.'] !== './src/host.js'
+    || !('./client' in entryPoints) || entryPoints['./client'] !== './client/client.js') {
+    throw new Error('Invalid managed Roost kernel manifest')
+  }
+  if (profileDir !== undefined && existsSync(join(profileDir, 'node_modules', ROOST_PACKAGE))) {
+    throw new Error('A profile-local dsh-roost package would shadow the managed Roost kernel')
+  }
+  // ESM resolves from the declaring package, even when CommonJS can use the package directory directly.
+  return { dir, declarer: join(root, 'package.json'), manifest }
+}
+
 /** Resolve the installation packages that the runtime resolver supplies to every profile. */
 function collectInstallationScopePackages(
-  installAnchor: string, skippedBundles: ReadonlySet<string>,
+  installAnchor: string, skippedBundles: ReadonlySet<string>, profileDir?: string,
 ): {
   packageNames: ReadonlySet<string>
   packageDirs: ReadonlyMap<string, string>
@@ -369,6 +410,13 @@ function collectInstallationScopePackages(
   // BFS over the resolvable dependency graph; the visited set is the link
   // map itself (first resolution wins, matching Node's own nearest-wins).
   const queue: { anchor: string; manifest: ProfileManifest }[] = [{ anchor: canonicalAnchor, manifest: appManifest }]
+  const roost = managedRoostPackage(profileDir)
+  if (roost !== undefined) {
+    links.set(ROOST_PACKAGE, roost.dir)
+    declarers.set(ROOST_PACKAGE, roost.declarer)
+    versions.set(ROOST_PACKAGE, roost.manifest.version)
+    queue.push({ anchor: join(roost.dir, 'package.json'), manifest: roost.manifest })
+  }
   for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
     // Peer dependencies participate: Service Definition packages (dsh-subprocess,
     // dsh-compaction, ...) are peers of their implementations, never plain
@@ -419,7 +467,7 @@ export async function createRuntimeResolution(
   const profilesDir = join(home, PROFILES_DIR)
   const manifest = readOptionalProfileManifest(profile)
   const { packageNames, packageDirs, declarers, versions } = collectInstallationScopePackages(
-    installAnchor, new Set(profile?.skippedBundles.map(skipped => skipped.packageName)),
+    installAnchor, new Set(profile?.skippedBundles.map(skipped => skipped.packageName)), profile?.dir,
   )
   const profileDeclarers = new Map<string, string>()
   const profileVersions = new Map<string, string | undefined>()
@@ -753,6 +801,10 @@ function packageDirFromAnchor(anchor: string, packageName: string): string | und
 export function resolveBundleDir(
   binName: string, packageName: string, installAnchor: string, profileDir: string,
 ): string {
+  if (packageName === ROOST_PACKAGE) {
+    const roost = managedRoostPackage(profileDir)
+    if (roost !== undefined) return roost.dir
+  }
   for (const anchor of [installAnchor, join(profileDir, 'package.json')]) {
     const dir = packageDirFromAnchor(anchor, packageName)
     if (dir !== undefined) return dir

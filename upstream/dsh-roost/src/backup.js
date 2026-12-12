@@ -24,7 +24,7 @@
  */
 
 import {
-  closeSync, copyFileSync, existsSync, fstatSync, lstatSync, mkdirSync,
+  closeSync, copyFileSync, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync,
   openSync, readFileSync, readSync, readdirSync, renameSync, rmSync,
   statSync, writeFileSync, writeSync,
 } from 'node:fs';
@@ -44,11 +44,22 @@ const MAX_FILE = 2 ** 31 - 1;            // Buffer / readFileSync 的边界
 const DEFLATE_MAX = 64 * 1024 * 1024;    // 再大的单文件直接 store，别占满内存
 const MAX_FILES = 20000;
 const MAX_UNPACKED = 512 * 1024 * 1024;  // 解包总量上限，挡 zip 炸弹
+const MAX_DIRECTORY = 16 * 1024 * 1024;
+const MAX_MANIFEST = 4 * 1024 * 1024;
+const MAX_CONFIG = 16 * 1024 * 1024;     // 换机时配置需要整体读取并重写数据目录
+// 历史导出器只压缩 64 MiB 以内的文件。为 DEFLATE 可能增加的块开销留余量。
+const DEFLATE_OVERHEAD = 1024 * 1024;
+const COPY_CHUNK = 128 * 1024;
 const STORE_EXT = /\.(png|jpe?g|gif|webp|mp3|mp4|m4a|ogg|opus|webm|zip|7z|rar|pth|index|onnx|safetensors|wav|bin)$/i;
 
 /** 不进备份的东西：备份自身、恢复暂存、日志、缓存、依赖。 */
 const SKIP = [
   'backups', '.restore', '.restore-pending.json', 'logs', 'tmp',
+  /**
+   * 恢复失败标记（A4）：是**给面板看的状态**，不是用户数据。打进包等于把
+   * 「上次恢复失败」复制到新机器上——恢复过去只会立刻被标记拦住，白折腾一趟。
+   */
+  '.restore-failed.json',
   'voice-cache', 'archive-cache',
   /** 方案 L：一扩展一令牌的明文，进 E4 包等于把长期凭据复制到备份文件 */
   'secrets',
@@ -100,6 +111,8 @@ export function shouldSkip(rel) {
 const dirOf = (root) => join(root, 'backups');
 const stageDir = (root) => join(root, '.restore');
 const pendingFile = (root) => join(root, '.restore-pending.json');
+/** 恢复失败标记：写一次、只读，面板与启动日志据此提示「上次恢复失败」。 */
+const failedFile = (root) => join(root, '.restore-failed.json');
 
 /** 遍历数据目录，返回 POSIX 相对路径（不跟随符号链接）。
  *
@@ -317,7 +330,11 @@ export function createBackup({ root, out, now = new Date(), version = '', log = 
       snapshots, skipped,
     };
     put(MANIFEST, Buffer.from(JSON.stringify(manifest, null, 2), 'utf8'), now);
-    const central = Buffer.concat(entries.map(centralHeader));
+    validateRestoreEntries(entries);
+    const headers = entries.map(centralHeader);
+    const dirSize = headers.reduce((total, header) => total + header.length, 0);
+    validateRestoreDirectory(entries.length, dirSize, offset, offset + dirSize);
+    const central = Buffer.concat(headers, dirSize);
     const end = Buffer.alloc(22);
     end.writeUInt32LE(0x06054b50, 0);
     end.writeUInt16LE(entries.length, 8);
@@ -335,22 +352,62 @@ export function createBackup({ root, out, now = new Date(), version = '', log = 
   }
 }
 
+function readFully(fh, buf, position) {
+  let offset = 0;
+  while (offset < buf.length) {
+    const count = readSync(fh, buf, offset, buf.length - offset, position + offset);
+    if (!count) throw new Error('备份文件被截断');
+    offset += count;
+  }
+}
+
+export function validateRestoreDirectory(count, dirSize, dirOffset, endOffset) {
+  if (count > MAX_FILES || dirSize > MAX_DIRECTORY || dirSize < 46 * count ||
+      dirOffset + dirSize > endOffset) throw new Error('备份文件的目录太大或已损坏，已拒绝');
+}
+
+/** 在读取任何条目（包括清单）以前，一次核对全部输入与解压预算。 */
+export function validateRestoreEntries(entries) {
+  let totalSize = 0;
+  let totalPacked = 0;
+  let hasManifest = false;
+  for (const e of entries) {
+    if (e.method !== 0 && e.method !== 8) throw new Error('备份文件用了不支持的压缩方式');
+    const isManifest = e.name === MANIFEST;
+    const maxSize = isManifest ? MAX_MANIFEST : e.method === 8 ? DEFLATE_MAX : MAX_UNPACKED;
+    if (e.name.toLowerCase() === 'data/config.json' && e.size > MAX_CONFIG) throw new Error('备份配置超过大小限制');
+    if (e.size > maxSize || e.packed > maxSize + DEFLATE_OVERHEAD ||
+        (e.method === 0 && e.packed !== e.size)) throw new Error('备份条目超过大小限制或长度不一致');
+    if (isManifest) {
+      if (hasManifest) throw new Error('备份文件含有重复的清单');
+      hasManifest = true;
+    } else {
+      totalSize += e.size;
+      totalPacked += e.packed;
+      if (totalSize > MAX_UNPACKED || totalPacked > MAX_UNPACKED + DEFLATE_OVERHEAD) {
+        throw new Error('备份数据总量太大，已拒绝');
+      }
+    }
+  }
+  if (!hasManifest) throw new Error('这不是 dsh-roost 的备份文件');
+}
+
 /** 读 zip 的中央目录：只看文件尾，不把整份备份读进内存。 */
 function readEntries(fh, size) {
   const tailLen = Math.min(size, 22 + 65535);
   const tail = Buffer.alloc(tailLen);
-  readSync(fh, tail, 0, tailLen, size - tailLen);
+  readFully(fh, tail, size - tailLen);
   let end = -1;
   for (let i = tailLen - 22; i >= 0; i--) {
-    if (tail.readUInt32LE(i) === 0x06054b50) { end = i; break; }
+    if (tail.readUInt32LE(i) === 0x06054b50 && i + 22 + tail.readUInt16LE(i + 20) === tailLen) { end = i; break; }
   }
   if (end < 0) throw new Error('不是有效的备份文件（找不到 zip 目录）');
   const count = tail.readUInt16LE(end + 10);
   const dirSize = tail.readUInt32LE(end + 12);
   const dirOffset = tail.readUInt32LE(end + 16);
-  if (count > MAX_FILES || dirSize > size - dirOffset) throw new Error('备份文件的目录太大，已拒绝');
+  validateRestoreDirectory(count, dirSize, dirOffset, size - tailLen + end);
   const dir = Buffer.alloc(dirSize);
-  readSync(fh, dir, 0, dirSize, dirOffset);
+  readFully(fh, dir, dirOffset);
   const entries = [];
   let p = 0;
   for (let i = 0; i < count; i++) {
@@ -358,6 +415,8 @@ function readEntries(fh, size) {
     const nameLen = dir.readUInt16LE(p + 28);
     const extraLen = dir.readUInt16LE(p + 30);
     const commentLen = dir.readUInt16LE(p + 32);
+    const next = p + 46 + nameLen + extraLen + commentLen;
+    if (next > dirSize) throw new Error('备份文件的目录损坏');
     entries.push({
       method: dir.readUInt16LE(p + 10),
       crc: dir.readUInt32LE(p + 16),
@@ -366,25 +425,77 @@ function readEntries(fh, size) {
       offset: dir.readUInt32LE(p + 42),
       name: dir.toString('utf8', p + 46, p + 46 + nameLen),
     });
-    p += 46 + nameLen + extraLen + commentLen;
+    p = next;
   }
-  return entries;
+  if (p !== dirSize) throw new Error('备份文件的目录长度不一致');
+  validateRestoreEntries(entries);
+  return { entries, dirOffset };
 }
 
-function readEntry(fh, e) {
+function entryDataOffset(fh, e, dirOffset) {
   const head = Buffer.alloc(30);
-  readSync(fh, head, 0, 30, e.offset);
+  if (e.offset + head.length > dirOffset) throw new Error('备份条目的位置无效');
+  readFully(fh, head, e.offset);
   if (head.readUInt32LE(0) !== 0x04034b50) throw new Error(`备份文件损坏：${e.name}`);
   const start = e.offset + 30 + head.readUInt16LE(26) + head.readUInt16LE(28);
-  if (start + e.packed > fstatSync(fh).size) throw new Error(`备份文件被截断：${e.name}`);
+  if (start + e.packed > dirOffset) throw new Error(`备份文件被截断：${e.name}`);
+  return start;
+}
+
+function readEntry(fh, e, start) {
   const raw = Buffer.alloc(e.packed);
-  readSync(fh, raw, 0, e.packed, start);
-  if (e.method !== 0 && e.method !== 8) throw new Error(`备份文件用了不支持的压缩方式：${e.name}`);
+  readFully(fh, raw, start);
   const data = e.method === 8
     ? inflateRawSync(raw, { maxOutputLength: Math.max(e.size, 1) })
     : raw;
   if (data.length !== e.size || crc32(data) !== e.crc) throw new Error(`备份文件校验失败：${e.name}`);
   return data;
+}
+
+/** 大文件由旧版导出器用 STORE 写入。分块校验和写盘，保留原有的 512 MiB 总容量。 */
+function extractEntry(fh, e, start, dest) {
+  if (e.method !== 0 || e.size <= COPY_CHUNK) {
+    writeFileSync(dest, readEntry(fh, e, start), { flag: 'wx' });
+    return;
+  }
+  const out = openSync(dest, 'wx');
+  try {
+    const buf = Buffer.alloc(COPY_CHUNK);
+    let crc = 0;
+    for (let offset = 0; offset < e.size; offset += buf.length) {
+      const chunk = buf.subarray(0, Math.min(buf.length, e.size - offset));
+      readFully(fh, chunk, start + offset);
+      crc = crc32(chunk, crc);
+      writeFileSync(out, chunk);
+    }
+    if (crc !== e.crc) throw new Error(`备份文件校验失败：${e.name}`);
+  } finally {
+    closeSync(out);
+  }
+}
+
+function relocateStagedConfig(stage, sourceDir, root, apply = false) {
+  if (!sourceDir || resolve(sourceDir) === resolve(root)) return;
+  const config = join(stage, 'config.json');
+  const stat = statSync(config, { throwIfNoEntry: false });
+  if (!stat) return;
+  if (stat.size > MAX_CONFIG) throw new Error('备份配置超过大小限制');
+  const esc = s => JSON.stringify(s).slice(1, -1);
+  const from = esc(sourceDir);
+  const to = esc(resolve(root));
+  const raw = readFileSync(config, 'utf8');
+  const first = raw.indexOf(from);
+  if (first < 0) return;
+  const growth = Buffer.byteLength(to) - Buffer.byteLength(from);
+  if (growth > 0) {
+    let bytes = Buffer.byteLength(raw);
+    for (let index = first; index !== -1; index = raw.indexOf(from, index + from.length)) {
+      bytes += growth;
+      if (bytes > MAX_CONFIG) throw new Error('换机后的备份配置超过大小限制');
+    }
+  }
+  // 回调返回字面路径，保留 Windows 目录名里合法的美元符号。
+  if (apply) writeFileAtomic(config, raw.replaceAll(from, () => to));
 }
 
 /**
@@ -394,56 +505,91 @@ function readEntry(fh, e) {
  */
 export function stageRestore({ zip, root, now = new Date() } = {}) {
   if (!zip || !root) throw new Error('没给备份文件或数据目录');
-  const size = statSync(zip).size;
   const fh = openSync(zip, 'r');
-  const stage = stageDir(root);
+  let work;
   try {
-    const entries = readEntries(fh, size);
+    const { entries, dirOffset } = readEntries(fh, fstatSync(fh).size);
     const head = entries.find((e) => e.name === MANIFEST);
-    if (!head) throw new Error('这不是 dsh-roost 的备份文件');
-    const manifest = JSON.parse(readEntry(fh, head).toString('utf8'));
-    if (manifest.schema !== SCHEMA || manifest.app !== APP) throw new Error('这个备份的格式认不出来，先更新插件');
+    const manifest = JSON.parse(readEntry(fh, head, entryDataOffset(fh, head, dirOffset)).toString('utf8'));
+    if (manifest?.schema !== SCHEMA || manifest.app !== APP) throw new Error('这个备份的格式认不出来，先更新插件');
+    // 这些字段还会写入待恢复标记并返回给面板。只接受旧导出器写出的扁平值。
+    for (const field of ['createdAt', 'version', 'dataDir', 'home', 'platform']) {
+      if (manifest[field] != null && typeof manifest[field] !== 'string') throw new Error('备份清单字段无效');
+    }
+    if (manifest.snapshots != null && (!Array.isArray(manifest.snapshots) ||
+        manifest.snapshots.length > MAX_FILES || manifest.snapshots.some(path => typeof path !== 'string'))) {
+      throw new Error('备份清单的快照列表无效');
+    }
 
-    // 先全部校验完、解到暂存；任何一条坏掉都不留下半份 .restore/
-    rmSync(stage, { recursive: true, force: true });
-    rmSync(pendingFile(root), { force: true });
-    mkdirSync(stage, { recursive: true });
+    const tmp = join(root, 'tmp');
+    mkdirSync(tmp, { recursive: true });
+    work = mkdtempSync(join(tmp, 'restore-'));
+    const stage = join(work, 'data');
+    mkdirSync(stage);
     let files = 0;
-    let unpacked = 0;
     for (const e of entries) {
       if (e.name === MANIFEST) continue;
       if (!e.name.startsWith('data/')) throw new Error(`备份里有不认识的条目：${e.name}`);
       const rel = e.name.slice(5);
       if (!safeRel(rel) || shouldSkip(rel)) throw new Error(`备份里有不安全的路径：${rel}`);
-      unpacked += e.size;
-      if (unpacked > MAX_UNPACKED) throw new Error('备份解压后太大，已拒绝');
       const dest = resolve(stage, ...rel.split('/'));
       if (!dest.startsWith(resolve(stage) + sep)) throw new Error(`备份里有不安全的路径：${rel}`);
-      const data = readEntry(fh, e);
       mkdirSync(dirname(dest), { recursive: true });
-      writeFileSync(dest, data);
+      extractEntry(fh, e, entryDataOffset(fh, e, dirOffset), dest);
       files += 1;
     }
-    if (!existsSync(join(stage, 'config.json'))) throw new Error('备份里没有 config.json');
+    const configStat = statSync(join(stage, 'config.json'), { throwIfNoEntry: false });
+    if (!configStat?.isFile()) throw new Error('备份里没有 config.json');
+    if (configStat.size > MAX_CONFIG) throw new Error('备份配置超过大小限制');
+    relocateStagedConfig(stage, manifest.dataDir, root);
     const info = {
       at: now.getTime(), files, createdAt: manifest.createdAt, version: manifest.version,
       dataDir: manifest.dataDir, home: manifest.home, platform: manifest.platform,
       snapshots: manifest.snapshots || [],
     };
-    writeFileSync(pendingFile(root), JSON.stringify(info, null, 2), 'utf8');
+    // 验证通过才替换上次待恢复的数据。先收起旧标记，避免中途退出时应用错版清单。
+    const previous = join(work, 'previous');
+    const previousInfo = join(work, 'previous.json');
+    const active = stageDir(root);
+    const marker = pendingFile(root);
+    let installed = false;
+    try {
+      if (existsSync(marker)) renameSync(marker, previousInfo);
+      if (existsSync(active)) renameSync(active, previous);
+      renameSync(stage, active);
+      installed = true;
+      writeFileAtomic(marker, JSON.stringify(info, null, 2));
+    } catch (e) {
+      // 回退本身遇到磁盘错误时保留临时目录里的原件。
+      const recovery = work;
+      work = undefined;
+      if (installed) renameSync(active, stage);
+      if (existsSync(previous)) renameSync(previous, active);
+      if (existsSync(previousInfo)) renameSync(previousInfo, marker);
+      work = recovery;
+      throw e;
+    }
     return { ok: true, files, info, manifest };
-  } catch (e) {
-    rmSync(stage, { recursive: true, force: true });
-    rmSync(pendingFile(root), { force: true });
-    throw e;
   } finally {
     try { closeSync(fh); } catch {}
+    if (work) rmSync(work, { recursive: true, force: true });
   }
 }
 
 /** 有没有待应用的恢复（面板可以显示「下次启动生效」）。 */
 export function pendingRestore(root) {
   try { return JSON.parse(readFileSync(pendingFile(root), 'utf8')); } catch { return null; }
+}
+
+/**
+ * 上一次恢复失败留下的标记（`applyPendingRestore` 失败时写）。
+ *
+ * 只读，不改任何东西；坏文件当「没有」。面板与启动日志拿它显示
+ * 「上次恢复失败，请重新选择备份文件」——**失败不能再是静默的**，
+ * 否则用户只会看到数据目录变成半新半旧，却不知道发生了什么。
+ */
+export function failedRestore(root) {
+  try { return JSON.parse(readFileSync(failedFile(root), 'utf8')); } catch { return null; }
 }
 
 /** 取消待应用的恢复，不动任何现有数据。 */
@@ -453,16 +599,150 @@ export function cancelRestore(root) {
 }
 
 /**
+ * 回滚的还原顺序：**显式规则**，不靠「反序」的副产物。
+ *
+ * 基准仍是「最后动的先还原」（`moved` 反序）。在此之上，**同一组 sqlite 的主库
+ * 必须排在它的 `-wal` / `-shm` 之后**——即主库最后落地。原因：回滚中途断电时，
+ * 磁盘上若是「旧 WAL + 新主库」，SQLite 会把旧事务重放到刚换上的新库
+ * （见文件头那条警告）。
+ *
+ * 改之前「主库最后」纯属巧合：`keepOld()` 恰好先挪主库、再挪 sidecar，反序后
+ * 主库就落到最后。一旦 `keepOld()` 的调用顺序变成先 sidecar 再主库，反序就会让
+ * 主库先落地。这里把规则写成排序键，`moved` 顺序怎么变都成立。
+ *
+ * 导出只为让测试能直接钉住这条规则（生产只有 `rollbackFailedRestore` 用它）。
+ *
+ * @param {Iterable<string>} moved 旧文件被挪走的顺序（与替换顺序一致）
+ * @returns {string[]} 还原顺序
+ */
+export function restoreOrderOf(moved) {
+  const rev = [...moved].reverse();
+  /** 主库（`x.sqlite`）排 1，sidecar（`-wal`/`-shm`）与其它文件排 0 */
+  const rank = (rel) => (String(rel).endsWith('.sqlite') ? 1 : 0);
+  return rev
+    .map((rel, i) => ({ rel, i, r: rank(rel) }))
+    /** 下标兜底：不依赖 `Array#sort` 的稳定性，同一档内仍是「最后动的先还原」 */
+    .sort((a, b) => (a.r - b.r) || (a.i - b.i))
+    .map((x) => x.rel);
+}
+
+/**
+ * 替换到一半失败时的**反序回滚**（A4）。
+ *
+ * 为什么必须做：`keepOld()` 在替换开始前就把所有旧文件挪进了
+ * `pre-restore-<ts>/`，所以第 N 个 `move` 抛错时，数据目录处于「前 N−1 个
+ * 是新内容、后面几个在数据目录里干脆不存在（旧内容在 keep 里）」的状态——
+ * 比半新半旧更难收拾。这里把它还原成恢复前。
+ *
+ * 三条设计点：
+ *  · **反序**：`moved` 的插入顺序就是「旧文件被挪走」的顺序（与替换顺序
+ *    一致），倒着走，最后动的先还原；sqlite 主库还要再往后（见 `restoreOrderOf`）。
+ *  · **容错**：单个文件回滚失败只记账、继续回滚其余。Windows 上 `rmSync`
+ *    对占用文件会抛，不能因为一个删不掉就中断整轮回滚。
+ *  · **新内容不直接丢**：已经换上去了的那份先退回 `.restore/` 原位（它本来
+ *    就从那儿来），退不回去才删；有残留时暂存区保留，人工还能捞。
+ *
+ * 回滚本身要碰 `config.json` 吗？**不碰**——路径改写发生在全部替换成功之后，
+ * 失败时它还是备份里那份原样的配置，回滚只按 keep 里的旧内容还原。
+ *
+ * @returns {Error} 由调用方 `throw`（错误里带「已替换 / 已回滚 / 待回滚」）
+ */
+function rollbackFailedRestore({ root, stage, keep, files, applied, moved, moveImpl, error }) {
+  const residual = [];
+  let restored = 0;
+
+  for (const rel of restoreOrderOf(moved)) {
+    const cur = join(root, ...rel.split('/'));
+    const old = join(keep, ...rel.split('/'));
+    const wasApplied = applied.includes(rel);
+    try {
+      if (existsSync(old)) {
+        if (existsSync(cur)) {
+          /** 新内容（或半截拷贝）先退回暂存区原位；退不回去就删，别卡住整轮 */
+          const back = join(stage, ...rel.split('/'));
+          try {
+            mkdirSync(dirname(back), { recursive: true });
+            moveImpl(cur, back);
+          } catch {
+            rmSync(cur, { force: true });
+          }
+        }
+        moveImpl(old, cur);
+      } else if (existsSync(cur)) {
+        /** 恢复前本来没有这个文件：只删新内容 */
+        rmSync(cur, { force: true });
+      }
+      if (wasApplied) restored += 1;
+    } catch (e2) {
+      residual.push(`${rel}：${e2?.message || e2}`);
+    }
+  }
+
+  /** 全还原干净了就把空的 keep 目录收掉，别在 `backups/` 里留个空壳 */
+  let kept = null;
+  try {
+    if (readdirSync(keep).length) kept = keep;
+    else rmSync(keep, { recursive: true, force: true });
+  } catch {}
+
+  const info = {
+    at: Date.now(),
+    atText: new Date().toISOString(),
+    error: String(error?.message || error),
+    /** 替换成功的 rel（按完成顺序） */
+    applied: applied.slice(),
+    restored,
+    /** 残留清单：回滚失败的那些（`rel：原因`） */
+    residual,
+    kept,
+    /** 有残留时暂存区保留（里面可能还有能捞的新内容） */
+    stage: residual.length ? stage : null,
+  };
+  /** 标记**先**写：后面清暂存/pending 时万一断电，下次启动还靠它拦住重跑 */
+  try { writeFileSync(failedFile(root), JSON.stringify(info, null, 2), 'utf8'); } catch {}
+
+  const head = `恢复失败：替换 ${files[applied.length] || '?'} 时出错（${error?.message || error}）；`
+    + `已替换 ${applied.length} 个，已回滚 ${restored} / 待回滚 ${residual.length}`;
+  if (residual.length) {
+    /**
+     * 回滚也有残留：暂存与 pending 都留着（人工介入），但**不许自动重跑**——
+     * `.restore/` 已被部分消耗，再跑一遍只会把更乱的状态当新状态换上去。
+     * 拦住下一次靠 `.restore-failed.json`（见 `applyPendingRestore` 开头）。
+     */
+    return new Error(`${head}（${residual.join('；')}）。暂存与 pending 已保留，请人工处理；`
+      + `标记：${failedFile(root)}`);
+  }
+  rmSync(stage, { recursive: true, force: true });
+  rmSync(pendingFile(root), { force: true });
+  return new Error(`${head}，数据目录已还原到恢复前（新内容仍在备份包里，可重新导入）`);
+}
+
+/**
  * **启动时、读配置之前**调用：把 `.restore/` 换上去。
  * 被换掉的文件（含 SQLite 的 -wal/-shm）挪到 `backups/pre-restore-<时间戳>/`。
+ *
+ * 替换到一半失败会**反序回滚**（见 `rollbackFailedRestore`）：数据目录必须
+ * 回到恢复前的样子，并留下 `.restore-failed.json`；下次启动不再自动重跑。
+ *
+ * @param {{root:string, now?:number, moveImpl?:Function}} opts
+ *        `moveImpl` 只为测试注入（模拟「第 N 个文件替换失败」），默认就是 `move`。
  * @returns {{applied:number, kept:string|null}}
  */
-export function applyPendingRestore({ root, now = Date.now() } = {}) {
+export function applyPendingRestore({ root, now = Date.now(), moveImpl = move } = {}) {
   if (!root) throw new Error('没给数据目录');
   const pending = pendingRestore(root);
   if (!pending) return { applied: 0, kept: null };
   const stage = stageDir(root);
   if (!existsSync(stage)) { rmSync(pendingFile(root), { force: true }); return { applied: 0, kept: null }; }
+  /**
+   * 上次恢复失败留下的标记 → **不自动重跑**。
+   * `.restore/` 已经被部分消耗（文件被 `move` 走了），再跑一遍只会更乱。
+   * 用户重新选一份备份时 `stageRestore()` 会写一份更新的 pending（`at` 更大），
+   * 那时标记就不该再拦住这次。
+   */
+  const previous = failedRestore(root);
+  if (previous && !(Number(pending.at) > Number(previous.at))) return { applied: 0, kept: null };
+  relocateStagedConfig(stage, pending.dataDir, root, true);
 
   const keep = join(dirOf(root), `pre-restore-${now}`);
   const files = listFiles(stage).map((rel) => relative(stage, join(stage, ...rel.split('/'))).split(sep).join('/'));
@@ -482,33 +762,29 @@ export function applyPendingRestore({ root, now = Date.now() } = {}) {
       keepOld(`${rel}-shm`);
     }
   }
-  for (const rel of files) {
-    const from = join(stage, ...rel.split('/'));
-    const to = join(root, ...rel.split('/'));
-    mkdirSync(dirname(to), { recursive: true });
-    move(from, to);
-  }
-
   /**
-   * 配置里可能写着旧机器的数据目录绝对路径（tts 安装目录、模型路径等）。
-   * 只把「旧数据目录」这段换成这台机器的路径，别动别的内容；JSON 字符串
-   * 里的反斜杠要按转义后的形式替换，用 JSON.stringify 取字面量片段。
+   * 注意：这里的**插入顺序不再决定回滚顺序**。回滚侧由 `restoreOrderOf()`
+   * 显式保证「sqlite 主库最后还原」，与下面的调用次序无关——别把那条规则
+   * 又退化成「反序恰好对」。
    */
-  const config = join(root, 'config.json');
-  if (pending.dataDir && resolve(pending.dataDir) !== resolve(root) && existsSync(config)) {
-    const esc = (s) => JSON.stringify(s).slice(1, -1);
-    const raw = readFileSync(config, 'utf8');
-    const old = esc(pending.dataDir);
-    /**
-     * 走原子写：这是**启动路径上、`loadConfig()` 之前**唯一一次改配置。
-     * 直接 `writeFileSync` 写一半断电，`config.json` 就被截断，
-     * 下次启动所有设置要重配。
-     */
-    if (raw.includes(old)) writeFileAtomic(config, raw.replaceAll(old, esc(resolve(root))));
+  /** 已替换成功的 rel（按完成顺序）：失败时靠它算「哪些要反序还原」 */
+  const applied = [];
+  try {
+    for (const rel of files) {
+      const from = join(stage, ...rel.split('/'));
+      const to = join(root, ...rel.split('/'));
+      mkdirSync(dirname(to), { recursive: true });
+      moveImpl(from, to);
+      applied.push(rel);
+    }
+  } catch (e) {
+    throw rollbackFailedRestore({ root, stage, keep, files, applied, moved, moveImpl, error: e });
   }
 
   rmSync(stage, { recursive: true, force: true });
   rmSync(pendingFile(root), { force: true });
+  /** 成功一次就把上一次的失败标记清掉，否则面板会一直显示「上次恢复失败」 */
+  rmSync(failedFile(root), { force: true });
   return { applied: files.length, kept: moved.size ? keep : null };
 }
 

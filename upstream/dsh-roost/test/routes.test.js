@@ -1202,8 +1202,7 @@ test('账号迁移：/account/attach 走的是同一个绑定实现（语义是�
  * 这一轮出现过「后端有 /graph 的 ended 字段、前端没调，于是整块内容静默消失」。
  * 两种都不会报错，只能靠人发现。
  *
- * 所以在测试里直接读两个源码文件比对：后端注册的每条路由，
- * 前端那个文件里必须出现同名路径。
+ * 面板与桌面受管代理分别消费不同接口，逐一核对调用方源码。
  */
 test('对齐：后端每条路由在前端都有入口', async () => {
   const { readFileSync } = await import('node:fs');
@@ -1211,8 +1210,10 @@ test('对齐：后端每条路由在前端都有入口', async () => {
   const client = [
     readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8'),
     readFileSync(new URL('../client/src/shared/api.js', import.meta.url), 'utf8'),
+    readFileSync(new URL('../client/src/shared/component-updates.js', import.meta.url), 'utf8'),
     readFileSync(new URL('../client/src/app/product-routes.js', import.meta.url), 'utf8'),
   ].join('\n');
+  const proxy = readFileSync(new URL('../../deepseek-harness/apps/desktop/src/roost-web-proxy.ts', import.meta.url), 'utf8');
 
   /**
    * 面板上**故意没有入口**的路由。
@@ -1246,7 +1247,8 @@ test('对齐：后端每条路由在前端都有入口', async () => {
   const routes = [...host.matchAll(/route\('(\/[a-z/-]+)'/g)].map((m) => m[1]);
   assert.ok(routes.length >= 30, `只解析到 ${routes.length} 条路由，正则可能失效了`);
 
-  const missing = routes.filter((p) => !client.includes(`'${p}`) && !NO_PANEL_ENTRY.includes(p));
+  const missing = routes.filter((p) => !client.includes(`'${p}`)
+    && !proxy.includes(`'/roost/api${p}'`) && !NO_PANEL_ENTRY.includes(p));
   assert.deepEqual(missing, [], `这些后端路由前端没有入口：${missing.join('、')}`);
 });
 
@@ -1256,6 +1258,7 @@ test('对齐：前端调用的每个路径后端都存在', async () => {
   const client = [
     readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8'),
     readFileSync(new URL('../client/src/shared/api.js', import.meta.url), 'utf8'),
+    readFileSync(new URL('../client/src/shared/component-updates.js', import.meta.url), 'utf8'),
   ].join('\n');
 
   /**
@@ -2563,6 +2566,125 @@ test('路由：model.set 的四个入口各改各的，互不串台', async () =
   assert.deepEqual(g2.json.defaultSel, {});
   assert.equal(g2.json.byChat.g1, undefined, '删掉的键不能被深合并合回来');
   off?.();
+});
+
+test('路由：DeepSeek 官方 API 凭据变更后立即刷新目录，默认模型可保存并读回', async () => {
+  const handlers = new Map();
+  const provider = 'deepseek-official';
+  const model = 'deepseek-flash';
+  let configured = false;
+  const llm = {
+    listProviders: () => [{ id: 'other' }, { id: provider }],
+    listModels: async (id) => id === 'other'
+      ? [{ provider: id, id: 'existing', name: 'Other' }]
+      : configured ? [{ provider, id: model, name: 'DeepSeek Flash' }] : [],
+    resolveModelInfo: async () => ({ reasoning: { efforts: [{ id: 'high' }] } }),
+  };
+  const { call, off } = await bootHost({}, {
+    noConfig: true,
+    ctx: {
+      get: (name) => name === 'llm' ? llm : null,
+      on(event, listener) {
+        handlers.set(event, listener);
+        return () => handlers.delete(event);
+      },
+    },
+  });
+  try {
+    const list = async () => (await modelOp(call, 'model.list')).json;
+    assert.deepEqual((await list()).list.map(item => item.provider), ['other']);
+    assert.equal((await list()).cached, true);
+    configured = true;
+    handlers.get('credentials/reference-updated')('DEEPSEEK_API_KEY');
+    const updated = await list();
+    assert.equal(updated.cached, false);
+    assert.deepEqual(updated.list.map(item => item.provider), ['other', provider]);
+    assert.equal(updated.list[1].model, model);
+    const selection = { provider, model, reasoningEffort: 'high' };
+    const { revision } = (await modelOp(call, 'model.get')).json;
+    const saved = await modelOp(call, 'model.set', { default: selection, __revision: revision });
+    assert.equal(saved.json.ok, true);
+    const state = (await modelOp(call, 'model.get')).json;
+    assert.deepEqual(state.defaultSel, selection);
+    assert.deepEqual(state.effective, selection);
+    assert.equal(state.revision, saved.json.revision);
+    configured = false;
+    handlers.get('credentials/record-updated')('test-record');
+    assert.deepEqual((await list()).list.map(item => item.provider), ['other']);
+    for (const event of ['llm/adapters-updated', 'llm/models-updated', 'settings/document-updated']) {
+      assert.equal((await list()).cached, true);
+      handlers.get(event)();
+      assert.equal((await list()).cached, false, event);
+    }
+  } finally {
+    off?.();
+  }
+});
+
+test('旧私聊在原会话按 Roost 选择切换模型，选择失败时不使用上次网关', async () => {
+  const sid = 'offline-private-session';
+  const gateway = { provider: 'gateway', model: 'previous' };
+  const official = { provider: 'deepseek-official', model: 'deepseek-flash' };
+  let current = gateway;
+  let fail = false;
+  const selected = [];
+  // The real /selftest route calls agentFor with a c2c chat. Stop the fake
+  // agent at mount, before tool registration or any provider I/O.
+  const agent = {
+    model: {
+      current: () => current,
+      select(choice) {
+        if (fail) throw new Error('offline selection failed');
+        selected.push(choice);
+        current = choice;
+      },
+    },
+    get ctx() { throw new Error('offline mount'); },
+  };
+  const { call, off } = await bootHost({ model: { default: official } }, {
+    sessions: { selftest: { sessionId: sid, kind: 'c2c', title: '自测', preset: 'roost-private' } },
+    ctx: {
+      get: name => name === 'agentDefaultModel' ? { currentSelection: () => gateway } : null,
+      agents: { list: () => [], get: id => id === sid ? agent : null },
+    },
+  });
+  const nextTurn = async () => (await call('/selftest', { method: 'POST' })).json;
+  const save = async arg => assert.equal((await modelOp(call, 'model.set', arg)).json.ok, true);
+  try {
+    await nextTurn();
+    assert.equal(current.provider, official.provider);
+    await nextTurn();
+    assert.equal(selected.length, 1, 'same session and same choice skip redundant selection');
+    current = gateway;
+    await nextTurn();
+    assert.equal(current.provider, official.provider, 'a stale session cannot override the explicit route');
+    await save({ kind: 'c2c', ...gateway });
+    await nextTurn();
+    assert.equal(current.provider, gateway.provider);
+    await save({ kind: 'c2c', chatId: 'selftest', ...official });
+    fail = true;
+    assert.match((await nextTurn()).message, /所选模型未能应用/);
+    fail = false;
+    await nextTurn();
+    assert.equal(current.provider, official.provider, 'retry uses the original session');
+    await save({ chatId: 'selftest', off: true });
+    await nextTurn();
+    assert.equal(current.provider, gateway.provider);
+    await save({ kind: 'c2c', off: true });
+    await nextTurn();
+    assert.equal(current.provider, official.provider);
+    await save({ default: { off: true } });
+    await nextTurn();
+    assert.equal(current.provider, gateway.provider, 'clearing the last explicit choice restores DSH');
+    current = { provider: 'manual', model: 'picked-in-dsh' };
+    await nextTurn();
+    assert.equal(current.provider, 'manual', 'inherited sessions preserve manual DSH selections');
+    await save({ default: official });
+    await nextTurn();
+    assert.equal(current.provider, official.provider);
+  } finally {
+    off?.();
+  }
 });
 
 test('路由：宿主没有 ctx.llm 时清单给一句人话，不是 500', async () => {

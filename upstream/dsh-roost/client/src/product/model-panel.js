@@ -142,6 +142,16 @@ function modelLabel(item) {
   return String(item?.name || item?.model || '')
 }
 
+function providerLabel(provider) {
+  if (provider === 'deepseek-official') return 'DeepSeek 官方 API'
+  if (provider === 'deepseek-account') return 'DeepSeek 账号'
+  return provider || '未知供应商'
+}
+
+function selectionLabel(item) {
+  return `${modelLabel(item)} · ${providerLabel(item.provider)}`
+}
+
 function effortHint(capability) {
   if (!capability) return '能力未知；保存时会保留现有的思考强度。'
   if (capability.reasoning === null) {
@@ -173,6 +183,7 @@ export function createModelPanel(React, uiDeps = {}) {
     services,
     compact = false,
     onResult = null,
+    wizardSaveRef = null,
   }) {
     const [info, setInfo] = React.useState(null)
     const [catalog, setCatalog] = React.useState({ status: 'loading', list: [], error: '', checkedAt: 0 })
@@ -186,6 +197,7 @@ export function createModelPanel(React, uiDeps = {}) {
       checkedAt: 0,
     })
     const [loadBusy, setLoadBusy] = React.useState(false)
+    const [settingsChanged, setSettingsChanged] = React.useState(false)
     const [busy, setBusy] = React.useState('')
     const [error, setError] = React.useState('')
     const [selectionValue, setSelectionValue] = React.useState('')
@@ -209,6 +221,8 @@ export function createModelPanel(React, uiDeps = {}) {
     const defaultSaveGeneration = React.useRef(0)
     const defaultRowOwnerRef = React.useRef(null)
     const loadGenerationRef = React.useRef(0)
+    const saveProblemRef = React.useRef('')
+    const wizardWriteRef = React.useRef(null)
     const loadPreserveRef = React.useRef({
       hasInfo: false,
       defaultDirty: false,
@@ -216,12 +230,15 @@ export function createModelPanel(React, uiDeps = {}) {
       globalEffortDirty: false,
     })
 
-    const load = React.useCallback(async ({ defaultSelection } = {}) => {
+    const load = React.useCallback(async ({ defaultSelection, refresh = false } = {}) => {
       const loadGeneration = ++loadGenerationRef.current
-      const capture = requestScope?.capture?.('models:selection', { timeoutMs: 15000 })
+      const readbackOnly = defaultSelection !== undefined
+      // The catalog has its own 30 s read timeout. A slower provider must not
+      // cancel an otherwise successful model.get and block all model writes.
+      const capture = requestScope?.capture?.('models:selection', { timeoutMs: 31000 })
       setLoadBusy(true)
       try {
-        setCatalog((current) => ({ ...current, status: 'loading' }))
+        if (!readbackOnly) setCatalog((current) => ({ ...current, status: 'loading' }))
         setModelRead((current) => ({
           ...current,
           status: 'loading',
@@ -235,12 +252,12 @@ export function createModelPanel(React, uiDeps = {}) {
             key: 'models:model-get',
             timeoutMs: 15000,
           }),
-          api.models.list({ refresh: false }, {
+          readbackOnly ? null : api.models.list({ refresh }, {
             signal: capture?.signal,
             key: 'models:model-list',
             timeoutMs: 30000,
           }),
-          api.get('/chats', {
+          compact || readbackOnly ? null : api.get('/chats', {
             signal: capture?.signal,
             key: 'models:chats',
           }),
@@ -274,7 +291,7 @@ export function createModelPanel(React, uiDeps = {}) {
               message: '读取模型设置超时，请重新读取后重试。',
               checkedAt: Date.now(),
             })
-            setCatalog((current) => ({
+            if (!readbackOnly) setCatalog((current) => ({
               ...current,
               status: current.list.length ? 'stale' : 'error',
               error: '读取模型目录超时，请重新读取。',
@@ -313,20 +330,26 @@ export function createModelPanel(React, uiDeps = {}) {
             ? keyOf(defaultSelection)
             : preserve.hasInfo && preserve.defaultDirty
               ? current
-              : current || keyOf(getValue.defaultSel))
+              : keyOf(getValue.defaultSel))
           setEffortValue((current) => defaultSelection !== undefined
             ? String(defaultSelection?.reasoningEffort || '')
             : preserve.hasInfo && preserve.defaultDirty
               ? current
-              : current || String(getValue.defaultSel?.reasoningEffort || ''))
+              : String(getValue.defaultSel?.reasoningEffort || ''))
           setGlobalEffortValue((current) => preserve.hasInfo && preserve.globalEffortDirty
             ? current
-            : current || String(getValue.effort || ''))
+            : String(getValue.effort || ''))
           setKindValue((current) => preserve.hasInfo && preserve.kindDirty
             ? current
-            : current || keyOf(getValue.byKindAll?.[kindScope]))
+            : keyOf(getValue.byKindAll?.[kindScope]))
         }
         if (getOk && getRevision) {
+          if (refresh) {
+            saveProblemRef.current = ''
+            setError('')
+            setSaveState(null)
+            setDefaultRowStates({})
+          }
           setModelRead({
             status: 'ready',
             tone: 'info',
@@ -357,14 +380,14 @@ export function createModelPanel(React, uiDeps = {}) {
             checkedAt,
           })
         }
-        if (listOutcome.kind === 'ok' && listValue && listValue.ok !== false) {
+        if (!readbackOnly && listOutcome.kind === 'ok' && listValue && listValue.ok !== false) {
           setCatalog({
             status: 'ready',
             list: Array.isArray(listValue.list) ? listValue.list : [],
             error: '',
             checkedAt: Number(listValue.at) || Date.now(),
           })
-        } else {
+        } else if (!readbackOnly) {
           setCatalog((current) => ({
             ...current,
             status: current.list.length ? 'stale' : 'error',
@@ -378,7 +401,7 @@ export function createModelPanel(React, uiDeps = {}) {
         ) {
           setChats(chatsValue.chats)
           setChatsError('')
-        } else {
+        } else if (!compact && !readbackOnly) {
           setChatsError(messageOf(chatsResult, '会话列表读取失败；稍后可重新读取'))
         }
         return {
@@ -427,7 +450,24 @@ export function createModelPanel(React, uiDeps = {}) {
         capture?.complete?.()
         if (loadGeneration === loadGenerationRef.current) setLoadBusy(false)
       }
-    }, [api, requestScope, kindScope])
+    }, [api, requestScope, kindScope, compact])
+
+    const reload = () => load({ refresh: true })
+
+    React.useEffect(() => {
+      const adapters = services?.navigationAdapters
+      if (typeof adapters?.subscribeSettingsClosed !== 'function') return undefined
+      return adapters.subscribeSettingsClosed(() => setSettingsChanged(true))
+    }, [services?.navigationAdapters])
+
+    // DSH's provider editor lives in a same-window modal. Window focus never
+    // changes. Refresh its credential-gated catalog once after it closes,
+    // deferring while a save or a manual connectivity test owns the panel.
+    React.useEffect(() => {
+      if (!settingsChanged || busy) return
+      setSettingsChanged(false)
+      void load({ refresh: true })
+    }, [busy, load, settingsChanged])
 
     React.useEffect(() => {
       void load()
@@ -445,10 +485,6 @@ export function createModelPanel(React, uiDeps = {}) {
         requestScope?.cancel?.(`models:default-row-owner:${owner.generation}`)
       }
     }, [requestScope])
-
-    React.useEffect(() => {
-      setKindValue((current) => current || keyOf(info?.byKindAll?.[kindScope]))
-    }, [info, kindScope])
 
     React.useEffect(() => {
       testRequestGeneration.current += 1
@@ -483,17 +519,20 @@ export function createModelPanel(React, uiDeps = {}) {
     const rowDefaultBlockedByOtherWrite = Boolean(
       busy && !busy.startsWith('default-row:') && busy !== 'test',
     )
-    const defaultEditDisabled = Boolean(rowDefaultBusyKey)
+    const defaultEditDisabled = !info
+      || Boolean(rowDefaultBusyKey)
       || rowDefaultBlockedByOtherWrite
       || Boolean(pendingDefaultRow)
-    const effective = info?.effective || info?.global || null
+    const effective = keyOf(info?.effective) ? info.effective : defaultBaseline || info?.global || null
+    const inheritedSelection = keyOf(info?.global) ? info.global : !defaultBaseline ? effective : null
+    const draftTarget = currentSelection || inheritedSelection
     const effectiveKey = keyOf(effective)
     const effectiveCapability = catalog.list.find((item) => keyOf(item) === effectiveKey) || null
     const modelRevision = String(info?.revision || '')
     const modelReadBlocksWrite = modelRead.status === 'loading'
       || modelRead.status === 'error'
       || modelRead.status === 'incomplete'
-    const modelWritesBlocked = !modelRevision || modelReadBlocksWrite
+    const modelWritesBlocked = !modelRevision || modelReadBlocksWrite || Boolean(saveProblemRef.current)
     const revisionUnavailableMessage = modelRead.status === 'error'
       || modelRead.status === 'incomplete'
       ? modelRead.message
@@ -503,26 +542,26 @@ export function createModelPanel(React, uiDeps = {}) {
     const efforts = Array.isArray(currentCapability?.reasoning?.efforts)
       ? currentCapability.reasoning.efforts
       : []
-    const inheritedEffort = String(info?.effort || info?.defaultSel?.reasoningEffort || '')
+    const inheritedEffort = String(info?.effort || (!currentSelection && inheritedSelection?.reasoningEffort) || '')
     const displayEffort = effortValue || inheritedEffort
-    const selectedReasoning = currentCapability?.reasoning === null
-      ? 'unknown-capability-preserved'
-      : efforts.length
-        ? displayEffort || '模型默认'
-        : displayEffort ? `${displayEffort}（能力目录未确认）` : '模型默认（能力未知）'
     const currentTargetFingerprint = modelTargetFingerprint(
-      currentSelection || effective,
+      draftTarget,
       displayEffort,
       catalog.checkedAt,
     )
     const options = React.useMemo(() => {
-      const result = [{ value: '', label: '跟随 DSH 全局默认' }]
+      const result = [{
+        value: '',
+        label: keyOf(inheritedSelection)
+          ? `跟随 DSH · ${selectionLabel(inheritedSelection)}`
+          : '跟随 DSH 全局默认',
+      }]
       for (const item of catalog.list) {
         const value = keyOf(item)
         if (!value) continue
         result.push({
           value,
-          label: `${modelLabel(item)}${item.provider ? ` · ${item.provider}` : ''}`,
+          label: selectionLabel(item),
         })
       }
       for (const value of [
@@ -532,22 +571,28 @@ export function createModelPanel(React, uiDeps = {}) {
         effectiveKey,
       ]) {
         if (value && !result.some((item) => item.value === value)) {
-          result.push({ value, label: `${splitKey(value)?.model || value}（未在清单中找到）` })
+          result.push({ value, label: `${selectionLabel(splitKey(value))}（未在清单中找到）` })
         }
       }
       return result
-    }, [catalog.list, chatValue, effectiveKey, kindValue, selectionValue])
+    }, [catalog.list, chatValue, effectiveKey, inheritedSelection, kindValue, selectionValue])
 
-    const perform = async (id, action, success) => {
+    const perform = async (id, action, success, defaultSelection) => {
       setBusy(id)
       setError('')
+      const readGeneration = loadGenerationRef.current
+      const blockRepeat = (message) => {
+        if (id === 'default') saveProblemRef.current = message
+        setError(message)
+      }
       try {
         const result = await action()
+        if (loadGenerationRef.current !== readGeneration) return null
         const value = payloadOf(result)
         const outcome = outcomeOf(result)
         if (outcome.kind === 'conflict') {
           setSaveState({ tone: 'bad', label: '设置已在别处更新' })
-          setError(`${messageOf(result, '模型设置已在别处更新')}。当前修改仍保留；请先重新读取，再确认保存。`)
+          blockRepeat(`${messageOf(result, '模型设置已在别处更新')}。当前修改仍保留，请先重新读取，再确认保存。`)
           return null
         }
         if (outcome.kind !== 'ok' || value?.ok === false) {
@@ -558,15 +603,24 @@ export function createModelPanel(React, uiDeps = {}) {
             tone: 'bad',
             label: uncertain ? '结果待确认' : `${success}失败`,
           })
-          setError(uncertain
-            ? `${outcome.message || value?.message || `${success}未确认`}。保存可能已经提交，修改仍保留；请先“重新读取”核对，不要直接重复保存。`
-            : value?.message || messageOf(result, `${success}失败`))
+          if (uncertain) {
+            blockRepeat(`${outcome.message || value?.message || '结果未确认'}。保存可能已经提交，请先重新读取并核对。`)
+          } else {
+            setError(value?.message || messageOf(result, '模型设置保存失败'))
+          }
+          return null
+        }
+        setSaveState({ tone: 'info', label: '正在核对保存结果' })
+        const refreshed = await load({ defaultSelection })
+        if (defaultSelection !== undefined
+          && (!refreshed.getOk || !refreshed.modelRevision || !refreshed.defaultSelectionMatched)) {
+          setSaveState({ tone: 'stale', label: '默认模型待确认' })
+          blockRepeat('提交后未能确认默认模型与选择一致。请重新读取并核对，不会自动重复保存。')
           return null
         }
         setSaveState({ tone: 'good', label: success })
-        await load()
         let refreshedStatus = null
-        if (typeof services?.desktopStatus?.refresh === 'function') {
+        if (!compact && typeof services?.desktopStatus?.refresh === 'function') {
           try {
             refreshedStatus = await services.desktopStatus.refresh({
               key: `models:after-save:${id}`,
@@ -577,6 +631,10 @@ export function createModelPanel(React, uiDeps = {}) {
         }
         onResult?.(value, refreshedStatus)
         return value
+      } catch {
+        setSaveState({ tone: 'stale', label: '结果待确认' })
+        blockRepeat('未能确认保存结果，请重新读取并核对。')
+        return null
       } finally {
         setBusy('')
       }
@@ -584,7 +642,7 @@ export function createModelPanel(React, uiDeps = {}) {
 
     const saveDefault = async (rowTarget = null, { row = false } = {}) => {
       if (modelWritesBlocked) {
-        const message = revisionUnavailableMessage
+        const message = saveProblemRef.current || revisionUnavailableMessage
         const rowKey = keyOf(rowTarget)
         if (row && rowKey) {
           setDefaultRowStates((current) => ({
@@ -798,6 +856,7 @@ export function createModelPanel(React, uiDeps = {}) {
             timeoutMs: 15000,
           }),
         selection ? '默认模型已保存' : '已改回跟随 DSH',
+        selection,
       )
       if (result) {
         formDirtyRef.current.default = false
@@ -895,8 +954,7 @@ export function createModelPanel(React, uiDeps = {}) {
 
     const testSelection = async (targetOverride = null, effortOverride = '') => {
       const target = targetOverride
-        || currentSelection
-        || (effective?.provider && effective?.model ? effective : null)
+        || (keyOf(draftTarget) ? draftTarget : null)
       if (!target) {
         setError('没有可测试的模型')
         return
@@ -1090,7 +1148,27 @@ export function createModelPanel(React, uiDeps = {}) {
       formDirtyRef.current.effort = false
     }
 
+    const saveWizard = async () => {
+      if (saveProblemRef.current) return { ok: false, message: saveProblemRef.current }
+      if (modelWritesBlocked) return { ok: false, message: revisionUnavailableMessage }
+      if (busy || settingsChanged || loadBusy) {
+        return { ok: false, message: '正在更新模型设置，请稍后再继续。' }
+      }
+      if (manualTarget.provider || manualTarget.model) {
+        return { ok: false, message: '请先应用手填目标，或清空手填内容后继续。' }
+      }
+      if (!keyOf(draftTarget)) {
+        return { ok: false, message: '请先配置供应商并选择模型，或暂时跳过这一步。' }
+      }
+      if (!defaultDirty) return { ok: true }
+      const saved = await saveDefault()
+      return saved
+        ? { ok: true }
+        : { ok: false, message: saveProblemRef.current || '未能保存默认模型，请检查本步提示。' }
+    }
+
     formActionsRef.current = {
+      saveWizard,
       saveDefault,
       saveEffort,
       saveKind,
@@ -1100,6 +1178,21 @@ export function createModelPanel(React, uiDeps = {}) {
       discardChat,
       discardGlobalEffort,
     }
+    React.useEffect(() => {
+      if (!compact || !wizardSaveRef) return undefined
+      const save = () => {
+        if (wizardWriteRef.current) return wizardWriteRef.current
+        const pending = formActionsRef.current.saveWizard().finally(() => {
+          if (wizardWriteRef.current === pending) wizardWriteRef.current = null
+        })
+        wizardWriteRef.current = pending
+        return pending
+      }
+      wizardSaveRef.current = save
+      return () => {
+        if (wizardSaveRef.current === save) wizardSaveRef.current = null
+      }
+    }, [compact, wizardSaveRef])
     const formDirtyRef = React.useRef({})
     formDirtyRef.current = {
       default: defaultDirty,
@@ -1145,8 +1238,20 @@ export function createModelPanel(React, uiDeps = {}) {
       const sameAsBaseline = `${provider}::${model}` === defaultBaselineKey
       setSelectionValue(`${provider}::${model}`)
       setEffortValue(sameAsBaseline ? defaultEffortBaseline : '')
+      if (compact) setManualTarget({ provider: '', model: '' })
       setTestState(null)
       setError('')
+    }
+
+    const openSettings = async () => {
+      try {
+        const opened = await services.navigation.openModelSettings(services.navigationAdapters)
+        if (opened === false || (opened && typeof opened === 'object' && outcomeOf(opened).kind !== 'ok')) {
+          setError('未能打开供应商设置，请从 DSH 系统设置进入“模型”。')
+        }
+      } catch {
+        setError('未能打开供应商设置，请从 DSH 系统设置进入“模型”。')
+      }
     }
 
     const exceptions = Object.entries(info?.byChat || {})
@@ -1173,26 +1278,22 @@ export function createModelPanel(React, uiDeps = {}) {
                     : '读取时间未知'),
                 h(Button, {
                   busy: loadBusy,
-                  onClick: () => void load(),
+                  onClick: reload,
                 }, '重新读取模型设置'))))
         : null,
       error ? h(Notice, { tone: 'bad', title: '模型设置需要处理' }, error) : null,
-      h(Notice, { tone: 'info', title: '供应商与凭据由 DSH 模型设置管理' },
-        h('div', { className: 'rpp-row-between' },
-          h('span', null, '本页只负责 Roost 默认模型、会话继承和思考强度。未知能力会保留现有设置。'),
+      compact
+        ? h('div', { className: 'rpp-row-between' },
           typeof services?.navigation?.openModelSettings === 'function'
-            ? h(Button, {
-                onClick: async () => {
-                  const opened = await services.navigation.openModelSettings()
-                  if (opened === false) setError('DSH 没有打开模型设置；请从系统设置进入“模型”。')
-                },
-              }, '打开 DSH 供应商设置')
-            : h(Status, { tone: 'unknown' }, 'DSH 模型设置入口暂不可用'))),
-      h(Section, {
+            ? h(Button, { onClick: openSettings, disabled: Boolean(busy) }, '打开供应商与凭据设置')
+            : h(Status, { tone: 'unknown' }, 'DSH 模型设置入口暂不可用'),
+          h(Button, { icon: 'refresh', busy: loadBusy, disabled: Boolean(busy), onClick: reload }, '重新读取目录'))
+        : null,
+      !compact ? h(Section, {
         index: '01',
         title: '当前生效值',
         description: '读取顺序由 Roost 服务计算：会话 > 用途 > Roost 默认 > DSH 全局。',
-        actions: h(Button, { busy: loadBusy, onClick: () => void load() }, '重新读取'),
+        actions: h(Button, { busy: loadBusy, disabled: Boolean(busy), onClick: reload }, '重新读取'),
       },
         h('div', { className: 'rpp-surface rpp-card' },
           h('div', { className: 'rpp-grid' },
@@ -1220,15 +1321,20 @@ export function createModelPanel(React, uiDeps = {}) {
             }, effectiveKey ? '有可解析的生效模型' : '尚无生效模型'),
             effectiveCapability
               ? h(Status, { tone: 'info' }, effortHint(effectiveCapability))
-              : h(Status, { tone: 'unknown' }, '能力信息暂未读取'))),
+              : h(Status, { tone: 'unknown' }, '能力信息暂未读取'))) : null,
       h(Section, {
-        index: '02',
+        index: compact ? '' : '02',
         title: '默认模型与思考强度',
-        description: '保存只提交此处变化的 Roost 选择；不会改写供应商凭据或未知设置字段。',
+        description: compact
+          ? '关闭供应商设置后自动更新目录。点击“下一步”会保存当前选择，不会自动调用模型。'
+          : '仅保存 Roost 选择。关闭 DSH 供应商设置后会自动更新目录。',
       },
         h('div', { className: 'rpp-surface rpp-card rpp-stack' },
+          catalog.error
+            ? h(Notice, { tone: 'warn', title: '模型目录暂不可用' }, catalog.error)
+            : null,
           h('div', { className: 'rpp-grid' },
-            h(Field, { label: '默认模型', hint: '当前值不在清单时仍可显示并保留。' },
+            h(Field, { label: '默认模型', hint: '使用 API Key 时请选择标有“DeepSeek 官方 API”的模型。' },
               h('select', {
                 className: 'rpp-select',
                 value: selectionValue,
@@ -1245,19 +1351,19 @@ export function createModelPanel(React, uiDeps = {}) {
                 key: item.value || 'none',
                 value: item.value,
               }, item.label)))),
-            h(Field, { label: '思考强度', hint: effortHint(currentCapability) },
+            h(Field, { label: '思考强度', hint: currentSelection ? effortHint(currentCapability) : '跟随 DSH 时沿用其默认值。' },
               h('select', {
                 className: 'rpp-select',
                 value: effortValue,
-                disabled: defaultEditDisabled,
+                disabled: defaultEditDisabled || !currentSelection,
                 onChange: (event) => setEffortValue(event.target.value),
               },
-                h('option', { value: '' }, '不指定 / 清除 Roost 单独思考强度'),
+                h('option', { value: '' }, '使用默认值'),
                 efforts.map((effort) => h('option', { key: effort, value: effort }, effort)),
                 effortValue && !efforts.includes(effortValue)
                   ? h('option', { value: effortValue }, `${effortValue}（能力未确认，按显式值）`)
                   : null)),
-            h(Field, {
+            !compact ? h(Field, {
               label: '全局思考强度',
               hint: '独立于模型选择；留空表示不指定。',
             },
@@ -1268,30 +1374,33 @@ export function createModelPanel(React, uiDeps = {}) {
                 spellCheck: false,
                 placeholder: '例如 low / high / max，或留空',
                 onChange: (event) => setGlobalEffortValue(event.target.value),
-              }))),
+              })) : null),
           h('div', { className: 'rpp-row' },
-            h(Button, {
+            !compact ? h(Button, {
               variant: 'primary',
               busy: busy === 'default',
               disabled: modelWritesBlocked
+                || Boolean(busy)
                 || !defaultDirty
                 || Boolean(rowDefaultBusyKey)
                 || Boolean(pendingDefaultRow),
               onClick: () => saveDefault(),
-            }, defaultDirty ? '保存默认模型与思考强度' : '默认选择未修改'),
-            h(Button, {
+            }, defaultDirty ? '保存默认模型与思考强度' : '默认选择未修改') : null,
+            !compact ? h(Button, {
               busy: busy === 'effort',
-              disabled: modelWritesBlocked || !globalEffortDirty || Boolean(rowDefaultBusyKey),
+              disabled: modelWritesBlocked || !globalEffortDirty || Boolean(busy),
               onClick: saveEffort,
-            }, globalEffortDirty ? '保存全局思考强度' : '全局思考强度未修改'),
+            }, globalEffortDirty ? '保存全局思考强度' : '全局思考强度未修改') : null,
             h(Button, {
               busy: busy === 'test' && testingFingerprint === currentTargetFingerprint,
-              disabled: busy === 'test' || !(currentSelection || effective?.provider),
+              disabled: Boolean(busy) || !keyOf(draftTarget) || loadBusy,
               title: '会真实请求模型，可能消耗少量额度；只验证连通，不验证思考强度',
               onClick: () => testSelection(null, effortValue || inheritedEffort),
             }, '连通测试当前模型（可能计费）')),
           h('div', { className: 'rpp-row' },
-            h(Status, { tone: saveState?.tone || 'unknown' }, saveState?.label || '保存状态未变化'),
+            saveState || !compact
+              ? h(Status, { tone: saveState?.tone || 'unknown' }, saveState?.label || '保存状态未变化')
+              : null,
             currentTestState
               ? h(Status, {
                   tone: currentTestState.tone,
@@ -1309,7 +1418,7 @@ export function createModelPanel(React, uiDeps = {}) {
                 + ` · 测试时思考强度 ${testState.effort || '未指定'}`
                 + ` · ${formatterDate(testState.checkedAt)}`)
             : null)),
-      h(Section, {
+      !compact ? h(Section, {
         index: '03',
         title: '用途模型',
         description: '清空选择表示恢复继承；不会把当前继承值复制成新例外。',
@@ -1348,8 +1457,8 @@ export function createModelPanel(React, uiDeps = {}) {
                     variant: 'danger',
                     onClick: () => applyKindScope(pendingKindScope.scope, pendingKindScope.value),
                   }, '放弃并切换')))
-            : null)),
-      h(Section, {
+            : null)) : null,
+      !compact ? h(Section, {
         index: '04',
         title: '会话例外',
         description: '只有点击保存才会改变目标会话。',
@@ -1361,7 +1470,7 @@ export function createModelPanel(React, uiDeps = {}) {
                   h('div', null, chatsError),
                   h(Button, {
                     busy: loadBusy,
-                    onClick: () => void load(),
+                    onClick: reload,
                   }, '重新读取会话与模型设置')))
             : null,
           h('div', { className: 'rpp-grid' },
@@ -1386,7 +1495,7 @@ export function createModelPanel(React, uiDeps = {}) {
               }, options.map((item) => h('option', {
                 key: item.value || 'inherit-chat',
                 value: item.value,
-              }, item.value ? item.label : '恢复继承')))),
+              }, item.value ? item.label : '恢复继承'))))),
           h('div', { className: 'rpp-row' },
             h(Button, {
               variant: 'primary',
@@ -1421,12 +1530,13 @@ export function createModelPanel(React, uiDeps = {}) {
                     disabled: modelWritesBlocked || Boolean(rowDefaultBusyKey),
                     onClick: () => removeChat(id),
                   }, '移除'))))
-            : h(Empty, { title: '还没有会话例外' }))),
-      h(Section, {
+            : h(Empty, { title: '还没有会话例外' }))) : null,
+      h(compact ? 'details' : Section, compact ? {} : {
         index: '05',
-        title: compact ? '模型目录' : '可用模型与测试',
+        title: '可用模型与测试',
         description: '目录失败时可手填受校验的供应商和模型名称；测试只在用户点击后执行，并与目标、思考强度和能力目录版本绑定。',
       },
+        compact ? h('summary', { className: 'rpp-note' }, '目录缺少目标时手填模型') : null,
         h('div', { className: 'rpp-surface rpp-card rpp-stack' },
           h('div', { className: 'rpp-grid' },
             h(Field, {
@@ -1465,11 +1575,13 @@ export function createModelPanel(React, uiDeps = {}) {
                 || !validManualTarget(manualTarget.provider, manualTarget.model),
               onClick: applyManualTarget,
             }, '使用手填目标'),
-            h(Button, {
+            !compact ? h(Button, {
               variant: 'quiet',
-              onClick: load,
-            }, '重新读取目录'))),
-        catalog.list.length
+              busy: loadBusy,
+              disabled: Boolean(busy),
+              onClick: reload,
+            }, '重新读取目录') : null)),
+        compact ? null : catalog.list.length
           ? h('div', { className: 'rpp-surface rpp-list' },
               catalog.list.map((item) => {
                 const value = keyOf(item)
@@ -1491,7 +1603,7 @@ export function createModelPanel(React, uiDeps = {}) {
                   h('div', { className: 'rpp-list-row-main' },
                     h('div', { className: 'rpp-list-row-title' }, modelLabel(item)),
                     h('div', { className: 'rpp-list-row-meta' },
-                      `${item.provider || '未知供应商'} · ${itemEfforts.length ? `思考强度 ${itemEfforts.join('/')}` : item.reasoning === null ? '思考强度能力未知' : '思考强度未知'}`
+                      `${providerLabel(item.provider)} · ${item.model} · ${itemEfforts.length ? `思考强度 ${itemEfforts.join('/')}` : item.reasoning === null ? '思考强度能力未知' : '思考强度未知'}`
                       + ` · ${item.vision === true ? '支持图片' : item.vision === false ? '不支持图片' : '图片能力未知'}`)),
                   h('div', {
                     className: 'rpp-model-row-actions',
@@ -1571,8 +1683,7 @@ export function createModelPanel(React, uiDeps = {}) {
                             : null))
                     : null)
               }))
-          : h(Empty, { title: catalog.status === 'loading' ? '正在读取模型目录' : '模型目录为空' },
-              catalog.error ? h('div', { className: 'rpp-error' }, catalog.error) : null))))
+          : h(Empty, { title: catalog.status === 'loading' ? '正在读取模型目录' : '模型目录为空' })))
   }
 
   return {

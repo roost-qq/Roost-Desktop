@@ -121,8 +121,8 @@ test('接线：DEFAULTS 有 model.byChat；applyDefaultModel 用纯函数 + 官�
   assert.match(block, /cfg\.model\?\.effort/, '某一级没写 effort 时用全局思考强度兜底');
   assert.match(block, /agent\?\.model\?\.select/, '官方入口优先');
   assert.match(block, /remote\?\.selectModel/, '桌面版旧接口作回退');
-  assert.match(src, /applyDefaultModel\(sid, chat\.chatId, chat\.kind\)/);
-  assert.match(src, /applyDefaultModel\(newSid, chat\.chatId, chat\.kind\)/);
+  assert.match(src, /applyDefaultModel\(sid, chat\.chatId, chat\.kind, agent\)/);
+  assert.match(src, /applyDefaultModel\(newSid, chat\.chatId, chat\.kind, agent\)/);
 });
 
 test('E10：quick 有 model.get / model.set，写 byChat 用整体替换并清缓存', () => {

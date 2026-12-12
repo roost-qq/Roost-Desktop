@@ -29,6 +29,10 @@ import { loadGlobalConfig } from './config.js';
 import { checkTrust, resolveTrust, normalizeText, blockReason } from './trust.js';
 
 const log = createLogger('update');
+const MANAGED_UPDATE_MESSAGE = 'Roost Desktop 统一管理核心。版本提醒只供参考，受管模式不允许自行安装、更新或恢复框架核心。';
+function desktopManaged() {
+  return process.env.ROOST_DESKTOP_MANAGED === '1';
+}
 
 /** 仓库归属常量在 ./repo.js，换成自己的 fork 就改那里 */
 
@@ -252,6 +256,9 @@ async function fetchTreeSha256(version) {
  *   （一个把 mtime 拨到未来、另一个正好读到，于是「正常时不提示重启」假失败）。
  */
 export async function checkUpdate({ pkgPath } = {} as any) {
+  if (desktopManaged()) {
+    return { ok: false, managed: true, skipped: 'desktop_managed', error: MANAGED_UPDATE_MESSAGE };
+  }
   const needsRestart = await updatedButNotRestarted(pkgPath);
   const r = await checkUpdateCore();
   // 有新版本才值得多跑一次网络请求
@@ -261,6 +268,16 @@ export async function checkUpdate({ pkgPath } = {} as any) {
     r.sumsTrust = info.trust;
   }
   return { ...r, needsRestart };
+}
+
+/**
+ * Desktop only needs a release number. Keep this read-only path separate from
+ * checkUpdate(), whose result can be consumed by the automatic installer.
+ * A repository with no release (HTTP 404) has no comparable upstream version.
+ */
+export async function readFrameworkRelease() {
+  const result = await checkUpdateCore(true);
+  return result?.ok && !result.note ? result.latest : '';
 }
 
 /**
@@ -292,7 +309,7 @@ export async function checkBeta(cur: string, deps: any = {}) {
   let lastErr: any = null;
   for (const s of sources) {
     try {
-      return await checkBetaFromUrl(cur, fetchText, s.url, s.source);
+      return await checkBetaFromUrl(cur, fetchText, s.url, s.source, deps.versionsOnly);
     } catch (e: any) {
       lastErr = e;
       // 用户明确选了单一源就不要偷偷跨源，避免"选了 GitHub 却从 Gitee 拉"
@@ -341,7 +358,7 @@ async function githubBetaTarball(fetchText: any) {
 }
 
 /** 读某个镜像的 beta 分支 package.json 并组装更新提示。 */
-async function checkBetaFromUrl(cur: string, fetchText: any, url: string, source: string) {
+async function checkBetaFromUrl(cur: string, fetchText: any, url: string, source: string, versionsOnly = false) {
   const res = await fetchText(url, {
     headers: { 'User-Agent': 'qq-bot-roost-updater' },
     signal: AbortSignal.timeout(10000),
@@ -360,16 +377,16 @@ async function checkBetaFromUrl(cur: string, fetchText: any, url: string, source
       : `https://github.com/${REPO}/tree/beta`,
   };
   /** 只覆盖 GitHub 源：Gitee 走 git trees + raw 逐文件拉（fetchTagFromGitee），不看 tarball */
-  if (source === 'github-beta')
+  if (source === 'github-beta' && !versionsOnly)
     extra.tarball = await githubBetaTarball(fetchText);
   return buildResult(cur, `v${v}`, extra);
 }
 
-async function checkUpdateCore() {
+async function checkUpdateCore(versionsOnly = false) {
   const cur = await currentVersion();
   const cfg = await loadGlobalConfig().catch(() => ({} as any));
   const channel = (cfg as any)?.update?.channel === 'beta' ? 'beta' : 'stable';
-  if (channel === 'beta') return checkBeta(cur);
+  if (channel === 'beta') return checkBeta(cur, { versionsOnly });
 
   // 明确选了 Gitee 就别浪费时间去问 GitHub
   if (currentMirror().id === 'gitee') return checkViaGitee(cur);
@@ -643,6 +660,9 @@ async function pruneBackups(keep = 3) {
  * @returns {Promise<{recovered:boolean, from?:string, to?:string, error?:string}>}
  */
 export async function recoverInterruptedUpdate() {
+  if (desktopManaged()) {
+    return { recovered: false, managed: true, skipped: 'desktop_managed', error: MANAGED_UPDATE_MESSAGE };
+  }
   /**
    * 这里用 `ROOT/data` 而不是 `DIRS.data`，是有意的。
    *
@@ -707,6 +727,7 @@ export async function recoverInterruptedUpdate() {
 let applying = false;
 
 export async function applyUpdate(info) {
+  if (desktopManaged()) throw new Error(MANAGED_UPDATE_MESSAGE);
   if (applying) {
     throw new Error('已经有一个更新在进行中，等它完成再试');
   }

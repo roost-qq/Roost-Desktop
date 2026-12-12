@@ -15,7 +15,7 @@ import { createUpdater, PKG } from '../src/update.js';
 
 const MANAGED_ENV = 'ROOST_DESKTOP_MANAGED';
 const MANAGED_MESSAGE =
-  'Roost Desktop 统一管理核心；请使用新的 Roost Desktop 安装包更新。';
+  '请在 Roost Desktop 的“设置 → 更新”中下载兼容内核。';
 
 async function withManagedEnv(value, run) {
   const previous = process.env[MANAGED_ENV];
@@ -234,8 +234,8 @@ test('managed exempt rejects before reading or rewriting pnpm workspace state', 
     assert.throws(
       () => updater.exempt('9.9.9'),
       (error) => {
-        assert.match(error.message, /Roost Desktop 统一管理核心/);
-        assert.match(error.message, /新的 Roost Desktop 安装包/);
+        assert.match(error.message, /Roost Desktop 的“设置 → 更新”中下载兼容内核/);
+        assert.match(error.message, /受管模式不允许修改核心更新豁免/);
         return true;
       },
     );

@@ -29,12 +29,14 @@ export interface RoostSeedMaterialization {
 }
 
 /**
- * Controls whether an intact managed Roost seed may accept a same-version manifest update.
+ * Controls whether an intact managed Roost seed may accept a manifest update.
  * Omitted or `false` only reuses an exact manifest match and rejects every other existing tree.
  */
 export interface RoostSeedMaterializationOptions {
-  /** Update managed code only when version, commit, and user-owned directory declarations match. */
+  /** Allow managed code updates, always requiring unchanged user-owned directory declarations. */
   readonly allowManagedCodeUpdate?: boolean
+  /** Also allow a verified kernel upgrade or rollback across versions and commits. */
+  readonly allowManagedVersionUpdate?: boolean
 }
 
 interface ManagedFile {
@@ -575,13 +577,15 @@ async function loadExistingRoostHome(root: string): Promise<ExistingRoostHome> {
   }
 }
 
-function preflightManagedCodeUpdate(oldState: ExistingRoostHome, snapshot: SeedSnapshot): void {
+function preflightManagedCodeUpdate(
+  oldState: ExistingRoostHome, snapshot: SeedSnapshot, allowManagedVersionUpdate: boolean,
+): void {
   const current = oldState.manifest
   const next = snapshot.manifest
-  if (current.version !== next.version) {
+  if (!allowManagedVersionUpdate && current.version !== next.version) {
     throw new Error(`Roost seed upgrade from ${current.version} to ${next.version} is not supported`)
   }
-  if (current.commit !== next.commit) {
+  if (!allowManagedVersionUpdate && current.commit !== next.commit) {
     throw new Error('Roost seed managed code update requires the same component commit')
   }
   if (!sameUserOwnedDirectories(current.userOwnedDirectories, next.userOwnedDirectories)) {
@@ -1069,7 +1073,7 @@ async function updateRoostHome(
  * @param seedDir - Read-only packaged Roost seed containing its digest manifest.
  * @param roostHome - Explicit ROOST_HOME; it must be absent, empty, or an intact managed copy.
  * @param options - Omitted options reuse only an exact manifest match; `allowManagedCodeUpdate` enables
- * a same-version, same-commit managed code update with unchanged user-owned directories.
+ * same-version, same-commit updates. Verified kernel changes also require `allowManagedVersionUpdate`.
  * @returns The committed action and seed version.
  */
 export async function materializeRoostSeed(
@@ -1108,7 +1112,7 @@ export async function materializeRoostSeed(
     if (previous.manifestSha256 === snapshot.manifestSha256) {
       return { action: 'reused', version: snapshot.manifest.version }
     }
-    preflightManagedCodeUpdate(previous, snapshot)
+    preflightManagedCodeUpdate(previous, snapshot, options.allowManagedVersionUpdate === true)
     await updateRoostHome(target, snapshot, previous)
     return { action: 'updated', version: snapshot.manifest.version }
   }

@@ -88,7 +88,7 @@ export async function forwardWebRequest(request: Request, host: string, cookie: 
   target.pathname = source.pathname
   target.search = source.search
   const headers = new Headers(request.headers)
-  for (const name of ['host', 'origin', 'cookie', 'sec-fetch-site']) headers.delete(name)
+  for (const name of ['host', 'origin', 'cookie', 'sec-fetch-site', 'x-roost-desktop-auth']) headers.delete(name)
   headers.set('cookie', cookie)
   const init = { method: request.method, headers, body: request.body, signal: request.signal, duplex: 'half', redirect: 'manual' as const }
   const response = await fetch(target, init)

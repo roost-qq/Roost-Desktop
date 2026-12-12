@@ -51,7 +51,7 @@ export function createTimers({ log } = {}) {
      * 一个句柄，那时要一起摘掉，否则 `size()` 永远少一。
      */
     for (const e of live) {
-      if (e.handle === handle) live.delete(e);
+      if ((e).handle === handle) live.delete(e);
     }
   }
 
@@ -99,6 +99,7 @@ export function createTimers({ log } = {}) {
    * @param {string} label 出错时进日志的名字
    */
   function every(fn, ms, label = '定时任务') {
+    // lifecycle-safe: 登记表本体：句柄进 live 集合，clearAll() 统一 clearInterval（插件 teardown 调用）
     const handle = setInterval(() => fire(fn, label), ms);
     handle.unref?.();
     return register(handle, 'i', label);

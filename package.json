@@ -2,10 +2,11 @@
   "name": "roost-desktop-integration",
   "private": true,
   "type": "module",
-  "version": "0.2.0-beta.1",
+  "version": "0.2.0-beta.2",
   "scripts": {
     "test": "node --experimental-strip-types --test \"tests/*.test.mjs\" \"tests/*.test.ts\"",
     "preflight": "node \"packaging/preflight.mjs\"",
+    "kernel:build": "node packaging/build-roost-kernel.mjs",
     "baseline": "node \"packaging/record-baseline.mjs\""
   }
 }

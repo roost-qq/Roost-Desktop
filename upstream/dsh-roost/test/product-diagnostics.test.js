@@ -16,6 +16,21 @@ const secretAppSecret = `app-${'b'.repeat(36)}`
 const privateLog = 'CHAT_BODY_MUST_NOT_EXPORT'
 const memoryBody = 'MEMORY_BODY_MUST_NOT_EXPORT'
 
+test('desktop diagnostics download masks legacy links and managed session fields', () => {
+  const markers = ['fixture-key', 'fixture-password', 'fixture-session', 'fixture-ticket']
+  const statusErrors = [
+    'accessKey=' + markers[0], 'loginPassword=' + markers[1],
+    'x-roost-desktop-auth: ' + markers[2], 'roost_sid=' + markers[3],
+    'http://localhost/?key=' + markers[0],
+  ]
+  for (const value of statusErrors) assert.doesNotMatch(redactDiagnosticText(value), /fixture-/)
+  const service = createDiagnosticsServices({ now: () => 101 })
+  let downloaded
+  service.download({ statusErrors }, { saveAs: ({ text }) => { downloaded = text } })
+  assert.equal(JSON.parse(downloaded).errors.length, statusErrors.length)
+  assert.doesNotMatch(downloaded, /fixture-/)
+})
+
 test('diagnostic errors redact embedded JSON secrets and Windows usernames', () => {
   const message = `render failed C:\\Users\\alice.real\\AppData\\Local `
     + `{"token":"${secretToken}","appSecret":"${secretAppSecret}","message":"not-a-raw-log"}`

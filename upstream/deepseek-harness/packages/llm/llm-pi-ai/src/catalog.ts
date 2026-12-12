@@ -37,6 +37,16 @@ import type {
  */
 const NO_COST: ModelCost = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
 
+/**
+ * Both the Anthropic SDK and model discovery append their own /v1 path.
+ * @param baseURL - provider endpoint, optionally ending in /v1.
+ * @returns the deployment root with any gateway prefix intact.
+ */
+export function anthropicBaseURL(baseURL: string): string {
+  const base = baseURL.trim().replace(/\/+$/u, '')
+  return base.endsWith('/v1') && URL.parse(base)?.pathname.endsWith('/v1') === true ? base.slice(0, -3) : base
+}
+
 /** One request modality a pi-ai model may accept. */
 export type PiAiModality = Model<Api>['input'][number]
 
@@ -950,7 +960,7 @@ export function resolveRouteModels(
       name: entry.name ?? base?.name ?? entry.id,
       api,
       provider,
-      baseUrl,
+      baseUrl: api === 'anthropic-messages' ? anthropicBaseURL(baseUrl) : baseUrl,
       input: declaredInput(entry.input) ?? base?.input ?? [...request.defaultInput],
       cost: base?.cost ?? NO_COST,
       contextWindow,

@@ -242,6 +242,7 @@ test('real bundle keeps the 69-export ordinary plugin path and suppresses legacy
     Object.keys(embeddedClient).sort(),
     [
       ...legacyContract.exports,
+      'mergeForumChannels',
       'LegacyPage',
       'isDesktopManaged',
       'selectRoostPanel',

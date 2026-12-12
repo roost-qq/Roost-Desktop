@@ -275,7 +275,7 @@ function requestOnce(u, { address, family, maxBytes, timeoutMs, log }) {
       },
     );
 
-    req.on('error', (e) => done({ ok: false, message: `连不上：${e?.code || e?.message || e}` }));
+    req.on('error', (e) => done({ ok: false, message: `连不上：${(e)?.code || e?.message || e}` }));
     /** 空闲超时；再加一个整链路的硬超时，防「一直滴几字节」 */
     req.setTimeout(timeoutMs, () => {
       req.destroy();

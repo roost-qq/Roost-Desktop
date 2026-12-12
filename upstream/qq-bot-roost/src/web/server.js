@@ -12,7 +12,8 @@ import { splitQuery } from '../search-query.js';
 import { filterPeople, sortPeople, isUinQuery, isOpenidQuery } from '../people-search.js';
 import { EVENT_NAMES, INTENT_META, describeIntents, groupEvents } from '../events.js';
 import { fetchIndex, installPlugin, syncRepo, cleanupRepo, updatePlugins, mergeWithInstalled, detectUpdates, compareVersion, } from '../plugin/market.js';
-import { checkUpdate as checkFrameworkUpdate, applyUpdate as applyFrameworkUpdate, } from '../updater.js';
+import { checkUpdate as checkFrameworkUpdate, applyUpdate as applyFrameworkUpdate, readFrameworkRelease, } from '../updater.js';
+import { createDesktopUpdateReader } from './component-updates.js';
 // 面板改插件启停时要同步机器人配置里的过滤器，两边不能各说各的
 import { pluginFilterOf, pluginAllowedIn } from '../bot.js';
 import { CONFLICT, INVALID } from '../identity.js';
@@ -588,6 +589,9 @@ mail = null, mock = false, }) {
      */
     const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '']);
     const exposed = !LOOPBACK_HOSTS.has(String(host));
+    const desktopManaged = process.env.ROOST_DESKTOP_MANAGED === '1';
+    if (desktopManaged && !exposed && !accessKey)
+        accessKey = crypto.randomBytes(32).toString('hex');
     const keyStrength = checkKeyStrength(accessKey);
     if (exposed && !accessKey) {
         throw new Error(`面板监听 ${host} 但未设置 webui.accessKey。\n` +
@@ -883,6 +887,7 @@ mail = null, mock = false, }) {
             catch { }
         }
     });
+    // lifecycle-safe: 句柄进 clearWebTimers()，面板 close() 与端口失败退路都调它
     const statusTimer = setInterval(() => {
         if (!sseClients.size)
             return;
@@ -913,6 +918,7 @@ mail = null, mock = false, }) {
      */
     const sessions = new Map();
     const SESSION_TTL_MS = 7 * 864e5;
+    // lifecycle-safe: 会话清扫，句柄同进 clearWebTimers()，面板 close() 时 clearInterval
     const sessionTimer = setInterval(() => {
         const now = Date.now();
         for (const [k, exp] of sessions)
@@ -1135,6 +1141,13 @@ mail = null, mock = false, }) {
      */
     const updateCache = new Map(); // botId -> { at, updates, error }
     const UPDATE_CACHE_MS = 5 * 60 * 1000;
+    const desktopUpdates = desktopManaged ? createDesktopUpdateReader({
+        currentVersion: versionNow,
+        readRelease: readFrameworkRelease,
+        fetchIndex,
+        listPlugins: () => runtimes.flatMap(r => r.plugins.list()),
+        config: globalCfg,
+    }) : null;
     /**
      * 真正去比一次：拉索引（可能走网络）+ 读本地版本。
      *
@@ -1144,7 +1157,10 @@ mail = null, mock = false, }) {
         const out = { at: Date.now(), updates: [], error: '' };
         try {
             const idx = await fetchIndex(globalCfg.plugins?.marketUrl || undefined);
-            const localVers = await r.plugins.localVersions();
+            // Managed background checks must never execute inactive plugins.
+            const localVers = desktopManaged
+                ? Object.fromEntries(r.plugins.list().map(p => [p.id, p.version]))
+                : await r.plugins.localVersions();
             out.updates = detectUpdates(idx.plugins, localVers).map((u) => ({
                 id: u.id,
                 current: u.current,
@@ -1237,6 +1253,7 @@ mail = null, mock = false, }) {
     // 启动后过一会儿查一次，别拖慢启动；之后每小时一次。
     // 60 秒是有意的：启动瞬间面板、插件、市场可能都在拉数据，
     // 再叠一个 GitHub 请求容易一起超时。fetchIndex 内部也有并发去重兜底。
+    // lifecycle-safe: 更新巡检（连同 initialUpdateTimer）由 clearWebTimers() 统一清
     const updateTimer = setInterval(() => {
         for (const r of runtimes)
             checkUpdates(r).catch(() => { });
@@ -2292,6 +2309,7 @@ mail = null, mock = false, }) {
                         // 访问密钥不回显（和 appSecret 一个待遇），只告诉面板「设过没」
                         webui: {
                             ...(globalCfg.webui ?? {}),
+                            token: '',
                             accessKey: '',
                             accessKeySet: Boolean(globalCfg.webui?.accessKey),
                             // 登录密码与机器密钥一样不回显（本机任意进程一条 GET 就能抄走）
@@ -2475,6 +2493,7 @@ mail = null, mock = false, }) {
                         const newAccessKey = patch.accessKey ? String(patch.accessKey).trim() : '';
                         const newLoginPassword = patch.loginPassword ? String(patch.loginPassword).trim() : '';
                         delete patch.accessKey;
+                        delete patch.token;
                         delete patch.loginPassword;
                         delete patch.accessKeySet;
                         delete patch.loginPasswordSet;
@@ -2925,6 +2944,9 @@ mail = null, mock = false, }) {
                         ? p.html.replace(/^(\s*<!doctype[^>]*>)/i, `$1${prefix}`)
                         : prefix + p.html;
                     return res.end(html);
+                }
+                if (desktopUpdates && pathname === '/api/desktop/component-updates' && req.method === 'GET') {
+                    return json(res, 200, await desktopUpdates({ force: url.searchParams.get('force') === '1' }));
                 }
                 // 有哪些插件能更新。结果缓存 5 分钟，?force=1 强制重新查
                 if (pathname === '/api/plugins/updates' && req.method === 'GET') {
@@ -5774,6 +5796,7 @@ mail = null, mock = false, }) {
                     });
                     res.write(`event: status\ndata: ${JSON.stringify(statusPayload(rt))}\n\n`);
                     sseClients.set(res, rt.id);
+                    // lifecycle-safe: 每条 SSE 连接一个保活心跳，req close 与写失败时都 clearInterval
                     const ping = setInterval(() => {
                         try {
                             res.write(': ping\n\n');
@@ -6112,6 +6135,19 @@ mail = null, mock = false, }) {
     // 面板监听成功后，运行期再出错只记日志，不影响机器人本体
     server.on('error', (e) => log.error('面板出错:', e.message));
     const shownHost = host === '0.0.0.0' ? '127.0.0.1' : host;
+    // The parent owns this pipe. A Desktop session lives only in this panel's session table.
+    let desktopSid = '';
+    const onDesktopSession = (message) => {
+        if (message?.type !== 'roost-panel-session' || !process.connected || !process.send)
+            return;
+        if (!desktopSid || (sessions.get(desktopSid) ?? 0) <= Date.now()) {
+            desktopSid = crypto.randomBytes(32).toString('hex');
+            sessions.set(desktopSid, Date.now() + 15 * 60_000);
+        }
+        process.send({ type: 'roost-panel-session', port: actualPort, sid: desktopSid }, () => { });
+    };
+    if (desktopManaged && process.connected)
+        process.on('message', onDesktopSession);
     /**
      * 把实际端口写进「端口租约」，让 dsh-roost 知道面板到底在哪。
      *
@@ -6155,7 +6191,7 @@ mail = null, mock = false, }) {
      */
     const baseUrl = `http://${shownHost}:${actualPort}/`;
     // 自动打开浏览器用（main.js → openBrowser），带密钥，只走内存
-    const url = accessKey ? `${baseUrl}?key=${encodeURIComponent(accessKey)}` : baseUrl;
+    const url = accessKey && !desktopManaged ? `${baseUrl}?key=${encodeURIComponent(accessKey)}` : baseUrl;
     log.info(`可视化面板: ${baseUrl}`);
     if (accessKey) {
         log.info('面板已开启访问密钥：打开面板后在登录页输入密钥即可（密钥只在 POST body 里传，不进网址/日志）；程序化调用仍可用 X-Access-Key 头或 ?key=');
@@ -6169,6 +6205,7 @@ mail = null, mock = false, }) {
             if (closed)
                 return;
             closed = true;
+            process.off('message', onDesktopSession);
             clearWebTimers();
             offLog();
             offMsg();

@@ -5,6 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 
 import { updatePlugins } from '../src/plugin/market.js';
+import { hashDir } from '../src/hashdir.js';
 import {
   applyUpdate,
   checkUpdate,
@@ -90,7 +91,7 @@ test('managed core mode does not block extension package updates', async () => {
         tmp: staging,
         index: {
           plugins: [
-            { id: 'demo', path: 'plugins/demo', version: '2.0.0' },
+            { id: 'demo', path: 'plugins/demo', version: '2.0.0', sha256: await hashDir(path.join(staging, 'plugins', 'demo')) },
           ],
         },
         pluginsDir,

@@ -19,7 +19,7 @@
  *      把未知当「不支持」会让用户在一个其实能用的模型上选不了思考强度。
  *   2. **清单一律带缓存（10 分钟）。** 每次 `resolveModelInfo` 都是一次能力查询，
  *      在 provider 多、模型多的机器上串起来要好几秒；面板每次进页都拉一遍会卡。
- *      面板上的「刷新」传 `refresh: true` 强制重来（换模型/改配置后点一下）。
+ *      凭据、供应商或目录变化时由宿主主动失效缓存，面板也可传 `refresh: true`。
  */
 
 import { randomUUID } from 'node:crypto';
@@ -53,16 +53,19 @@ function modelLabel(m, model) {
  * @param {() => number} [o.now]
  */
 export function createModelCatalog({ getLlm = () => null, log = () => {}, now = Date.now } = {}) {
-  /** `{ list, at }`；`list` 是给面板的形状，不是宿主原始对象 */
-  let snapshot = null;
-  /** `provider::model` → { at, value } */
-  const caps = new Map();
+  // 每轮查询只读写启动时的缓存。换密钥后，即使旧查询最后才返回，也不能
+  // 覆盖新清单或给新清单写入旧的推理档位。
+  const emptyCache = () => ({ snapshot: null, caps: new Map() });
+  let cache = emptyCache();
+  function invalidate() {
+    cache = emptyCache();
+  }
 
   /**
    * 一个模型的能力。`reasoning: null` = 没有推理元数据（本地 Ollama 之类），
    * 面板要把「思考强度」置灰；`vision: null` = 宿主没声明（≠ 看不了）。
    */
-  async function capabilitiesOf(llm, provider, model) {
+  async function capabilitiesOf(llm, provider, model, { caps } = cache) {
     const key = `${provider}::${model}`;
     const hit = caps.get(key);
     if (hit && now() - hit.at < TTL_MS) return hit.value;
@@ -99,10 +102,9 @@ export function createModelCatalog({ getLlm = () => null, log = () => {}, now = 
    * 一个都列不出来时**抛错**，让面板显示原因，而不是拿一张空表假装「没有模型」。
    */
   async function list({ refresh = false } = {}) {
-    if (refresh) {
-      snapshot = null;
-      caps.clear();
-    }
+    if (refresh) invalidate();
+    const current = cache;
+    const { snapshot } = current;
     if (snapshot && now() - snapshot.at < TTL_MS) return { ...snapshot, cached: true };
 
     const llm = getLlm();
@@ -127,7 +129,7 @@ export function createModelCatalog({ getLlm = () => null, log = () => {}, now = 
       for (const m of models) {
         const model = modelId(m);
         if (!model) continue;
-        const capsOfModel = await capabilitiesOf(llm, provider, model);
+        const capsOfModel = await capabilitiesOf(llm, provider, model, current);
         out.push({ provider, model, name: modelLabel(m, model), ...capsOfModel });
       }
     }
@@ -137,8 +139,8 @@ export function createModelCatalog({ getLlm = () => null, log = () => {}, now = 
         ? `问了 ${failed} 个 provider 都没列出来（可能要重新登录），只能手填`
         : 'DSH 没有列出任何模型（还没登录 / 没配 provider）');
     }
-    snapshot = { list: out, at: now() };
-    return { ...snapshot, cached: false };
+    current.snapshot = { list: out, at: now() };
+    return { ...current.snapshot, cached: false };
   }
 
   return {
@@ -151,10 +153,7 @@ export function createModelCatalog({ getLlm = () => null, log = () => {}, now = 
       const cap = await capabilitiesOf(getLlm(), p, m);
       return cap.vision;
     },
-    invalidate() {
-      snapshot = null;
-      caps.clear();
-    },
+    invalidate,
   };
 }
 

@@ -22,6 +22,7 @@ import {
   nativeImage,
   nativeTheme,
   protocol,
+  safeStorage,
   session,
   shell,
   type IpcMainEvent,
@@ -85,6 +86,7 @@ import {
   type DesktopProduct,
 } from './roost-product.ts'
 import { materializeRoostSeed } from './roost-seed.ts'
+import { prepareDesktopKernel, type KernelBoot } from './desktop-kernel.js'
 import { desktopProductMetadata } from './roost/desktop-metadata.ts'
 import { DesktopRendererLeaveCoordinator, isDesktopRendererLeaveResponse } from './roost/renderer-leave.ts'
 
@@ -393,7 +395,8 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
   return window
 }
 
-async function main(desktopProduct: DesktopProduct): Promise<void> {
+async function main(desktopProduct: DesktopProduct, kernel?: KernelBoot): Promise<void> {
+  let confirmKernel = kernel?.confirm
   const desktopSettings = await readDesktopSettings(app.getPath('userData'))
   void pruneCrashReports(app.getPath('logs'))
   const journalDirectory = process.env.DSH_DESKTOP_UPDATE_JOURNAL_DIR
@@ -593,6 +596,10 @@ async function main(desktopProduct: DesktopProduct): Promise<void> {
         void removeLegacyHostCookies(session.defaultSession.cookies, ready.url)
           .catch((error: unknown) => { console.error('desktop: legacy Host cookie cleanup failed', error) })
         if (ready.injections === undefined) throw new Error('Desktop Host did not provide boot injections')
+        if (confirmKernel !== undefined) {
+          await confirmKernel(ready.url, cookie)
+          confirmKernel = undefined
+        }
         injections = ready.injections
         welcomeBackend = connectDesktopWelcome(ready.url, cookie)
         analyticsEnabled = await welcomeBackend.analyticsEnabled().catch(() => false)
@@ -1855,11 +1862,13 @@ if (product !== undefined) {
   const ownsDesktopInstance = claimDesktopSingleInstance(app, () => { focusPrimaryWindow() })
   if (ownsDesktopInstance) {
     void app.whenReady().then(async () => {
+      let kernel: KernelBoot | undefined
       if (product.kind === 'roost') {
         const seedDirectory = resolveRoostSeedDirectory(product, process.env, process.resourcesPath)
-        await materializeRoostSeed(seedDirectory, product.paths.roostHome, { allowManagedCodeUpdate: true })
+        kernel = await prepareDesktopKernel(product.paths.roostHome, seedDirectory, materializeRoostSeed, globalThis.fetch, safeStorage)
+        if (kernel.root !== undefined) process.env.ROOST_DESKTOP_KERNEL_ROOT = kernel.root
       }
-      await main(product)
+      await main(product, kernel)
     }).catch(async (error: unknown) => {
       const message = error instanceof Error ? error.message : String(error)
       console.error(error)

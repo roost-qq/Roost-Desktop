@@ -229,8 +229,9 @@ function normalizeStoredStep(value) {
     ? ''
     : fingerprintValue(check.targetFingerprint ?? source.targetFingerprint);
   const skipped = source.skipped === true || flatStatus === 'skipped';
-  const saved = source.saved === true
-    || ['saved', 'checked', 'passed', 'failed'].includes(flatStatus);
+  const saved = typeof source.saved === 'boolean'
+    ? source.saved
+    : ['saved', 'checked', 'passed', 'failed'].includes(flatStatus);
   return {
     status: checkStatus !== 'pending'
       ? checkStatus

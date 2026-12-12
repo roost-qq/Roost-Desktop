@@ -153,6 +153,29 @@ async function loadComposition(
 
 
 describe('llm-deepseek real dynamic composition', () => {
+  it('sends Messages under /anthropic after the API-key settings save an official /v1 root', async () => {
+    vi.stubEnv('DEEPSEEK_API_KEY', '')
+    const requests: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+      const request = new Request(input, init)
+      requests.push(`${request.method} ${request.url}`)
+      if (request.method === 'GET') return Promise.resolve(new Response(null, { status: 404 }))
+      expect(request.headers.get('x-api-key')).toBe('stored-by-ui')
+      return Promise.resolve(new Response(textEvents.map(event => `data: ${event}\n\n`).join(''), {
+        headers: { 'content-type': 'text/event-stream' },
+      }))
+    })
+    const { ctx } = await loadComposition({ withDynamic: true, baseURL: 'https://api.deepseek.com/anthropic' })
+    await ctx.settings.mutate(NS, [{ op: 'set', path: ['baseURL'], value: 'https://api.deepseek.com/v1/' }])
+    await ctx.get('credentials')!.set(KEY_REF, 'stored-by-ui')
+    const result = await assemble(ctx, { model: 'deepseek-flash', messages: [] })
+    expect(result.finish).toEqual({ kind: 'stop' })
+    expect(requests).toEqual([
+      'GET https://api.deepseek.com/models',
+      'POST https://api.deepseek.com/anthropic/v1/messages',
+    ])
+  })
+
   it('updates the model catalog when the stored API key is removed or added', async () => {
     vi.stubEnv('DEEPSEEK_API_KEY', '')
     // The official endpoint's model listing is unavailable, so the route serves its built-in catalog offline.

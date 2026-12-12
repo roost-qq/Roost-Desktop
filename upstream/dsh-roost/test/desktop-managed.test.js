@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { loadConfig, saveConfig } from '../src/config.js';
+import { readDesktopComponentUpdates } from '../src/desktop-component-updates.js';
 import {
   applyDesktopManagedConfig,
   DESKTOP_PARENT_ORIGIN_ENV,
@@ -150,6 +151,38 @@ test('config load and save enforce managed setup values without replacing other 
   });
 });
 
+test('stopped managed core shows its installed version without starting a process or checking upstream', async (t) => {
+  await withManagedEnvironment(async ({ dataDir, roostHome }) => {
+    writeFileSync(join(roostHome, 'package.json'), JSON.stringify({ name: 'qq-bot-roost', version: '1.2.5' }));
+    const fetch = t.mock.method(globalThis, 'fetch', async () => {
+      throw new Error('offline');
+    });
+    const spawnRoost = t.mock.fn(() => { throw new Error('unexpected launch'); });
+    const setup = createSetup({
+      cfgOf: () => ({ server: { port: 17321 }, setup: {} }),
+      setCfg: () => {},
+      dataDir: () => dataDir,
+      log: () => {},
+      spawnRoost,
+    });
+    for (const force of [false, true]) {
+      const result = await readDesktopComponentUpdates(setup, { force });
+      assert.equal(result.running, false);
+      assert.equal(result.framework.state, 'unavailable');
+      assert.equal(result.framework.current, '1.2.5');
+      assert.equal(result.framework.latest, '');
+      assert.equal(result.framework.hasUpdate, false);
+      assert.equal(result.plugins.state, 'unavailable');
+      assert.match(result.framework.message, /尚未运行/);
+      assert.match(result.plugins.message, /尚未运行/);
+    }
+    assert.equal(spawnRoost.mock.callCount(), 0);
+    for (const call of fetch.mock.calls) {
+      assert.match(String(call.arguments[0]), /^http:\/\/127\.0\.0\.1:\d+\/healthz$/);
+    }
+  });
+});
+
 test('managed mode rejects core install, replacement, removal, directory changes, and framework updates', async () => {
   await withManagedEnvironment(async ({ dataDir }) => {
     const setup = createSetup({
@@ -245,7 +278,7 @@ test('managed Electron launch keeps process.execPath and argument array, sets th
       );
       assert.equal(options.env.ELECTRON_RUN_AS_NODE, '1');
       assert.equal(options.windowsHide, true);
-      assert.deepEqual(options.stdio, ['ignore', 'pipe', 'pipe']);
+      assert.deepEqual(options.stdio, ['ignore', 'pipe', 'pipe', 'ipc']);
       assert.equal(options.detached, false);
     } finally {
       globalThis.fetch = originalFetch;
@@ -281,12 +314,15 @@ test('managed embed URL uses the real loopback port and ignores webuiPublicUrl',
       log: () => {},
     });
 
-    assert.equal(setup.embedUrl(), 'http://127.0.0.1:15433/?key=EMBED_KEY');
+    assert.equal(setup.externalWebuiUrl(), 'http://127.0.0.1:15433/');
     assert.equal(setup.desktopEmbedUrl(), 'dsh-app://roost/');
     const realFetch = globalThis.fetch;
     globalThis.fetch = async () => { throw new Error('offline test') };
     try {
-      assert.equal((await setup.detect()).desktopManaged, true);
+      const state = await setup.detect();
+      assert.equal(state.desktopManaged, true);
+      assert.equal(state.webui, 'dsh-app://roost/');
+      assert.ok(!JSON.stringify(state).includes('EMBED_KEY'));
     } finally {
       globalThis.fetch = realFetch;
     }
@@ -296,12 +332,12 @@ test('managed embed URL uses the real loopback port and ignores webuiPublicUrl',
 test('/setup/embed revalidates the managed core before exposing its bootstrap URL', () => {
   const host = readFileSync(new URL('../src/host.js', import.meta.url), 'utf8');
   const start = host.indexOf("route('/setup/embed'");
-  const end = host.indexOf("route('/setup/install'", start);
+  const end = host.indexOf("route('/setup/desktop-session'", start);
   assert.ok(start >= 0 && end > start, 'Host 缺少 /setup/embed route');
 
   const route = host.slice(start, end);
   const detectAt = route.indexOf('await setup.detect()');
-  const urlAt = route.indexOf('const url = setup.embedUrl()');
+  const urlAt = route.indexOf('const desktopUrl = setup.desktopEmbedUrl()');
   assert.ok(detectAt >= 0, 'embed route 必须先执行 setup.detect()');
   assert.ok(urlAt > detectAt, '身份探测必须早于生成 bootstrap URL');
   assert.match(route, /state\?\.installed !== true/);

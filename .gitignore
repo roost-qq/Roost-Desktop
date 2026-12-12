@@ -76,6 +76,7 @@ $null
 *.appx
 *.appxbundle
 *.blockmap
+*.rku
 *.nsis.7z
 *.asar
 *.asar.unpacked/

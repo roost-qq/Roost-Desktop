@@ -1,6 +1,5 @@
 /**
- * Verify an actually generated Phase 2 installer without executing it.
- * This script never treats beta1 evidence as candidate evidence.
+ * Verify a generated installer against the current release source and metadata.
  */
 
 import { spawnSync } from 'node:child_process'
@@ -24,20 +23,20 @@ import {
   normalizeAsarPath,
   packagedSourceFiles,
   phase2SourceCoverage,
-  PHASE2_PRODUCT_RELEASE,
   sanitizeError,
   sha256Buffer,
   sha256File,
 } from './phase2-delivery-lib.mjs'
 
 const projectRoot = resolve(import.meta.dirname, '..')
+const release = JSON.parse(readFileSync(join(projectRoot, 'package.json'), 'utf8')).version
 const buildRoot = join(
   projectRoot,
   'upstream/deepseek-harness/apps/desktop/.desktop-build/targets/win-x64/unsigned-artifacts',
 )
 const defaultInstaller = join(
   buildRoot,
-  `roost-desktop-${PHASE2_PRODUCT_RELEASE}-win-x64-unsigned.exe`,
+  `roost-desktop-${release}-win-x64-unsigned.exe`,
 )
 const defaultWinUnpacked = join(buildRoot, 'win-unpacked')
 const defaultSevenZip = join(
@@ -46,7 +45,7 @@ const defaultSevenZip = join(
 )
 const defaultReportPath = join(
   projectRoot,
-  'reports/phase2-candidate-artifact.json',
+  'reports/phase3-candidate-artifact.json',
 )
 const DATA_AFTER_END = 'There are data after the end of archive'
 const EXPECTED_RUNTIME_VERSIONS = Object.freeze({
@@ -260,14 +259,14 @@ async function main() {
   const stagingRoot = join(
     projectRoot,
     'staging',
-    `phase2-candidate-check-${runId}`,
+    `candidate-check-${runId}`,
   )
   const report = {
     schemaVersion: 1,
-    kind: 'roost-phase2-candidate-artifact-integrity',
+    kind: 'roost-candidate-artifact-integrity',
     recordedAt: new Date().toISOString(),
     timezone: 'Asia/Shanghai',
-    candidateProductRelease: PHASE2_PRODUCT_RELEASE,
+    candidateProductRelease: release,
     status: 'running',
     inputs: {
       installer: projectPath(installer),
@@ -289,15 +288,7 @@ async function main() {
   let stagingCreated = false
 
   try {
-    const checklist = JSON.parse(
-      readFileSync(
-        join(projectRoot, 'packaging/phase2-p0-checklist.json'),
-        'utf8',
-      ),
-    )
-    report.notVerified = checklist.items
-      .filter(item => item.status !== 'passed')
-      .map(item => item.id)
+    report.notVerified = ['installer-upgrade', 'desktop-interaction', 'live-qq', 'eight-hour-soak']
 
     requireFile(installer, 'candidate installer')
     requireFile(sevenZip, '7za')
@@ -432,7 +423,7 @@ async function main() {
     const packageJson = JSON.parse(
       appAsar.extract('package.json').toString('utf8'),
     )
-    const metadata = assertCandidateMetadata(packageJson.roostDesktop)
+    const metadata = assertCandidateMetadata(packageJson.roostDesktop, release)
     const sourceLock = JSON.parse(
       readFileSync(join(projectRoot, 'product/source-lock.json'), 'utf8'),
     )
@@ -480,6 +471,31 @@ async function main() {
 
     const requiredSourceFiles = packagedSourceFiles(projectRoot)
     const sourceCoverage = phase2SourceCoverage(projectRoot)
+    const pluginSource = 'upstream/dsh-roost/src/'
+    const pluginFiles = readdirSync(join(projectRoot, pluginSource), { recursive: true })
+      .filter(path => /\.m?js$/u.test(path)).map(path => path.split(sep).join('/')).sort()
+    for (const name of pluginFiles) {
+      if (requiredSourceFiles.some(file => file.source === pluginSource + name)) continue
+      requiredSourceFiles.push({
+        role: 'maintenance:' + name,
+        source: pluginSource + name,
+        asar: 'dsh/node_modules/dsh-roost/src/' + name,
+      })
+    }
+    for (const [group, name, file] of [
+      ['boot', 'app-boot', 'index.js'],
+      ['client', 'ui-settings-general', 'client.js'],
+      ['llm', 'llm-deepseek-api-key', 'index.js'],
+      ['llm', 'llm-pi-ai', 'index.js'],
+    ]) {
+      const prefix = group === 'client' ? 'client-' : ''
+      requiredSourceFiles.push({
+        role: 'maintenance:' + name,
+        source: 'upstream/deepseek-harness/packages/' + group + '/' + name + '/lib/' + file,
+        asar: 'dsh/node_modules/@deepseek-ai/dsh-' + prefix + name + '/lib/' + file,
+      })
+    }
+    sourceCoverage.packagedSourceCount = requiredSourceFiles.length
     const sourceChecks = requiredSourceFiles.map(file => {
       const sourcePath = join(projectRoot, file.source)
       requireFile(sourcePath, file.source)
@@ -498,7 +514,7 @@ async function main() {
     })
     if (sourceChecks.some(check => !check.matches)) {
       throw new Error(
-        'candidate installer contains source bytes that differ from the workspace',
+        'candidate installer differs from workspace: ' + sourceChecks.filter(check => !check.matches).map(check => check.source).join(', '),
       )
     }
 
@@ -529,6 +545,14 @@ async function main() {
     const seedManifest = JSON.parse(
       readFileSync(join(seedRoot, 'roost-seed-manifest.json'), 'utf8'),
     )
+    if (seedManifest.source.sourceLockSha256 !== sha256File(join(projectRoot, 'product/source-lock.json'))) {
+      throw new Error('packaged Roost seed uses a different source lock')
+    }
+    for (const { path, sha256 } of seedManifest.ownership.managed.files) {
+      if (sha256File(join(seedRoot, path)) !== sha256 || sha256 !== sha256File(join(projectRoot, 'upstream/qq-bot-roost', path))) {
+        throw new Error(`packaged Roost seed differs from current maintenance source: ${path}`)
+      }
+    }
     const installerRuntimeVersions = JSON.parse(
       readFileSync(
         join(payloadDirectory, 'resources/runtime/versions.json'),
@@ -589,6 +613,8 @@ async function main() {
       kernelVersions,
       sourceCoverage: {
         ...sourceCoverage,
+        pluginRuntimeFiles: pluginFiles.length,
+        frameworkRuntimeFiles: seedManifest.ownership.managed.files.length,
         allListedFilesMatched: true,
       },
       runtimeVersions: {

@@ -17,7 +17,9 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const { hashDir, HASH_ALGO } = await import('../src/hashdir.js');
-const { entryHashes, verifyPluginDir, mergeWithInstalled } = await import('../src/plugin/market.js');
+const { entryHashes, verifyPluginDir, mergeWithInstalled, installPlugin, updatePlugins } = await import('../src/plugin/market.js');
+const { configureMirror } = await import('../src/mirror.js');
+const { configureProxy } = await import('../src/proxy.js');
 
 /** 插件仓兄弟检出存在时才跑跨仓逐字节断言（CI 里两边都会 checkout） */
 const pluginHashPath = path.resolve(
@@ -143,6 +145,57 @@ test('verifyHash:false 时跳过校验（面板开关默认开，这里显式关
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }
+});
+
+test('市场首次安装、更新只提交匹配摘要覆盖的文件，校验失败保留已安装代码和状态', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'roost-market-transaction-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const repo = path.join(root, 'repo');
+  const pluginsDir = path.join(root, 'installed');
+  const rel = 'plugins/demo';
+  const source = path.join(repo, rel);
+  const dest = path.join(pluginsDir, 'demo');
+  await fs.mkdir(source, { recursive: true });
+  const sample = { 'plugin.json': '{"version":"1.0.0"}', 'README.md': '# demo', 'seen.json': '[]' };
+  for (const [name, value] of Object.entries(sample)) await fs.writeFile(path.join(source, name), value);
+  configureMirror({ network: { mirror: 'gitee' } });
+  configureProxy({ network: { proxy: 'off' } });
+  t.after(() => { configureMirror({}); configureProxy({}); });
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    const pathname = new URL(url).pathname;
+    if (pathname.includes('/git/trees/')) {
+      return Response.json({ tree: Object.keys(sample).map((name) => ({ type: 'blob', path: rel + '/' + name })) });
+    }
+    const name = path.posix.basename(pathname);
+    assert.ok(Object.hasOwn(sample, name));
+    return new Response(sample[name]);
+  });
+  const entry = { id: 'demo', path: rel, version: '1.0.0', sha256_v2: await hashDir(source) };
+  const install = (entry) => installPlugin({ entry, pluginsDir, repo: 'example/market' });
+  await assert.rejects(install({ ...entry, sha256_v2: undefined }), /摘要/);
+  assert.deepEqual(await fs.readdir(pluginsDir), []);
+  await install(entry);
+  assert.deepEqual(await fs.readdir(dest), ['plugin.json']);
+  await fs.writeFile(path.join(dest, 'seen.json'), '["local"]');
+  const readVersion = async () => JSON.parse(await fs.readFile(path.join(dest, 'plugin.json'), 'utf8')).version;
+  const readState = () => fs.readFile(path.join(dest, 'seen.json'), 'utf8');
+  const update = (hashes) => updatePlugins({
+    tmp: repo, pluginsDir, localVersions: { demo: '1.0.0' },
+    index: { plugins: [{ id: 'demo', path: rel, version: '2.0.0', ...hashes }] },
+  });
+  await fs.writeFile(path.join(source, 'plugin.json'), '{"version":"2.0.0"}');
+  for (const hashes of [{}, { sha256_v2: 'bad' }, { sha256_v2: 'c'.repeat(64) }]) {
+    const result = await update(hashes);
+    assert.equal(result.failed.length, 1);
+    assert.equal(await readVersion(), '1.0.0');
+    assert.equal(await readState(), '["local"]');
+    assert.deepEqual(await fs.readdir(pluginsDir), ['demo']);
+  }
+  const result = await update({ sha256_v2: await hashDir(source) });
+  assert.deepEqual(result.failed, []);
+  assert.equal(await readVersion(), '2.0.0');
+  assert.equal(await readState(), '["local"]');
+  assert.deepEqual((await fs.readdir(dest)).sort(), ['plugin.json', 'seen.json']);
 });
 
 test('安装 / 更新入口都把开关传进校验，老配置不会意外关闭', async () => {

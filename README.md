@@ -1,41 +1,35 @@
 # Roost Desktop
 
-Roost Desktop `0.2.0-beta.1` 是面向 Roost 插件场景的 Windows x64 桌面整合版。本仓库公开可构建源码及本地集成修改，不包含用户数据、凭据或运行日志；Windows 安装器作为 GitHub Release 附件单独发布，不在源码树中。
+Roost Desktop 是 Windows x64 桌面整合版。可以在一个窗口里接入模型和 QQ 机器人，管理工作区、会话、人格、记忆、权限和插件。
 
-源码仓库：<https://github.com/roost-qq/Roost-Desktop>
+## 下载与安装
 
-当前版本面向以下使用场景：
+**[下载 v0.2.0-beta.2 安装包](https://github.com/roost-qq/Roost-Desktop/releases/download/v0.2.0-beta.2/roost-desktop-0.2.0-beta.2-win-x64-unsigned.exe)** · [发布说明与校验文件](https://github.com/roost-qq/Roost-Desktop/releases/tag/v0.2.0-beta.2)
 
-- 接入和切换模型，管理工作区与会话；
-- 使用 Roost 机器人管理、人格、记忆、权限和聊天能力；
-- 在桌面端访问机器人原生 Web 管理页面；
-- 使用 Roost 工作流所需的工具、后台服务和安全审批。
-
-界面和功能以本版源码及实际运行结果为准。
-
-## 下载 Windows x64 版本
-
-`v0.2.0-beta.1` 的发布页：
-
-<https://github.com/roost-qq/Roost-Desktop/releases/tag/v0.2.0-beta.1>
-
-请在上述 Release 页面下载 `roost-desktop-0.2.0-beta.1-win-x64-unsigned.exe`。该版本面向 Windows x64，安装器未签名，后续版本采用手动下载和安装。安装器作为 Release 附件独立提供，不会改变本仓库以源码为主的内容范围。
-
-安装器 SHA-256：
+首次安装只需下载 `.exe`。从旧版升级时，建议先备份，从系统托盘彻底退出 Roost Desktop，再运行安装包。该测试版的 Windows 安装包未签名，请核对下载来源与 SHA-256。
 
 ```text
-b65c95b4ffb2f267f2dcdab406ea4dfaaa92e110c450195b2d265ab65b38596c
+b33a4e4b43f634d107c570d07eba13c2db6b2b456fb7cb6312c2c36d7cd9e0b0
 ```
 
 ## 本版更新
 
-- 提供 Roost 专用侧栏与首次接入向导，集中管理模型、机器人、工作区和会话。
-- 左侧“插件管理”直接打开 Roost 原生插件页，保留“已安装”和“插件市场”；机器人未启动时可直接启动并重试。
-- 改进模型配置提示、默认模型保存反馈和读取确认。
-- 改进 QQ 扫码接入和注册状态提示，进入接入向导的 QQ 账号步骤时自动启动 Roost。
-- 增加配置版本校验和冲突保护，保留此前模型思考档位兼容、超时隔离与回复收尾修复。
+- 接入插件升级至 dsh-roost 1.4.13，机器人框架升级至 qq-bot-roost 1.2.7。内置兼容内核的构建号为 `2026121201`。
+- 首次接入向导自动检测环境，合并保存、检查和下一步操作。重新调整桌面页面布局和状态提示。
+- 修复 DeepSeek 官方 API 的模型配置与选择问题，避免兼容接口重复拼接 `/v1` 导致私聊回复失败。
+- 加强管理面板鉴权、机器人配置写入、插件市场完整性校验、WebDAV 传输和备份恢复保护。
 
-自动检查通过的范围包括构建、运行时离线检查、源码与安装产物一致性，以及本轮插件入口的限定 GUI 检查。自动 P0 记录仍为 6 项通过、20 项待验证。真实外部服务、完整 DPI 矩阵、长时间稳定性与安装升级等场景的自动证据仍有缺口。
+## 如何更新
+
+打开 **设置 → 更新**。桌面版会自动检查版本，只有点击 **下载内核更新** 后才会下载安装所需的文件。下载完成后从系统托盘退出，联网重新启动。若首次启动时无法核对版本，会继续使用当前内核，等下次启动再检查。新内核未通过启动确认时，再次启动会回退到之前可用的版本。
+
+| 更新内容 | 操作 |
+| --- | --- |
+| Roost 接入插件和机器人框架 | 使用桌面兼容内核更新。上游版本可能先于兼容内核发布，请以更新页中的可用构建为准。 |
+| 自行安装的市场插件 | 在“插件管理”中单独更新。内核更新保留配置、会话、记忆和用户插件。 |
+| 桌面外壳、Electron 和宿主运行时 | 从本仓库的 [Releases](https://github.com/roost-qq/Roost-Desktop/releases) 下载新版安装包。 |
+
+首次支持独立内核的版本是 `0.2.0-beta.2`。本次安装包已包含同版内核，无需手动解压或导入 `.rku`。更新程序只从本仓库的固定 GitHub HTTPS 地址获取清单和附件，并校验 SHA-256、文件路径与组件版本。清单和内核包没有独立的发布者数字签名，更新信任依赖该仓库和 HTTPS。
 
 ## 上游组件和目录
 
@@ -44,16 +38,16 @@ b65c95b4ffb2f267f2dcdab406ea4dfaaa92e110c450195b2d265ab65b38596c
 | 组件 | 版本 | 固定提交 | 源码目录 | 原始归档 |
 | --- | --- | --- | --- | --- |
 | DeepSeek Harness | `0.2.3-alpha.3` | `841f76d3c51966375ebed9b25512ebce4ac02079` | `upstream/deepseek-harness` | `upstream/deepseek-harness-841f76d.zip` |
-| dsh-roost | `1.4.12` | `baad444076c3eb492010a6b229cb41a52e0ce948` | `upstream/dsh-roost` | `upstream/dsh-roost-baad444.zip` |
-| qq-bot-roost | `1.2.5` | `ac6b0cde65843b0da3e2d1ea03117cf0a6322e6d` | `upstream/qq-bot-roost` | `upstream/qq-bot-roost-ac6b0cd.zip` |
+| dsh-roost | `1.4.13` | `e7c881b198378f60abab3eac69184f6f515748a5` | `upstream/dsh-roost` | `upstream/dsh-roost-e7c881b.zip` |
+| qq-bot-roost | `1.2.7` | `340f73e0b73b882082d9d0eae34b2d92a918ef72` | `upstream/qq-bot-roost` | `upstream/qq-bot-roost-340f73e.zip` |
 
 原始归档及其校验值由 `source-lock.json` 记录：
 
 | 归档 | SHA-256 |
 | --- | --- |
 | `upstream/deepseek-harness-841f76d.zip` | `b49a28c38bd2f695cce4371d6f24e03a4d6a180f6d435cc51d450ad7b023b27b` |
-| `upstream/dsh-roost-baad444.zip` | `29e8794f48b854cdffc4c9ee8c19e16b7efb72fe307ebf236d6a84f3323a0fc4` |
-| `upstream/qq-bot-roost-ac6b0cd.zip` | `f63d1cbdcd3bf5aea53addaab961dbba7ebe0c29913c708711f5a6355ff33158` |
+| `upstream/dsh-roost-e7c881b.zip` | `8404ffc79ae46861c2d9fc20f01527031e6b647099ca4a216d17b1d4aed22555` |
+| `upstream/qq-bot-roost-340f73e.zip` | `a989ba34bc124a0fbf76cf184598d02ee1897dab246ae0082fef6706567dc235` |
 
 ## 构建前恢复锁定归档
 
@@ -159,6 +153,23 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\packaging\run-with-too
 ```
 
 构建输出和安装产物不随源码仓库发布。仓库中的规则会排除工作区缓存、用户数据、真实配置、凭据、运行日志、安装器、构建产物和上游下载 ZIP；`.env.example` 等模板文件应保留。`reports/` 中的本机验收与历史构建证据也不上传；依赖这些证据的交付审计检查需在本地重新生成记录。
+
+## 独立构建内核
+
+使用已准备好的 Node.js 24 工具链和上面的锁定归档。更新 `product/source-lock.json` 与组件源码，在 `upstream/dsh-roost/src/desktop-kernel.js` 中同步版本并递增 `KERNEL.build`。如修改了前端，先在 `upstream/dsh-roost` 运行 `node scripts/build-client.mjs`。将审核过的新增运行文件纳入 Git 索引后，回到仓库根目录执行以下命令。
+
+```powershell
+node packaging/build-roost-kernel.mjs --tag v0.2.0-beta.2
+node --test upstream/dsh-roost/test/desktop-kernel.test.js
+```
+
+上面的标签用于复建本版。后续发布请换成新的版本标签。脚本从锁定来源生成框架文件，校验前端构建并完整试解包，输出 `staging/kernel/roost-kernel-<构建号>.rku` 和 `product/kernel.json`。如需核对同版安装包，可加 `--seed <win-unpacked下的resources/roost-seed目录>`。在 Windows 上使用已有的兼容外壳运行离线验证。
+
+```powershell
+node --experimental-transform-types packaging/verify-roost-kernel.mjs <win-unpacked目录> <内核包路径>
+```
+
+发布时将内核包作为本仓库对应版本的 Release 附件，并将匹配的清单和源码提交至 `main`。兼容协议和宿主依赖不变时，无需重新构建桌面外壳。若协议或宿主依赖变更，请先发布包含适配逻辑的新外壳。
 
 ## 许可证和第三方说明
 

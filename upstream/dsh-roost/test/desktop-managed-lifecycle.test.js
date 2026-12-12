@@ -204,6 +204,10 @@ async function withRunningManaged(options, run) {
           proc = makeFakeChild(options.pid || 41001, {
             onKill: (owned) => queueMicrotask(() => owned.emitExit(0, 'SIGKILL')),
           });
+          proc.connected = true;
+          proc.send = ({ type }) => queueMicrotask(() => proc.emit('message', {
+            type, port: healthVariant === 'slow-valid' ? 15207 : TEST_PORT, sid: 'a'.repeat(64),
+          }));
           return proc;
         },
       });
@@ -273,7 +277,8 @@ test('managed stop requests keyed shutdown, waits for the owned child, and leave
 
       const shutdown = requests.find(({ url }) => url.includes('/api/shutdown'));
       assert.ok(shutdown, '应调用 /api/shutdown');
-      assert.match(shutdown.url, new RegExp(`[?&]key=${ACCESS_KEY}(?:&|$)`));
+      assert.equal(new URL(shutdown.url).search, '');
+      assert.equal(shutdown.init.headers.cookie, 'roost_sid=' + 'a'.repeat(64));
       assert.equal(shutdown.init.method, 'POST');
       assert.ok(shutdown.init.signal, 'shutdown 请求必须有自己的超时信号');
 

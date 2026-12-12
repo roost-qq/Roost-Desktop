@@ -1,8 +1,18 @@
 {
   "schemaVersion": 1,
-  "recordedDate": "2026-12-08",
-  "qualification": "phase1-user-accepted;phase2-0.2.0-beta.1-final-artifact-verified-user-accepted-20261208;component-versions-frozen",
+  "recordedDate": "2026-12-12",
+  "qualification": "phase1-user-accepted;phase2-0.2.0-beta.1-final-artifact-verified-user-accepted-20261208;phase3-maintenance;desktop-kernel-1",
   "integration": {
+    "baselineProductRelease": "0.2.0-beta.1",
+    "baselineSource": "00f76ca66630a013e266a793d0a9a245b11392de",
+    "baselineInstallerSha256": "b65c95b4ffb2f267f2dcdab406ea4dfaaa92e110c450195b2d265ab65b38596c",
+    "candidateProductRelease": "0.2.0-beta.2",
+    "candidateStatus": "release-build",
+    "componentVersionsFrozen": true,
+    "updateMode": "manual",
+    "signingMode": "unsigned"
+  },
+  "phase2Integration": {
     "baselineProductRelease": "0.1.0-beta.1",
     "baselineAcceptance": {
       "status": "accepted",
@@ -15,13 +25,13 @@
     "candidateStatus": "final-artifact-verified-user-accepted",
     "candidateStatusSummary": "The user accepted the fix3 delivery and authorized source and installer publication on 2026-12-08. Automated P0 coverage remains 6 passed / 20 pending / 0 blocked.",
     "deliveryPlan": {
-      "directory": "E:\\codxwork\\Roost验收\\RoostDesktop-0.2.0-beta.1-20261208-fix3",
+      "directory": "RoostDesktop-0.2.0-beta.1-20261208-fix3",
       "status": "user-accepted",
       "deliveryReady": true,
       "deliveryReadyScope": "User-accepted release artifact; publish exact installer without rebuilding.",
       "buildContext": "reports/phase2-plugins-entry-build-context-20261208.json",
       "previousDelivery": {
-        "directory": "E:\\codxwork\\Roost验收\\RoostDesktop-0.2.0-beta.1-20261208-fix2",
+        "directory": "RoostDesktop-0.2.0-beta.1-20261208-fix2",
         "status": "user-accepted-qq-autostart-fix-only",
         "acceptanceScope": "prior round QQ account step 03 automatic-start behavior; not all P0 items",
         "assemblyReport": "reports/phase2-delivery-assembly-20261207T165930314Z-496672edb570.json",
@@ -686,27 +696,27 @@
     {
       "id": "dsh-roost",
       "repository": "https://github.com/roost-qq/dsh-roost",
-      "commit": "baad444076c3eb492010a6b229cb41a52e0ce948",
-      "version": "1.4.12",
+      "commit": "e7c881b198378f60abab3eac69184f6f515748a5",
+      "version": "1.4.13",
       "source": {
         "kind": "github-commit-archive",
-        "archive": "upstream/dsh-roost-baad444.zip",
-        "sha256": "29e8794f48b854cdffc4c9ee8c19e16b7efb72fe307ebf236d6a84f3323a0fc4",
+        "archive": "upstream/dsh-roost-e7c881b.zip",
+        "sha256": "8404ffc79ae46861c2d9fc20f01527031e6b647099ca4a216d17b1d4aed22555",
         "directory": "upstream/dsh-roost",
-        "archiveRoot": "dsh-roost-baad444076c3eb492010a6b229cb41a52e0ce948"
+        "archiveRoot": "dsh-roost-e7c881b198378f60abab3eac69184f6f515748a5"
       }
     },
     {
       "id": "qq-bot-roost",
       "repository": "https://github.com/roost-qq/qq-bot-roost",
-      "commit": "ac6b0cde65843b0da3e2d1ea03117cf0a6322e6d",
-      "version": "1.2.5",
+      "commit": "340f73e0b73b882082d9d0eae34b2d92a918ef72",
+      "version": "1.2.7",
       "source": {
         "kind": "github-commit-archive",
-        "archive": "upstream/qq-bot-roost-ac6b0cd.zip",
-        "sha256": "f63d1cbdcd3bf5aea53addaab961dbba7ebe0c29913c708711f5a6355ff33158",
+        "archive": "upstream/qq-bot-roost-340f73e.zip",
+        "sha256": "a989ba34bc124a0fbf76cf184598d02ee1897dab246ae0082fef6706567dc235",
         "directory": "upstream/qq-bot-roost",
-        "archiveRoot": "qq-bot-roost-ac6b0cde65843b0da3e2d1ea03117cf0a6322e6d"
+        "archiveRoot": "qq-bot-roost-340f73e0b73b882082d9d0eae34b2d92a918ef72"
       }
     }
   ]

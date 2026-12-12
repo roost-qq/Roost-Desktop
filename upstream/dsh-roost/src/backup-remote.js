@@ -82,6 +82,16 @@ function remoteReady(remote) {
   if (r.kind !== 'gitee' && r.kind !== 'webdav') {
     return { ok: false, reason: 'config', message: '没选远端（Gitee / WebDAV）' };
   }
+  let endpoint;
+  if (r.kind === 'webdav') {
+    endpoint = URL.parse(String(r.webdav?.url ?? ''));
+    if (endpoint?.protocol !== 'https:') {
+      return { ok: false, reason: 'config', message: 'WebDAV 上传已暂停。请将备份设置中的地址改为服务器的 HTTPS 目录地址。' };
+    }
+    if (endpoint.username || endpoint.password) {
+      return { ok: false, reason: 'config', message: '请将 WebDAV 账号和密码填写在各自的输入框中，并从 HTTPS 地址中移除。' };
+    }
+  }
   if (!String(r.passphrase ?? '')) {
     return { ok: false, reason: 'config', message: '加密口令（passphrase）没配——先加密再推，不推明文' };
   }
@@ -90,11 +100,8 @@ function remoteReady(remote) {
     if (!String(g.owner ?? '') || !String(g.repo ?? '') || !String(g.token ?? '')) {
       return { ok: false, reason: 'config', message: 'Gitee 配置缺 owner / repo / token' };
     }
-  } else {
-    const w = r.webdav || {};
-    if (!String(w.url ?? '')) return { ok: false, reason: 'config', message: 'WebDAV 没填地址' };
   }
-  return { ok: true };
+  return { ok: true, endpoint };
 }
 
 /**
@@ -128,7 +135,7 @@ export async function pushBackup({ buf, name, remote, fetchImpl = globalThis.fet
   const kind = r.kind;
   try {
     if (kind === 'gitee') return await pushGitee({ enc, name, r, fetchImpl, log });
-    return await pushWebdav({ enc, name, r, fetchImpl, log });
+    return await pushWebdav({ enc, name, r, endpoint: ready.endpoint, fetchImpl, log });
   } catch (e) {
     /** fetch 抛错（DNS/超时/连接被拒）= 网络层，别和鉴权失败混成一团 */
     return { ok: false, reason: 'network', message: `网络失败：${e.message}` };
@@ -181,12 +188,14 @@ async function pushGitee({ enc, name, r, fetchImpl, log }) {
   return { ok: true, message: '已加密推送到 Gitee', bytes: enc.length };
 }
 
-async function pushWebdav({ enc, name, r, fetchImpl, log }) {
+async function pushWebdav({ enc, name, r, endpoint, fetchImpl, log }) {
   const w = r.webdav;
-  const url = String(w.url).replace(/\/+$/, '') + `/dsh-roost-backups/${encodeURIComponent(name)}.enc`;
+  endpoint.pathname = endpoint.pathname.replace(/\/+$/, '') + `/dsh-roost-backups/${encodeURIComponent(name)}.enc`;
+  endpoint.hash = '';
   const auth = Buffer.from(`${String(w.user ?? '')}:${String(w.pass ?? '')}`).toString('base64');
-  const put = await fetchImpl(url, {
+  const put = await fetchImpl(endpoint.href, {
     method: 'PUT',
+    redirect: 'manual',
     headers: {
       authorization: `Basic ${auth}`,
       'content-type': 'application/octet-stream',
@@ -194,6 +203,9 @@ async function pushWebdav({ enc, name, r, fetchImpl, log }) {
     },
     body: enc,
   });
+  if (put.status >= 300 && put.status < 400) {
+    return { ok: false, reason: 'config', message: 'WebDAV 返回了重定向。请在备份设置中填写最终的 HTTPS 目录地址。' };
+  }
   if (!put.ok) {
     const isAuth = put.status === 401 || put.status === 403;
     return {

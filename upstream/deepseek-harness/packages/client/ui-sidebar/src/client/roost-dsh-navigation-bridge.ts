@@ -5,6 +5,8 @@ import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 /** Renderer-global navigation operations owned by the DSH settings surface. */
 export interface RoostDshNavigationBridge {
   openModelSettings(section?: string): boolean | Promise<boolean>
+  /** Observe settings dismissal without exposing any settings or credentials. */
+  subscribeSettingsClosed?(listener: () => void): () => void
   selectPanel(panelId: MainPanelId): boolean | void | Promise<boolean>
   getActivePanelId(): MainPanelId | null
 }
@@ -12,6 +14,7 @@ export interface RoostDshNavigationBridge {
 /** Callbacks wrapped by the settings-owned global navigation bridge. */
 export interface InstallRoostDshNavigationBridgeOptions {
   readonly openModelSettings: (section?: string) => boolean | Promise<boolean>
+  readonly subscribeSettingsClosed?: (listener: () => void) => () => void
   readonly selectPanel: (panelId: MainPanelId) => boolean | void | Promise<boolean>
   readonly getActivePanelId: () => MainPanelId | null
 }
@@ -45,17 +48,28 @@ export function installRoostDshNavigationBridge(
   options: InstallRoostDshNavigationBridgeOptions,
 ): () => void {
   const previous = globalThis.__ROOST_DSH_NAVIGATION_BRIDGE__
+  const subscriptions = new Set<() => void>()
+  let disposed = false
   const bridge: RoostDshNavigationBridge = Object.freeze({
     openModelSettings: (section = 'models') => options.openModelSettings(section),
+    subscribeSettingsClosed: (listener: () => void) => {
+      if (disposed || !options.subscribeSettingsClosed) return () => {}
+      const remove = options.subscribeSettingsClosed(listener)
+      const unsubscribe = (): void => {
+        if (subscriptions.delete(unsubscribe)) remove()
+      }
+      subscriptions.add(unsubscribe)
+      return unsubscribe
+    },
     selectPanel: (panelId: MainPanelId) => options.selectPanel(panelId),
     getActivePanelId: () => options.getActivePanelId(),
   })
   globalThis.__ROOST_DSH_NAVIGATION_BRIDGE__ = bridge
 
-  let disposed = false
   return () => {
     if (disposed) return
     disposed = true
+    for (const unsubscribe of subscriptions) unsubscribe()
     if (globalThis.__ROOST_DSH_NAVIGATION_BRIDGE__ !== bridge) return
     if (previous === undefined) Reflect.deleteProperty(globalThis, BRIDGE_KEY)
     else globalThis.__ROOST_DSH_NAVIGATION_BRIDGE__ = previous

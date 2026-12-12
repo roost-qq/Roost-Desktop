@@ -15,18 +15,18 @@ const environmentTypesPath = join(
   'upstream/deepseek-harness/apps/desktop/scripts/roost-product-environment.d.mts',
 )
 
-test('Phase 2 product identity is 0.2.0-beta.1 and manual-update only', async () => {
+test('Windows maintenance product identity is 0.2.0-beta.2 and manual-update only', async () => {
   const environment = await import(pathToFileURL(environmentModulePath).href)
 
   assert.deepEqual(environment.ROOST_DESKTOP_PRODUCT, {
     product: 'roost',
     appId: 'com.roost.desktop',
     productName: 'Roost Desktop',
-    productRelease: '0.2.0-beta.1',
+    productRelease: '0.2.0-beta.2',
     updateMode: 'manual',
   })
   assert.deepEqual(environment.ROOST_DESKTOP_METADATA, {
-    productRelease: '0.2.0-beta.1',
+    productRelease: '0.2.0-beta.2',
     updateMode: 'manual',
   })
   assert.equal(
@@ -48,7 +48,7 @@ test('product selection keeps the fixed Windows x64 unsigned contract', async ()
       { platform: 'win32', arch: 'x64' },
       { unsigned: true },
     ).productRelease,
-    '0.2.0-beta.1',
+    '0.2.0-beta.2',
   )
   assert.throws(
     () => environment.validateRoostDesktopProduct(
@@ -80,50 +80,50 @@ test('declared product versions and source-lock candidate evidence agree', () =>
   )
   const typeDeclarations = readFileSync(environmentTypesPath, 'utf8')
 
-  assert.equal(packageJson.version, '0.2.0-beta.1')
-  assert.equal(sourceLock.integration.candidateProductRelease, '0.2.0-beta.1')
-  assert.equal(sourceLock.integration.baselineProductRelease, '0.1.0-beta.1')
+  assert.equal(packageJson.version, '0.2.0-beta.2')
+  assert.equal(sourceLock.integration.candidateProductRelease, '0.2.0-beta.2')
+  assert.equal(sourceLock.integration.baselineProductRelease, '0.2.0-beta.1')
   assert.equal(typeof sourceLock.integration.candidateStatus, 'string')
   assert.notEqual(sourceLock.integration.candidateStatus.trim(), '')
   assert.ok(['partial', 'in-progress', 'passed'].includes(
-    sourceLock.integration.automationEvidence.status,
+    sourceLock.phase2Integration.automationEvidence.status,
   ))
-  assert.equal(sourceLock.integration.automationEvidence.packageBuildGate.status, 'passed')
-  assert.equal(sourceLock.integration.automationEvidence.packageBuildGate.passed, 10)
+  assert.equal(sourceLock.phase2Integration.automationEvidence.packageBuildGate.status, 'passed')
+  assert.equal(sourceLock.phase2Integration.automationEvidence.packageBuildGate.passed, 10)
   assert.equal(
-    sourceLock.integration.automationEvidence.packageRuntimeAssembly.status,
+    sourceLock.phase2Integration.automationEvidence.packageRuntimeAssembly.status,
     'passed',
   )
   assert.equal(
-    sourceLock.integration.automationEvidence.packageRuntimeAssembly.candidateArtifactProduced,
+    sourceLock.phase2Integration.automationEvidence.packageRuntimeAssembly.candidateArtifactProduced,
     true,
   )
   const finalRebuildStatus =
-    sourceLock.integration.automationEvidence.finalRebuild.status
+    sourceLock.phase2Integration.automationEvidence.finalRebuild.status
   assert.ok(['pending', 'in-progress', 'passed', 'blocked'].includes(finalRebuildStatus))
   if (finalRebuildStatus !== 'passed') {
     assert.equal(
-      sourceLock.integration.automationEvidence.candidateArtifactVerification.finalCandidate,
+      sourceLock.phase2Integration.automationEvidence.candidateArtifactVerification.finalCandidate,
       false,
     )
     assert.doesNotMatch(
-      sourceLock.integration.candidateStatus,
+      sourceLock.phase2Integration.candidateStatus,
       /final-user-accepted|final-artifact-verified/u,
     )
   } else {
     assert.equal(
-      sourceLock.integration.automationEvidence.candidateArtifactVerification.finalCandidate,
+      sourceLock.phase2Integration.automationEvidence.candidateArtifactVerification.finalCandidate,
       true,
     )
     assert.match(
-      sourceLock.integration.candidateStatus,
+      sourceLock.phase2Integration.candidateStatus,
       /candidate-selfcheck-passed-limited-user-acceptance-pending|final.*(?:built|verified)/u,
     )
   }
   assert.ok(['incomplete', 'in-progress', 'passed'].includes(
-    sourceLock.integration.automationEvidence.docsAggregate.status,
+    sourceLock.phase2Integration.automationEvidence.docsAggregate.status,
   ))
   assert.match(sourceLock.qualification, /phase1-user-accepted/u)
   assert.match(sourceLock.qualification, /phase2-0\.2\.0-beta\.1/u)
-  assert.match(typeDeclarations, /'0\.2\.0-beta\.1'/u)
+  assert.match(typeDeclarations, /'0\.2\.0-beta\.2'/u)
 })

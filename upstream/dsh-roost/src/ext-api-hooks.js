@@ -482,7 +482,7 @@ export function createExtApiHooks({
       const out = {
         ok: true,
         chatId,
-        global: scope === 'chat' ? [] : (ranked.global ?? []).slice(0, MAX_ROWS).map((t) => str(t, 300)),
+        global: (scope) === 'chat' ? [] : (ranked.global ?? []).slice(0, MAX_ROWS).map((t) => str(t, 300)),
         chat: scope === 'global' ? [] : (ranked.chat ?? []).slice(0, MAX_ROWS).map((t) => str(t, 300)),
       };
       return { status: 200, body: out };

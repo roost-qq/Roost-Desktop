@@ -57,7 +57,8 @@ test('版本提示：小版本差异说「基本兼容」，大版本差异说�
 /* ---------------- 接线：路由与入口都在，且各走各的路 ---------------- */
 
 const HOST = readFileSync(new URL('../src/host.js', import.meta.url), 'utf8');
-const CLIENT = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8');
+const CLIENT = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  .replace(/\\u([0-9a-f]{4})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
 
 test('接线：两条路由都注册了，且上传那条走二进制接收而不是 readBody', () => {
   const atLocal = HOST.indexOf("route('/backup/restore-local'");
@@ -90,8 +91,8 @@ test('接线：两条路都落到 stageRestore，且都带版本提示', () => {
 });
 
 test('接线：面板有导入按钮、清单里有「用它恢复」、成功文案点名「重启」', () => {
-  assert.match(CLIENT, /'导入备份（zip）'/, '备份页 01 节缺导入按钮');
-  assert.match(CLIENT, /'用它恢复'/, '备份清单缺整包恢复入口');
+  assert.match(CLIENT, /['"]导入备份（zip）['"]/, '备份页 01 节缺导入按钮');
+  assert.match(CLIENT, /['"]用它恢复['"]/, '备份清单缺整包恢复入口');
   assert.match(CLIENT, /\/backup\/import/, '导入按钮没接上接口');
   assert.match(CLIENT, /\/backup\/restore-local/, '清单恢复没接上接口');
   /**

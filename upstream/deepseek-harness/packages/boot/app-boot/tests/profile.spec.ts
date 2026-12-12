@@ -26,6 +26,7 @@ import {
   removeLinkProjections,
   reportSkippedBundles,
   resolveBundleDir,
+  resolvePluginResource,
   resolveProfileDir,
   writeProfileManifest,
   type Profile,
@@ -257,6 +258,79 @@ describe('manifest round-trip', () => {
 })
 
 describe('resolveBundleDir', () => {
+  function stageKernel(): { root: string; dir: string } {
+    const root = tmp()
+    const dir = join(root, 'node_modules', 'dsh-roost')
+    mkdirSync(join(dir, 'src'), { recursive: true })
+    mkdirSync(join(dir, 'client'))
+    writeFileSync(join(dir, 'src', 'host.js'), 'export default "managed"\n')
+    writeFileSync(join(dir, 'client', 'client.js'), 'export default "managed client"\n')
+    writeFileSync(join(dir, 'cordis.patch.yml'), '- insert:\n    - id: managed\n      name: dsh-roost\n')
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({
+      name: 'dsh-roost', version: '1.4.13', type: 'module',
+      exports: { '.': './src/host.js', './client': './client/client.js' },
+      dsh: { bundle: { patch: './cordis.patch.yml' } },
+    }))
+    vi.stubEnv('ROOST_DESKTOP_MANAGED', '1')
+    vi.stubEnv('ROOST_DESKTOP_KERNEL_ROOT', root)
+    onTestFinished(() => { vi.unstubAllEnvs() })
+    return { root, dir }
+  }
+
+  it('uses the managed kernel for the patch, CommonJS and ESM host and client', async () => {
+    const anchor = stageInstallation({ 'dsh-roost': { patch: '[]\n' }, other: {} })
+    const { root, dir } = stageKernel()
+    const home = tmp()
+    const profileDir = resolveProfileDir('desktop', home)
+    initProfile(profileDir, ['dsh-roost'])
+    const profile = loadProfileDirectory('t', profileDir, anchor)
+    expect(profile.skippedBundles).toEqual([])
+    expect(profile.layers[0]?.packageDir).toBe(dir)
+    expect(profile.layers[0]?.patches[0]?.insert?.[0]?.id).toBe('managed')
+    expect(resolveBundleDir('t', 'other', anchor, profileDir)).toBe(join(dirname(anchor), 'node_modules', 'other'))
+    const resolution = await createRuntimeResolution({ installAnchor: anchor, profile, home })
+    expect(resolution.entries.find(entry => entry.name === 'dsh-roost')).toMatchObject({
+      scope: 'installation', packageDir: dir, declarer: join(root, 'package.json'), version: '1.4.13',
+    })
+    const registration = installRuntimeInterception(resolution)
+    try {
+      const importer = join(profileDir, 'package.json')
+      for (const [name, path] of [['dsh-roost', 'src/host.js'], ['dsh-roost/client', 'client/client.js']] as const) {
+        expect(createRequire(importer).resolve(name)).toBe(join(dir, path))
+        expect(resolvePluginResource(name, pathToFileURL(importer).href)).toBe(join(dir, path))
+      }
+    } finally {
+      registration.dispose()
+    }
+  })
+
+  it('keeps installation resolution without both launcher variables and rejects unsafe overrides', () => {
+    const anchor = stageInstallation({ 'dsh-roost': { patch: '[]\n' } })
+    const installed = join(dirname(anchor), 'node_modules', 'dsh-roost')
+    const profile = tmp()
+    const { root, dir } = stageKernel()
+    const load = (): string => resolveBundleDir('t', 'dsh-roost', anchor, profile)
+    vi.stubEnv('ROOST_DESKTOP_MANAGED', undefined)
+    expect(load()).toBe(installed)
+    vi.stubEnv('ROOST_DESKTOP_MANAGED', '1')
+    vi.stubEnv('ROOST_DESKTOP_KERNEL_ROOT', undefined)
+    expect(load()).toBe(installed)
+    vi.stubEnv('ROOST_DESKTOP_KERNEL_ROOT', '../kernel')
+    expect(load).toThrow('absolute local kernel directory')
+    vi.stubEnv('ROOST_DESKTOP_KERNEL_ROOT', root)
+    const conflictingProfile = tmp()
+    mkdirSync(join(conflictingProfile, 'node_modules', 'dsh-roost'), { recursive: true })
+    expect(() => resolveBundleDir('t', 'dsh-roost', anchor, conflictingProfile)).toThrow('shadow')
+    writeFileSync(join(dir, 'package.json'), '{"name":"other"}')
+    expect(load).toThrow('kernel manifest')
+    rmSync(join(dir, 'src', 'host.js'))
+    expect(load).toThrow('kernel file')
+    const linkedKernel = tmp()
+    symlinkSync(join(root, 'node_modules'), join(linkedKernel, 'node_modules'), 'junction')
+    vi.stubEnv('ROOST_DESKTOP_KERNEL_ROOT', linkedKernel)
+    expect(load).toThrow('kernel directory')
+  })
+
   it('prefers the installation anchor, falls back to the profile, and fails loud', () => {
     const anchor = stageInstallation({ 'in-box': { patch: '[]\n' } })
     const profileDir = tmp()

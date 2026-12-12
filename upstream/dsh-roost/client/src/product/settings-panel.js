@@ -1,4 +1,5 @@
 import { createUi } from './ui.js'
+import { createUpdateNotice } from './update-notice.js'
 import {
   PRODUCT_LEGACY_TAB_MAP,
   PRODUCT_PAGES,
@@ -93,6 +94,7 @@ export function legacyEntriesForPage(page) {
 
 export function createSettingsPanel(React, uiDeps = {}) {
   const ui = uiDeps.Page ? uiDeps : createUi(React)
+  const UpdateNotice = createUpdateNotice(React)
   const {
     Page,
     Section,
@@ -177,6 +179,7 @@ export function createSettingsPanel(React, uiDeps = {}) {
             ? h(Button, { onClick: openModelSettings }, '打开 DSH 原始模型设置')
             : null),
       },
+        page === 'upgrade' && h(UpdateNotice, { updates: services?.componentUpdates, navigate, expanded: true }),
         h('div', { className: 'rpp-row rpp-note' },
           h(Status, { tone: 'info' }, `分类：${selectedEntry ? legacyEntryLabel(selectedEntry) : '扩展'}`),
           h('span', null, '保存后会读回当前设置，失败时保留页面中的修改。')),
@@ -192,7 +195,7 @@ export function createSettingsPanel(React, uiDeps = {}) {
 
     return h(Page, {
       title: '设置',
-      description: '管理外观、表达方式、扩展、高级能力、更新与备份。所有已有 Roost 功能都保留了可到达入口。',
+      description: '管理外观、表达方式、扩展、更新与备份。',
       actions: h(React.Fragment, null,
         h(Button, { onClick: openModelSettings }, '打开 DSH 模型设置'),
         h(Button, {
@@ -214,7 +217,7 @@ export function createSettingsPanel(React, uiDeps = {}) {
         title: '产品设置',
         description: `共 ${PRODUCT_PAGES.settings.length} 个设置分区。`,
       },
-        h('div', { className: 'rpp-grid-3' },
+        h('div', { className: 'rpp-grid-3 rpp-catalog' },
           SETTINGS_PAGES.filter((item) => item.id !== 'overview').map((item) => {
             const itemEntries = legacyEntriesForPage(item.id)
             return h('article', { className: 'rpp-surface rpp-card rpp-stack', key: item.id },
@@ -224,12 +227,12 @@ export function createSettingsPanel(React, uiDeps = {}) {
                   itemEntries.length ? `${itemEntries.length} 个入口` : '动态扩展入口')),
               h('div', { className: 'rpp-note' },
                 itemEntries.map(legacyEntryLabel).join('、') || '安装扩展后可在此进入'),
-              h(Button, { onClick: () => openPage(item.id) }, '打开'))
+              h(Button, { variant: 'quiet', trailingIcon: 'arrow', 'aria-label': `打开${item.label}`, onClick: () => openPage(item.id) }, '打开'))
           }))),
       h(Section, {
         index: '02',
         title: '能力入口总表',
-        description: '原有功能都可以从这里继续进入；名称保持面向用户的页面标题。',
+        description: '按功能查找对应的设置页。',
       },
         h(LegacyCapabilityIndex, { navigate })),
       h(Section, {
@@ -260,4 +263,3 @@ export function createSettingsPanel(React, uiDeps = {}) {
     LegacyCapabilityIndex,
   }
 }
-

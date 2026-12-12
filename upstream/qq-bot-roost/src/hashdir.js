@@ -37,12 +37,16 @@ const LEGACY_SKIP_FILES = new Set(['.deps.json', '.DS_Store', 'Thumbs.db']);
  * algo2 额外排除：旧依赖位置、抽帧目录与运行时状态文件。
  * 这些文件不入库，但用户机器上会生成——带进去会让同一份插件算出不同指纹。
  */
-const SKIP_DIRS_ALGO2 = new Set([...HASH_SKIP, 'deps', 'shots']);
-const SKIP_FILES_ALGO2 = new Set([
-    ...LEGACY_SKIP_FILES,
+const RUNTIME_DIRS = new Set(['deps', 'shots']);
+const RUNTIME_FILES = new Set([
     'ui-data.json', 'qr.png', 'cookie.txt',
     'replies.json', 'replied.json', 'pending.json', 'history.json', 'seen.json',
 ]);
+const SKIP_DIRS_ALGO2 = new Set([...HASH_SKIP, ...RUNTIME_DIRS]);
+const SKIP_FILES_ALGO2 = new Set([...LEGACY_SKIP_FILES, ...RUNTIME_FILES]);
+export function isPluginRuntimeEntry(name, directory) {
+    return (directory ? RUNTIME_DIRS : RUNTIME_FILES).has(name);
+}
 /** 纯文档不进 algo2 指纹：改 README / LICENSE 不该逼维护者重算索引。 */
 function isDocFile(name) {
     const lower = name.toLowerCase();
@@ -100,18 +104,12 @@ function normalize(buf) {
  * @param {string} root
  * @returns {Promise<string[]>} 已排序的相对路径
  */
-async function collect(root, algo) {
+export async function listPluginHashFiles(root, algo = HASH_ALGO) {
     const dirs = algo >= 2 ? SKIP_DIRS_ALGO2 : LEGACY_SKIP_DIRS;
     const files = algo >= 2 ? SKIP_FILES_ALGO2 : LEGACY_SKIP_FILES;
     const out = [];
     const walk = async (dir, prefix) => {
-        let items;
-        try {
-            items = await fs.readdir(dir, { withFileTypes: true });
-        }
-        catch {
-            return;
-        }
+        const items = await fs.readdir(dir, { withFileTypes: true });
         for (const it of items) {
             if (it.isDirectory()) {
                 if (dirs.has(it.name))
@@ -179,17 +177,13 @@ export async function hashDir(dir, opts = {}) {
     /**
      * 根目录不存在时必须报错，**不能静默返回空哈希**。
      *
-     * `collect()` 里对每个目录都有 try/catch（遍历时子目录读不到要跳过），
-     * 但连根目录都不存在时它也会安静地返回空数组，算出来就是
-     * `e3b0c442…`（空字符串的 sha256）—— 那是一个**合法值**，会像真指纹一样
-     * 参与比对，现象是「内容全变了」而不是「路径写错了」，排查时非常误导。
      */
     const st = await fs.stat(dir).catch(() => null);
     if (!st?.isDirectory())
         throw new Error(`算指纹失败：目录不存在或不是目录 —— ${dir}`);
     const skip = new Set(opts.exclude ?? []);
     const only = (opts.only ?? []).map((p) => String(p));
-    let files = (await collect(dir, algo)).filter((rel) => !skip.has(rel));
+    let files = (await listPluginHashFiles(dir, algo)).filter((rel) => !skip.has(rel));
     if (only.length) {
         files = files.filter((rel) => only.some((p) => rel === p || rel.startsWith(p.endsWith('/') ? p : `${p}/`)));
     }

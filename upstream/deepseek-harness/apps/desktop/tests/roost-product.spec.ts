@@ -133,6 +133,8 @@ describe('early Roost bootstrap', () => {
       Dsh_Roost_Data: 'C:\\Users\\Fallback\\.dsh\\dsh-roost',
       roost_home: 'C:\\Users\\Fallback\\.dsh\\services\\roost',
       roost_desktop_managed: '0',
+      ROOST_DESKTOP_KERNEL_ROOT: 'C:\\stale-kernel',
+      roost_desktop_kernel_root: 'C:\\other-kernel',
       roost_desktop_parent_origin: 'https://stale.example',
       dsh_desktop_user_data_dir: 'C:\\stale-user-data',
     }
@@ -172,6 +174,8 @@ describe('early Roost bootstrap', () => {
     expect(environment.Dsh_Roost_Data).toBeUndefined()
     expect(environment.roost_home).toBeUndefined()
     expect(environment.roost_desktop_managed).toBeUndefined()
+    expect(environment.ROOST_DESKTOP_KERNEL_ROOT).toBeUndefined()
+    expect(environment.roost_desktop_kernel_root).toBeUndefined()
     expect(environment.roost_desktop_parent_origin).toBeUndefined()
     expect(environment.dsh_desktop_user_data_dir).toBeUndefined()
   })

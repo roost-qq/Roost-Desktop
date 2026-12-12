@@ -199,10 +199,10 @@ export function evaluateFrozenPhase1(projectRoot) {
   })
 }
 
-export function assertCandidateMetadata(metadata) {
-  if (metadata?.productRelease !== PHASE2_PRODUCT_RELEASE) {
+export function assertCandidateMetadata(metadata, expectedRelease = PHASE2_PRODUCT_RELEASE) {
+  if (metadata?.productRelease !== expectedRelease) {
     throw new Error(
-      `packaged roostDesktop.productRelease must be ${PHASE2_PRODUCT_RELEASE}`,
+      `packaged roostDesktop.productRelease must be ${expectedRelease}`,
     )
   }
   if (metadata?.updateMode !== 'manual') {

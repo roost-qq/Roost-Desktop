@@ -72,6 +72,21 @@ async function harness(config: LlmPiAi.Options): Promise<Context> {
 }
 
 describe('hand-declared providers', () => {
+  it.each([
+    ['anthropic-messages', 'https://v1', 'https://v1'],
+    ['anthropic-messages', 'https://acme.test/v1', 'https://acme.test'],
+    ['anthropic-messages', 'https://acme.test/tenant/v1/', 'https://acme.test/tenant'],
+    ['anthropic-messages', 'https://acme.test/tenant/', 'https://acme.test/tenant'],
+    ['anthropic-messages', 'https://acme.test/v1beta', 'https://acme.test/v1beta'],
+    ['openai-completions', 'https://acme.test/v1', 'https://acme.test/v1'],
+    ['google-generative-ai', 'https://acme.test/v1', 'https://acme.test/v1'],
+  ] as const)('resolves the %s SDK base for %s', (api, baseURL, expected) => {
+    const profiles = resolveProfiles({
+      'acme-gateway': { api, baseURL, models: [{ id: 'test' }] },
+    })
+    expect(profiles.get('acme-gateway')?.piProvider?.getModels()[0]?.baseUrl).toBe(expected)
+  })
+
   it('serves a route pi-ai has never heard of from its own declaration', async () => {
     const server = await mockServer([{ events: textEvents }])
     const ctx = await harness(gateway(`${server.url}/v1`))

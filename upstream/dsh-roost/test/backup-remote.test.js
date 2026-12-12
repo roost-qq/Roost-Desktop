@@ -140,6 +140,27 @@ test('4.4：WebDAV——401 是鉴权，500 是上游，成功路径带 Basic �
   assert.equal(r4.reason, 'network', '连接不上要说是网络失败');
 });
 
+test('WebDAV 旧 HTTP 配置会提示迁移且不发请求，HTTPS 上传停止在首个重定向', async () => {
+  const remote = { kind: 'webdav', passphrase: 'test', webdav: { url: 'http://dav.example/folder', user: 'u', pass: 'p' } };
+  const calls = [];
+  const fetchImpl = async (url, options) => {
+    calls.push({ url, redirect: options.redirect });
+    return { ok: false, status: 307 };
+  };
+  const push = () => pushBackup({ remote, fetchImpl, name: 'one', buf: Buffer.from('backup') });
+  const paused = await push();
+  assert.equal(paused.reason, 'config');
+  assert.match(paused.message, /HTTPS/);
+  assert.equal(calls.length, 0);
+  assert.equal(remote.webdav.url, 'http://dav.example/folder');
+
+  remote.webdav.url = 'https://dav.example/folder/?account=u';
+  const redirected = await push();
+  assert.equal(redirected.reason, 'config');
+  assert.match(redirected.message, /最终的 HTTPS/);
+  assert.deepEqual(calls, [{ url: 'https://dav.example/folder/dsh-roost-backups/one.enc?account=u', redirect: 'manual' }]);
+});
+
 test('4.3：host 定时备份落盘 + keep 删旧（备份一条龙）', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'roost-bksched-'));
   const oldEnv = process.env.DSH_ROOST_DATA;

@@ -14,6 +14,17 @@ it('follows the official listing while the catalog is the built-in one', () => {
 })
 
 it.each([
+  ['https://api.deepseek.com', 'https://api.deepseek.com/anthropic'],
+  ['https://api.deepseek.com/v1/', 'https://api.deepseek.com/anthropic'],
+  ['https://api.deepseek.com/anthropic/v1', 'https://api.deepseek.com/anthropic/v1'],
+  ['https://gateway.example/v1', 'https://gateway.example/v1'],
+  ['https://api.deepseek.com.example/v1', 'https://api.deepseek.com.example/v1'],
+  ['https://api.deepseek.com:8443/v1', 'https://api.deepseek.com:8443/v1'],
+])('resolves the API-key Messages root from %s', (baseURL, expected) => {
+  expect(resolveAdapterOptions({ baseURL }).baseURL).toBe(expected)
+})
+
+it.each([
   [{ models: [{ id: 'custom' }] }],
   [{ models: [] }],
   [{ baseURL: 'https://gateway.example/anthropic' }],

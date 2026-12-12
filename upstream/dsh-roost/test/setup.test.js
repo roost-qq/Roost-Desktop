@@ -910,7 +910,7 @@ test('webuiUrl：对外地址只存站点根，key 现拼且不落配置；非�
   });
 
   assert.equal(setup.webuiUrl(), 'https://panel.example.com/?key=SECRET');
-  assert.equal(setup.embedUrl(), '', '未受管安装不得暴露桌面内嵌地址');
+  assert.equal(setup.desktopEmbedUrl(), '', '未受管安装不得暴露桌面内嵌地址');
   assert.equal(cfg.setup.webuiPublicUrl, 'https://panel.example.com/', '配置里不许被写回 key');
 
   for (const bad of ['javascript:alert(1)', 'https://panel.example.com/?key=x', 'https://u:p@panel.example.com']) {

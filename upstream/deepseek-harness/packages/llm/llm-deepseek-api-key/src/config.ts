@@ -52,9 +52,15 @@ export function resolveAdapterOptions(config: Options, environment?: LaunchEnvir
   const { modelsTimeoutMs: _timeout, modelsMaxAgeMs: _maxAge, apiKeyEnv, ...messages } = config
   const timing = resolveListingTiming(config, 'llm-deepseek-api-key')
   const connection = resolveProtocolOptions(messages, environment)
-  const listed = new URL(connection.baseURL).origin === OFFICIAL_ORIGIN && isBuiltInCatalog(connection.models)
+  const endpoint = new URL(connection.baseURL)
+  const official = endpoint.origin === OFFICIAL_ORIGIN
+  const listed = official && isBuiltInCatalog(connection.models)
+  // DeepSeek publishes the API root and /v1 for OpenAI clients. This adapter speaks Messages.
+  const path = endpoint.pathname.replace(/\/+$/u, '')
+  const baseURL = official && (path === '' || path === '/v1') ? PUBLIC_BASE_URL : connection.baseURL
   return {
     ...connection,
+    baseURL,
     apiKeyEnv: credentialRef(apiKeyEnv ?? 'DEEPSEEK_API_KEY'),
     ...listed ? { listing: { url: modelListingURL(connection.baseURL), ...timing } } : {},
   }

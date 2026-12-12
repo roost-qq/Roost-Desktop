@@ -1,11 +1,13 @@
 import { createUi, messageOf, outcomeOf } from './ui.js'
 import { createModelPanel } from './model-panel.js'
+import { createUpdateNotice } from './update-notice.js'
 
 export function createCoreViews(React, uiDeps = {}) {
   const ui = uiDeps.Page ? uiDeps : createUi(React)
   const { Page, Section, Button, Notice, Empty, Status } = ui
   const h = React.createElement
   const model = createModelPanel(React, ui)
+  const UpdateNotice = createUpdateNotice(React)
 
   function ModelsPanel({ panelId, section, services, route }) {
     const [openState, setOpenState] = React.useState(null)
@@ -161,21 +163,16 @@ export function createCoreViews(React, uiDeps = {}) {
         '会话内容与模型调用仍由 DSH 和你的明确操作控制。'))
   }
 
-  function PluginsPanel({ legacy } = {}) {
+  function PluginsPanel({ legacy, services, navigate } = {}) {
     const DesktopRoostPanel = legacy?.DesktopRoostPanel
 
     return h(Page, {
       title: '插件管理',
       description: '查看和配置已安装插件，或前往插件市场。',
+      actions: h(UpdateNotice, { updates: services?.componentUpdates, navigate, header: true }),
     },
       h('div', {
         'data-roost-native-frame': 'plugins',
-        style: {
-          height: 'calc(100vh - 190px)',
-          minHeight: 520,
-          minWidth: 0,
-          width: '100%',
-        },
       },
         typeof DesktopRoostPanel === 'function'
           ? h(DesktopRoostPanel, { initialTab: 'plugins' })

@@ -33,6 +33,7 @@ Object.defineProperty(globalThis, 'navigator', {
 })
 
 const {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -80,6 +81,11 @@ function createWizardRig(options = {}) {
   let progress = options.progress || qqProgress()
   let revision = 'wizard-r1'
   let running = options.running ?? true
+  const official = { provider: 'deepseek-official', model: 'deepseek-flash' }
+  const account = { provider: 'deepseek-account', model: 'deepseek-flash' }
+  let defaultSel = {}
+  const progressSaves = [...(options.progressSaves || [])]
+  const progressReads = [...(options.progressReads || [])]
   const setupReads = [...(options.setupReads || [])]
   const runningAfterStart = [...(options.runningAfterStart || [])]
   let setupStartCount = 0
@@ -96,6 +102,8 @@ function createWizardRig(options = {}) {
     calls.push([method, path, body])
 
     if (method === 'GET' && path === '/desktop/onboarding') {
+      const scripted = progressReads.shift()
+      if (scripted) return scripted
       return response(200, {
         ok: true,
         onboarding: progress,
@@ -106,6 +114,8 @@ function createWizardRig(options = {}) {
       saves.push({ next: body, expectedRevision: revision })
       assert.equal(typeof body.__revision, 'string')
       assert.equal(body.__revision, revision)
+      const scripted = progressSaves.shift()
+      if (scripted) return scripted
       const { __revision: ignored, ...next } = body
       void ignored
       progress = normalizeWizardProgress(next)
@@ -122,7 +132,35 @@ function createWizardRig(options = {}) {
         ok: true,
         installed: true,
         running,
+        version: '1.2.3',
+        ownerCount: 1,
+        owners: ['fixture-owner'],
       })
+    }
+    if (method === 'GET' && path === '/roost/pair') {
+      return response(200, { ok: true, step: 'ready', self: { enabled: true, tokenSet: true } })
+    }
+    if (method === 'POST' && path === '/roost/pair/test') {
+      return response(200, { ok: true, stream: { ok: true } })
+    }
+    if (method === 'GET' && path === '/config') {
+      return response(200, { ok: true, config: { enabled: false, permissions: { tools: false } } })
+    }
+    if (method === 'POST' && path === '/quick') {
+      if (body.op === 'model.get') {
+        return response(200, {
+          ok: true, revision: 'model-r1', global: account, defaultSel,
+          effective: defaultSel.provider ? defaultSel : account,
+          byKindAll: { c2c: {}, group: {} }, byChat: {}, effort: '',
+        })
+      }
+      if (body.op === 'model.list') {
+        return response(200, { ok: true, list: [account, official] })
+      }
+      if (body.op === 'model.set') {
+        defaultSel = body.arg.default
+        return response(200, { ok: true, default: defaultSel, revision: 'model-r2' })
+      }
     }
     if (method === 'POST' && path === '/setup/start') {
       setupStartCount += 1
@@ -148,15 +186,15 @@ function createWizardRig(options = {}) {
       })
     }
     if (method === 'GET' && path === '/account/bots') {
-      return response(200, {
+      return response(200, options.accounts || {
         ok: true,
         bots: [{
-          id: 'fixture-bot',
+          id: 'main',
           name: 'fixture-bot',
-          online: false,
-          state: 'offline',
+          online: options.online === true,
+          state: options.online ? 'online' : 'offline',
         }],
-        current: 'fixture-bot',
+        current: 'main',
       })
     }
     if (method === 'POST' && path === '/setup/qr/start') {
@@ -183,6 +221,7 @@ function createWizardRig(options = {}) {
     }
     if (method === 'POST' && path === '/setup/bot') {
       setupBotBodies.push(body)
+      if (options.setupBotResponse) return options.setupBotResponse
       return response(200, {
         ok: true,
         message: '机器人 main 配置好了',
@@ -235,6 +274,255 @@ async function renderWizard(rig, { waitForRegistration = true, wrapper } = {}) {
   return result
 }
 
+const button = name => screen.getByRole('button', { name })
+const currentStep = () => screen.getByRole('button', { current: 'step' }).textContent
+
+async function fillManualCredentials() {
+  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'manual' } })
+  fireEvent.change(await screen.findByLabelText(/AppID/u), { target: { value: 'manual-app-id' } })
+  fireEvent.change(screen.getByLabelText(/AppSecret/u), { target: { value: 'manual-app-secret' } })
+}
+
+test('first launch auto-checks installation once and Back stays on the environment review', async () => {
+  const rig = createWizardRig({ progress: emptyWizardProgress(), running: false })
+  const result = await renderWizard(rig, {
+    waitForRegistration: false,
+    wrapper: ({ children }) => React.createElement(React.StrictMode, null, children),
+  })
+  try {
+    await waitFor(() => assert.equal(screen.getByLabelText(/^默认模型/).disabled, false))
+    assert.equal(rig.progress.currentStep, 'model')
+    assert.equal(rig.progress.steps.environment.saved, true)
+    assert.equal(rig.progress.steps.environment.check.status, 'passed')
+    assert.equal(rig.saves.length, 1)
+    assert.equal(rig.calls.filter(([, path]) => path === '/setup').length, 1)
+    fireEvent.click(button('上一步'))
+    await screen.findByText('已安装 1.2.3')
+    assert.match(currentStep(), /环境确认/)
+    assert.equal(rig.progress.currentStep, 'environment')
+    assert.equal(rig.saves.length, 2)
+    assert.equal(rig.setupStartCount, 0)
+    assert.equal(button('上一步').disabled, true)
+    fireEvent.click(button('下一步'))
+    await waitFor(() => assert.equal(screen.getByLabelText(/^默认模型/).disabled, false))
+    assert.equal(rig.saves.length, 3)
+    assert.equal(rig.setupStartCount, 0)
+  } finally {
+    result.unmount()
+    rig.dispose()
+  }
+})
+
+test('malformed initial progress or a missing revision never starts a new wizard or overwrites progress', async () => {
+  const rig = createWizardRig({
+    progressReads: [
+      jsonResponse(200, { ok: true, revision: 'wizard-r1', onboarding: { currentStep: 'environment' } }),
+      jsonResponse(200, { ok: true, onboarding: emptyWizardProgress() }),
+    ],
+  })
+  const result = await renderWizard(rig, { waitForRegistration: false })
+  try {
+    for (let i = 0; i < 2; i += 1) {
+      await screen.findByText(/未能读取向导进度/)
+      assert.equal(button('下一步').disabled, true)
+      assert.ok(rig.calls.every(([method, path]) => method === 'GET' && path === '/desktop/onboarding'))
+      fireEvent.click(button('重新读取进度'))
+    }
+    await waitFor(() => assert.equal(screen.getByRole('combobox').value, 'qr'))
+    assert.match(currentStep(), /QQ 账号/)
+    assert.equal(rig.saves.length, 0)
+  } finally {
+    result.unmount()
+    rig.dispose()
+  }
+})
+
+test('an uninstalled environment stays unsaved until an explicit retry or skip', async () => {
+  const rig = createWizardRig({
+    progress: emptyWizardProgress(),
+    setupReads: [{ ok: true, installed: false, running: false }],
+  })
+  const result = await renderWizard(rig, { waitForRegistration: false })
+  try {
+    await screen.findByText('检测未通过')
+    assert.equal(rig.progress.currentStep, 'environment')
+    assert.equal(rig.progress.steps.environment.saved, false)
+    assert.equal(rig.progress.steps.environment.check.status, 'failed')
+    assert.equal(rig.saves.length, 1)
+    fireEvent.click(button('暂时跳过'))
+    await waitFor(() => assert.equal(screen.getByLabelText(/^默认模型/).disabled, false))
+    assert.equal(rig.progress.currentStep, 'model')
+    assert.equal(rig.progress.steps.environment.skipped, true)
+    assert.equal(rig.progress.steps.environment.check.status, 'pending')
+    assert.equal(rig.progress.steps.environment.check.targetFingerprint, '')
+    assert.equal(rig.saves.length, 2)
+    assert.equal(rig.setupStartCount, 0)
+  } finally {
+    result.unmount()
+    rig.dispose()
+  }
+})
+
+test('one click per configured step saves and checks without model calls, QQ sends or permission changes', async () => {
+  const bot = deferred()
+  const rig = createWizardRig({
+    progress: emptyWizardProgress(), online: true, setupBotResponse: bot.promise,
+  })
+  const result = await renderWizard(rig, { waitForRegistration: false })
+  try {
+    await waitFor(() => assert.equal(screen.getByLabelText(/^默认模型/).disabled, false))
+    fireEvent.change(screen.getByLabelText(/^默认模型/), {
+      target: { value: 'deepseek-official::deepseek-flash' },
+    })
+    fireEvent.click(button('下一步'))
+    await waitFor(() => assert.equal(screen.getByRole('combobox').value, 'qr'))
+    assert.equal(rig.progress.steps.model.check.status, 'passed')
+    const modelWrites = rig.calls.filter(([, , body]) => body?.op === 'model.set')
+    assert.equal(modelWrites.length, 1)
+    assert.equal(modelWrites[0][2].arg.default.provider, 'deepseek-official')
+    await fillManualCredentials()
+    const save = button('保存凭证并继续')
+    act(() => {
+      save.click()
+      save.click()
+    })
+    await waitFor(() => assert.equal(rig.setupBotBodies.length, 1))
+    assert.equal(button('上一步').disabled, true)
+    assert.equal(button('暂时跳过').disabled, true)
+    assert.equal(rig.progress.currentStep, 'qq')
+    assert.equal(rig.saves.length, 2)
+    await act(async () => bot.resolve(jsonResponse(200, { ok: true })))
+    await screen.findByText('已配对')
+    assert.ok(screen.getByText('已绑定主人'))
+    assert.equal(rig.setupBotBodies.length, 1)
+    assert.equal(rig.progress.currentStep, 'directLink')
+    assert.equal(rig.progress.steps.qq.saved, true)
+    assert.equal(rig.progress.steps.qq.check.status, 'passed')
+    assert.equal(rig.services.dirtyForms.hasDirty(), false)
+    assert.equal(rig.saves.length, 3)
+    assert.equal(rig.calls.some(([, path]) => path === '/roost/pair/test'), false)
+    fireEvent.click(button('下一步'))
+    await screen.findByText('已暂停')
+    assert.equal(rig.progress.steps.directLink.check.status, 'passed')
+    assert.equal(rig.saves.length, 4)
+    fireEvent.click(button('确认规则并继续'))
+    await screen.findByText('完成向导不等于全功能验收')
+    assert.equal(rig.progress.steps.permissions.check.status, 'passed')
+    assert.deepEqual(rig.saves.map(({ next }) => next.currentStep), [
+      'model', 'qq', 'directLink', 'permissions', 'completion',
+    ])
+    assert.doesNotMatch(JSON.stringify(rig.saves), /manual-app|fixture-owner/)
+    assert.deepEqual(
+      rig.calls
+        .filter(([method, path, body]) => method === 'POST' && path !== '/desktop/onboarding'
+          && !['model.get', 'model.list'].includes(body?.op))
+        .map(([, path, body]) => body?.op || path),
+      ['model.set', '/setup/bot', '/roost/pair/test'],
+    )
+  } finally {
+    result.unmount()
+    rig.dispose()
+  }
+})
+
+for (const [name, status, message] of [
+  ['a revision conflict', 409, /向导进度已在其他窗口/],
+  ['an uncertain write', 504, /保存结果待确认/],
+]) {
+  test('wizard does not advance or replay credentials after ' + name, async () => {
+    const rig = createWizardRig({
+      online: true,
+      progressSaves: [jsonResponse(status, { ok: false, revision: 'wizard-r2', onboarding: qqProgress() })],
+    })
+    const result = await renderWizard(rig)
+    try {
+      await fillManualCredentials()
+      fireEvent.click(button('保存凭证并继续'))
+      await screen.findByText(message)
+      assert.match(currentStep(), /QQ 账号/)
+      assert.equal(button('下一步').disabled, true)
+      assert.equal(button('暂时跳过').disabled, true)
+      assert.equal(rig.saves.length, 1)
+      assert.equal(rig.setupBotBodies.length, 1)
+      fireEvent.click(button('重新读取进度'))
+      await waitFor(() => assert.equal(button('下一步').disabled, false))
+      assert.match(currentStep(), /QQ 账号/)
+      assert.equal(rig.saves.length, 1)
+      fireEvent.click(button('下一步'))
+      await screen.findByText('已配对')
+      assert.equal(rig.saves.length, 2)
+      assert.equal(rig.setupBotBodies.length, 1)
+    } finally {
+      result.unmount()
+      rig.dispose()
+    }
+  })
+}
+
+test('a refused credential save preserves the manual draft and guards skip', async () => {
+  const rig = createWizardRig({
+    online: true,
+    setupBotResponse: jsonResponse(400, { ok: false, message: '机器人凭证不匹配' }),
+  })
+  const result = await renderWizard(rig)
+  try {
+    await fillManualCredentials()
+    fireEvent.click(button('保存凭证并继续'))
+    await screen.findByText(/机器人凭证不匹配/)
+    await waitFor(() => assert.equal(button('暂时跳过').disabled, false))
+    assert.equal(rig.saves.length, 0)
+    assert.match(currentStep(), /QQ 账号/)
+    fireEvent.click(button('暂时跳过'))
+    fireEvent.click(button('继续编辑'))
+    assert.equal(screen.getByLabelText(/AppSecret/).value, 'manual-app-secret')
+    assert.equal(rig.services.dirtyForms.hasDirty(), true)
+    fireEvent.click(button('暂时跳过'))
+    fireEvent.click(button('放弃修改并继续'))
+    await screen.findByText('已配对')
+    assert.equal(rig.saves.length, 1)
+    assert.equal(rig.progress.steps.qq.skipped, true)
+    assert.equal(rig.progress.steps.qq.saved, false)
+    assert.equal(rig.setupBotBodies.length, 1)
+    assert.equal(rig.services.dirtyForms.hasDirty(), false)
+  } finally {
+    result.unmount()
+    rig.dispose()
+  }
+})
+
+test('QQ and owner checks cannot pass based on a different online bot with an owner', async () => {
+  const setup = {
+    ok: true, installed: true, running: true, ownerCount: 1, owners: ['fixture-other-owner'],
+    bots: [{ id: 'secondary', ownerCount: 1 }, { id: 'main', ownerCount: 0 }],
+  }
+  const rig = createWizardRig({
+    setupReads: [setup, setup, setup],
+    accounts: {
+      ok: true, current: 'secondary',
+      bots: [{ id: 'secondary', online: true }, { id: 'main', online: false }],
+    },
+  })
+  const result = await renderWizard(rig)
+  try {
+    fireEvent.click(button('下一步'))
+    await screen.findByText(/账号尚未在线/)
+    assert.equal(rig.progress.steps.qq.check.status, 'failed')
+    assert.equal(rig.progress.currentStep, 'qq')
+    fireEvent.click(button('暂时跳过'))
+    await screen.findByText('已配对')
+    assert.ok(screen.getByText('待绑定主人'))
+    assert.equal(screen.queryByText('已绑定主人'), null)
+    fireEvent.click(button('下一步'))
+    await screen.findByText(/尚未绑定主人。请先绑定/)
+    assert.equal(rig.progress.currentStep, 'directLink')
+    assert.equal(rig.progress.steps.directLink.check.status, 'failed')
+    assert.equal(rig.calls.some(([, path]) => path === '/roost/pair/test'), false)
+  } finally {
+    result.unmount()
+    rig.dispose()
+  }
+})
+
 test('RegistrationFlow controls render in both compact and full layouts', async () => {
   const connections = createConnectionPanels(React)
 
@@ -268,7 +556,7 @@ test('RegistrationFlow controls render in both compact and full layouts', async 
   }
 })
 
-test('wizard QQ step renders the existing QR flow, saves done credentials and keeps online detection separate', async () => {
+test('wizard QQ registration verifies online automatically and retries without rewriting credentials', async () => {
   const rig = createWizardRig()
   const result = await renderWizard(rig)
 
@@ -291,18 +579,20 @@ test('wizard QQ step renders the existing QR flow, saves done credentials and ke
       appSecret: 'fixture-app-secret',
     })
     assert.equal(rig.progress.steps.qq.saved, true)
-    assert.equal(rig.progress.steps.qq.check.status, 'pending')
+    assert.equal(rig.progress.steps.qq.check.status, 'failed')
+    assert.equal(rig.progress.currentStep, 'qq')
+    assert.equal(rig.saves.length, 1)
     assert.ok(rig.saves.some(({ next }) => next.steps.qq.saved === true))
     assert.ok(rig.saves.every(({ next }) => next.appSecret === undefined))
-    assert.match(screen.getByText('检测：未执行').textContent, /检测：未执行/u)
+    assert.ok(screen.getByText('检测未通过'))
 
     const accountReadsBefore = rig.calls.filter(
       ([methodName, path]) => methodName === 'GET' && path === '/account/bots',
     ).length
     fireEvent.click(screen.getByRole('button', {
-      name: '检测账号在线（只读）',
+      name: '下一步',
     }))
-    await screen.findByText('检测未通过')
+    await waitFor(() => assert.equal(rig.saves.length, 2))
     const accountReadsAfter = rig.calls.filter(
       ([methodName, path]) => methodName === 'GET' && path === '/account/bots',
     ).length
@@ -312,6 +602,8 @@ test('wizard QQ step renders the existing QR flow, saves done credentials and ke
     )
     assert.ok(await screen.findByText('保存：已完成'))
     assert.equal(rig.progress.steps.qq.saved, true)
+    assert.equal(rig.setupBotBodies.length, 1)
+    assert.ok(!JSON.stringify(rig.saves).includes('fixture-app-secret'))
 
     const setupPostPaths = rig.calls
       .filter(([methodName, path]) =>
@@ -333,19 +625,9 @@ test('wizard QQ step embeds manual password entry and marks the step saved only 
   const result = await renderWizard(rig)
 
   try {
-    fireEvent.change(screen.getByRole('combobox'), {
-      target: { value: 'manual' },
-    })
-    const appId = await screen.findByLabelText(/AppID/u)
-    const appSecret = await screen.findByLabelText(/AppSecret/u)
-    fireEvent.change(appId, {
-      target: { value: 'manual-app-id' },
-    })
-    fireEvent.change(appSecret, {
-      target: { value: 'manual-app-secret' },
-    })
+    await fillManualCredentials()
     fireEvent.click(screen.getByRole('button', {
-      name: '保存机器人凭证',
+      name: '保存凭证并继续',
     }))
 
     await waitFor(() => {
@@ -358,7 +640,8 @@ test('wizard QQ step embeds manual password entry and marks the step saved only 
       appSecret: 'manual-app-secret',
     })
     assert.equal(rig.progress.steps.qq.saved, true)
-    assert.equal(rig.progress.steps.qq.check.status, 'pending')
+    assert.equal(rig.progress.steps.qq.check.status, 'failed')
+    assert.equal(rig.saves.length, 1)
     assert.deepEqual(
       rig.calls
         .filter(([methodName, path]) =>
@@ -366,7 +649,7 @@ test('wizard QQ step embeds manual password entry and marks the step saved only 
         .map(([, path]) => path),
       ['/setup/bot'],
     )
-    assert.match(screen.getByText('检测：未执行').textContent, /检测：未执行/u)
+    assert.ok(screen.getByText('检测未通过'))
   } finally {
     result.unmount()
     rig.dispose()
@@ -406,11 +689,8 @@ test('QQ gate starts a stopped service, waits for readback, then exposes registr
 
   try {
     await waitFor(() => assert.equal(rig.setupStartCount, 1))
-    await waitFor(() => {
-      assert.ok(
-        rig.calls.filter(([method, path]) => method === 'GET' && path === '/setup').length >= 2,
-      )
-    })
+    assert.equal(rig.calls.filter(([method, path]) => method === 'GET' && path === '/setup').length, 1,
+      'resuming QQ should not also run the environment step')
     assert.equal(screen.queryByRole('combobox'), null)
     assert.equal(screen.queryByText('检测账号在线（只读）'), null)
     const accountReadsWhileStarting = rig.calls.filter(([method, path]) => (
@@ -432,6 +712,8 @@ test('QQ gate starts a stopped service, waits for readback, then exposes registr
     })
     assert.equal(rig.setupStartCount, 1)
     assert.ok(screen.getByText('Roost 已自动启动'))
+    assert.ok(rig.calls.filter(([method, path]) => method === 'GET' && path === '/setup').length >= 2,
+      'a completed start must be verified before registration becomes available')
     assert.equal(
       rig.calls.filter(([methodName, path, body]) => (
         methodName === 'POST'
@@ -551,11 +833,7 @@ test('leaving QQ discards the old start result and sharing prevents a duplicate 
 
   try {
     await waitFor(() => assert.equal(rig.setupStartCount, 1))
-    await waitFor(() => {
-      assert.ok(
-        rig.calls.filter(([method, path]) => method === 'GET' && path === '/setup').length >= 2,
-      )
-    })
+    assert.equal(rig.calls.filter(([method, path]) => method === 'GET' && path === '/setup').length, 1)
     const accountReadsBeforeLeave = rig.calls.filter(([method, path]) => (
       method === 'GET' && path === '/account/bots'
     )).length
@@ -575,9 +853,12 @@ test('leaving QQ discards the old start result and sharing prevents a duplicate 
     assert.ok(screen.getByText('完成向导不等于全功能验收'))
     assert.equal(screen.queryByRole('combobox'), null)
 
-    fireEvent.click(screen.getAllByRole('listitem')[2])
-    const method = await screen.findByRole('combobox')
-    assert.equal(method.value, 'qr')
+    fireEvent.click(screen.getByRole('button', { name: /QQ 账号/ }))
+    await waitFor(() => {
+      const method = screen.getByRole('combobox')
+      assert.equal(method.disabled, false)
+      assert.equal(method.value, 'qr')
+    })
     assert.equal(rig.setupStartCount, 1)
   } finally {
     result.unmount()
@@ -608,7 +889,6 @@ test('QQ gate reports unavailable, unknown and uninstalled states without starti
       options: {
         running: false,
         setupReads: [
-          { ok: true, installed: true, running: false },
           { ok: true, installed: false, running: false },
         ],
       },
@@ -619,7 +899,6 @@ test('QQ gate reports unavailable, unknown and uninstalled states without starti
       options: {
         running: false,
         setupReads: [
-          { ok: true, installed: true, running: false },
           { ok: true, installed: true },
         ],
       },

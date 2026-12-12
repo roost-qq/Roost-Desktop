@@ -33,13 +33,13 @@ it('forwards upload bytes and cancellation with Host credentials while keeping t
   vi.stubGlobal('fetch', fetch)
   const request = new Request('dsh-app://app/api/upload?name=file', {
     method: 'POST', body: 'upload bytes',
-    headers: { origin: 'dsh-app://app', cookie: 'untrusted', host: 'untrusted', 'sec-fetch-site': 'cross-site', accept: 'text/plain' },
+    headers: { origin: 'dsh-app://app', cookie: 'untrusted', 'x-roost-desktop-auth': 'untrusted', host: 'untrusted', 'sec-fetch-site': 'cross-site', accept: 'text/plain' },
   })
   const response = await forwardWebRequest(request, 'http://127.0.0.1:1234/', 'dsh-desktop-session=owned')
   const [target, init] = fetch.mock.calls[0] as [URL, RequestInit]
   expect(target.href).toBe('http://127.0.0.1:1234/api/upload?name=file')
   expect(new Headers(init.headers).get('cookie')).toBe('dsh-desktop-session=owned')
-  for (const name of ['origin', 'host', 'sec-fetch-site']) expect(new Headers(init.headers).get(name)).toBeNull()
+  for (const name of ['origin', 'host', 'sec-fetch-site', 'x-roost-desktop-auth']) expect(new Headers(init.headers).get(name)).toBeNull()
   expect(new Headers(init.headers).get('accept')).toBe('text/plain')
   expect(request.headers.get('cookie')).toBe('untrusted')
   expect(init.signal).toBe(request.signal)

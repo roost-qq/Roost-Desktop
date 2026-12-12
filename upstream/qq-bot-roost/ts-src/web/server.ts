@@ -25,7 +25,9 @@ import {
   checkUpdate as checkFrameworkUpdate,
   applyUpdate as applyFrameworkUpdate,
   currentVersion,
+  readFrameworkRelease,
 } from '../updater.js';
+import { createDesktopUpdateReader } from './component-updates.js';
 // 面板改插件启停时要同步机器人配置里的过滤器，两边不能各说各的
 import { pluginFilterOf, pluginAllowedIn } from '../bot.js';
 import { CONFLICT, INVALID } from '../identity.js';
@@ -644,6 +646,8 @@ async function startWebServerInstance({
    */
   const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '']);
   const exposed = !LOOPBACK_HOSTS.has(String(host));
+  const desktopManaged = process.env.ROOST_DESKTOP_MANAGED === '1';
+  if (desktopManaged && !exposed && !accessKey) accessKey = crypto.randomBytes(32).toString('hex');
   const keyStrength = checkKeyStrength(accessKey);
   if (exposed && !accessKey) {
     throw new Error(
@@ -953,6 +957,7 @@ async function startWebServerInstance({
     }
   });
 
+  // lifecycle-safe: 句柄进 clearWebTimers()，面板 close() 与端口失败退路都调它
   const statusTimer = setInterval(() => {
     if (!sseClients.size) return;
     // 每个客户端可能在看不同机器人，各自推各自的
@@ -982,6 +987,7 @@ async function startWebServerInstance({
    */
   const sessions = new Map();
   const SESSION_TTL_MS = 7 * 864e5;
+  // lifecycle-safe: 会话清扫，句柄同进 clearWebTimers()，面板 close() 时 clearInterval
   const sessionTimer = setInterval(() => {
     const now = Date.now();
     for (const [k, exp] of sessions) if (exp < now) sessions.delete(k);
@@ -1197,6 +1203,13 @@ async function startWebServerInstance({
    */
   const updateCache = new Map(); // botId -> { at, updates, error }
   const UPDATE_CACHE_MS = 5 * 60 * 1000;
+  const desktopUpdates = desktopManaged ? createDesktopUpdateReader({
+    currentVersion: versionNow,
+    readRelease: readFrameworkRelease,
+    fetchIndex,
+    listPlugins: () => runtimes.flatMap(r => r.plugins.list()),
+    config: globalCfg,
+  }) : null;
 
   /**
    * 真正去比一次：拉索引（可能走网络）+ 读本地版本。
@@ -1207,7 +1220,10 @@ async function startWebServerInstance({
     const out = { at: Date.now(), updates: [], error: '' };
     try {
       const idx = await fetchIndex(globalCfg.plugins?.marketUrl || undefined);
-      const localVers = await r.plugins.localVersions();
+      // Managed background checks must never execute inactive plugins.
+      const localVers = desktopManaged
+        ? Object.fromEntries(r.plugins.list().map(p => [p.id, p.version]))
+        : await r.plugins.localVersions();
       out.updates = detectUpdates(idx.plugins, localVers).map((u) => ({
         id: u.id,
         current: u.current,
@@ -1301,6 +1317,7 @@ async function startWebServerInstance({
   // 启动后过一会儿查一次，别拖慢启动；之后每小时一次。
   // 60 秒是有意的：启动瞬间面板、插件、市场可能都在拉数据，
   // 再叠一个 GitHub 请求容易一起超时。fetchIndex 内部也有并发去重兜底。
+  // lifecycle-safe: 更新巡检（连同 initialUpdateTimer）由 clearWebTimers() 统一清
   const updateTimer = setInterval(() => {
     for (const r of runtimes) checkUpdates(r).catch(() => {});
   }, 60 * 60 * 1000);
@@ -2352,6 +2369,7 @@ async function startWebServerInstance({
             // 访问密钥不回显（和 appSecret 一个待遇），只告诉面板「设过没」
             webui: {
               ...(globalCfg.webui ?? {}),
+              token: '',
               accessKey: '',
               accessKeySet: Boolean(globalCfg.webui?.accessKey),
               // 登录密码与机器密钥一样不回显（本机任意进程一条 GET 就能抄走）
@@ -2532,6 +2550,7 @@ async function startWebServerInstance({
             const newAccessKey = patch.accessKey ? String(patch.accessKey).trim() : '';
             const newLoginPassword = patch.loginPassword ? String(patch.loginPassword).trim() : '';
             delete patch.accessKey;
+            delete patch.token;
             delete patch.loginPassword;
             delete patch.accessKeySet;
             delete patch.loginPasswordSet;
@@ -2999,6 +3018,10 @@ async function startWebServerInstance({
             ? p.html.replace(/^(\s*<!doctype[^>]*>)/i, `$1${prefix}`)
             : prefix + p.html;
           return res.end(html);
+        }
+
+        if (desktopUpdates && pathname === '/api/desktop/component-updates' && req.method === 'GET') {
+          return json(res, 200, await desktopUpdates({ force: url.searchParams.get('force') === '1' }));
         }
 
         // 有哪些插件能更新。结果缓存 5 分钟，?force=1 强制重新查
@@ -5820,6 +5843,7 @@ async function startWebServerInstance({
           });
           res.write(`event: status\ndata: ${JSON.stringify(statusPayload(rt))}\n\n`);
           sseClients.set(res, rt.id);
+          // lifecycle-safe: 每条 SSE 连接一个保活心跳，req close 与写失败时都 clearInterval
           const ping = setInterval(() => {
             try {
               res.write(': ping\n\n');
@@ -6157,6 +6181,18 @@ async function startWebServerInstance({
 
   const shownHost = host === '0.0.0.0' ? '127.0.0.1' : host;
 
+  // The parent owns this pipe. A Desktop session lives only in this panel's session table.
+  let desktopSid = '';
+  const onDesktopSession = (message: any) => {
+    if (message?.type !== 'roost-panel-session' || !process.connected || !process.send) return;
+    if (!desktopSid || (sessions.get(desktopSid) ?? 0) <= Date.now()) {
+      desktopSid = crypto.randomBytes(32).toString('hex');
+      sessions.set(desktopSid, Date.now() + 15 * 60_000);
+    }
+    process.send({ type: 'roost-panel-session', port: actualPort, sid: desktopSid }, () => {});
+  };
+  if (desktopManaged && process.connected) process.on('message', onDesktopSession);
+
   /**
    * 把实际端口写进「端口租约」，让 dsh-roost 知道面板到底在哪。
    *
@@ -6199,7 +6235,7 @@ async function startWebServerInstance({
    */
   const baseUrl = `http://${shownHost}:${actualPort}/`;
   // 自动打开浏览器用（main.js → openBrowser），带密钥，只走内存
-  const url = accessKey ? `${baseUrl}?key=${encodeURIComponent(accessKey)}` : baseUrl;
+  const url = accessKey && !desktopManaged ? `${baseUrl}?key=${encodeURIComponent(accessKey)}` : baseUrl;
 
   log.info(`可视化面板: ${baseUrl}`);
   if (accessKey) {
@@ -6214,6 +6250,7 @@ async function startWebServerInstance({
     close() {
       if (closed) return;
       closed = true;
+      process.off('message', onDesktopSession);
       clearWebTimers();
       offLog();
       offMsg();

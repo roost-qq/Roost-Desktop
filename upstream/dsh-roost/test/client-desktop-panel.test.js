@@ -327,7 +327,6 @@ test('managed panel renders a validated loopback iframe with no-referrer', async
     '/setup/embed': {
       ok: true,
       desktopManaged: true,
-      url: 'http://127.0.0.1:15210/?key=PANEL_KEY',
       desktopUrl: 'dsh-app://roost/',
     },
   });
@@ -383,7 +382,6 @@ test('managed panel updates the fixed plugins hash when initialTab changes', asy
     '/setup/embed': {
       ok: true,
       desktopManaged: true,
-      url: 'http://127.0.0.1:15210/?key=PANEL_KEY',
       desktopUrl: 'dsh-app://roost/',
     },
   });
@@ -463,8 +461,7 @@ test('managed panel exposes stopped, retry, start, and invalid-URL failure state
       '/setup/embed': {
         ok: true,
         desktopManaged: true,
-        url: 'http://127.0.0.1:15210/?key=PANEL_KEY',
-        desktopUrl: 'dsh-app://evil/',
+          desktopUrl: 'dsh-app://evil/',
       },
     });
     const spoofed = textOf(await renderStable(
@@ -561,12 +558,11 @@ test('plugins mode preserves external webui credentials and fixes the hash', asy
     '/setup/embed': {
       ok: true,
       desktopManaged: true,
-      url: 'http://127.0.0.1:15210/?key=PANEL_KEY',
       desktopUrl: 'dsh-app://roost/',
     },
-    '/setup/webui': {
+    '/setup/browser-url': {
       ok: true,
-      url: 'http://127.0.0.1:15210/?key=EXTERNAL_KEY',
+      url: 'http://127.0.0.1:15210/',
     },
   });
   try {
@@ -575,7 +571,7 @@ test('plugins mode preserves external webui credentials and fixes the hash', asy
     assert.ok(open);
     await open.props.onClick();
     assert.deepEqual(opened, [[
-      'http://127.0.0.1:15210/?key=EXTERNAL_KEY#plugins',
+      'http://127.0.0.1:15210/#plugins',
       '_blank',
       'noopener',
     ]]);
@@ -603,8 +599,7 @@ test('successful panel health after a credentialless start response loads the na
       body = {
         ok: true,
         desktopManaged: true,
-        url: 'http://127.0.0.1:15210/?key=PANEL_KEY',
-        desktopUrl: 'dsh-app://roost/',
+          desktopUrl: 'dsh-app://roost/',
       };
     } else if (path === '/setup/start') {
       body = { ok: false, message: '面板起来了，但机器人没连上' };

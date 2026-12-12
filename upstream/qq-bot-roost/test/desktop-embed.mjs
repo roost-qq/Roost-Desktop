@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { CSP_MAIN } from '../src/web/server.js';
+import { createDesktopReadyReporter as createReporter } from '../web/desktop-ready.js';
 import {
   DESKTOP_MANAGED_ENV,
   DESKTOP_PARENT_ORIGIN_ENV,
@@ -76,13 +77,6 @@ test('invalid or non-exact Desktop origins fail closed', () => {
 });
 
 test('the original panel waits for both authenticated API paths and retries the gate', () => {
-  const source = readFileSync(new URL('../web/app.js', import.meta.url), 'utf8');
-  const start = source.indexOf('function createDesktopReadyReporter')
-  const end = source.indexOf('\nconst desktopReady =', start)
-  assert.ok(start >= 0 && end > start)
-  const createReporter = new Function(
-    source.slice(start, end) + '\nreturn createDesktopReadyReporter',
-  )()
   const calls = []
   const parentWindow = {
     parent: {
@@ -112,16 +106,16 @@ test('the original panel waits for both authenticated API paths and retries the 
     }).note('bots', true),
     false,
   )
-  assert.ok(
-    source.indexOf('    const d = await api(\'/api/bots\');')
-      < source.indexOf("    desktopReady.note('bots', true);"),
-    'bot-list readiness is marked in the successful API branch',
-  )
-  assert.ok(
-    source.indexOf('    const d = await api(\'/api/status\');')
-      < source.indexOf("    desktopReady.note('status', true);"),
-    'status readiness is marked in the successful API branch',
-  );
+  const entry = readFileSync(new URL('../web/app.js', import.meta.url), 'utf8');
+  for (const [module, kind] of [['bots', 'bots'], ['pages-overview', 'status']]) {
+    const source = readFileSync(new URL('../web/' + module + '.js', import.meta.url), 'utf8');
+    assert.ok(entry.includes("import './" + module + ".js'"));
+    assert.ok(source.includes("from './desktop-ready.js'"));
+    const call = source.indexOf("await api('/api/" + kind + "')");
+    const ready = source.indexOf("desktopReady.note('" + kind + "', true)");
+    const failure = source.indexOf("desktopReady.note('" + kind + "', false)");
+    assert.ok(call >= 0 && call < ready && ready < failure, kind + ' must signal after a successful API call');
+  }
 });
 
 test('the 401 login page notifies only the exact Desktop subframe boundary', () => {

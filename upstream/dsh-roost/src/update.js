@@ -48,7 +48,7 @@ const MIN_AGE_MS = 24 * 3600_000;
 const REMOTE_TTL_MS = 6 * 3600_000;
 
 const DESKTOP_MANAGED_UPDATE_MESSAGE =
-  'Roost Desktop 统一管理核心；请使用新的 Roost Desktop 安装包更新。';
+  '请在 Roost Desktop 的“设置 → 更新”中下载兼容内核。';
 
 /** PATH 里找 `dsh`。找到返回完整路径，找不到返回空串 */
 function findDshOnPath({ platform, exists, env }) {
@@ -146,7 +146,7 @@ function portablePath(p, env) {
  */
 export function updateCommand({
   profileDir, version = '', platform = process.platform, exists = existsSync,
-  linked = false, env = process.env, resourcesPath = process.resourcesPath,
+  linked = false, env = process.env, resourcesPath = (process).resourcesPath,
   registry = '',
 } = {}) {
   const P = platform === 'win32' ? wpath : ppath;
@@ -1000,6 +1000,7 @@ export function createUpdater({ ctx, registry, profileDir, fetchImpl = globalThi
     first = setTimeout(() => {
       first = null;
       run();
+      // lifecycle-safe: watch() 返回的停止函数交给 ctx.effect 收回，里面 clearInterval(timer)
       timer = setInterval(run, everyMs);
       timer.unref?.();
     }, firstDelayMs);

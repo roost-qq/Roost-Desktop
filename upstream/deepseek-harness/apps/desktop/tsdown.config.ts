@@ -55,7 +55,14 @@ export default defineConfig([
   },
   {
     entry: ['lib/types/main.js'],
-    plugins: [packagedImportsPlugin(mainProcessImports)],
+    plugins: [{
+      name: 'roost-desktop-kernel',
+      resolveId(id: string) {
+        return id === './desktop-kernel.js'
+          ? fileURLToPath(new URL('../../../dsh-roost/src/desktop-kernel.js', import.meta.url))
+          : null
+      },
+    }, packagedImportsPlugin(mainProcessImports)],
     define: clientVersionDefine,
     onSuccess: async () => {
       await build({

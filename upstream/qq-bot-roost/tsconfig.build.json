@@ -12,6 +12,7 @@
     "strictNullChecks": false,
     "skipLibCheck": true,
     "lib": ["ES2022"],
+    "types": ["node"],
     "noEmitOnError": false
   },
   "include": [

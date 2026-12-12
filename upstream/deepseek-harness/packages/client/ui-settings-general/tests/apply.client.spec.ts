@@ -15,6 +15,7 @@ import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { RoostDshNavigationBridge } from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import { LOCALE_SETTINGS_NAMESPACE, LocaleSettingsSchema } from '@deepseek-ai/dsh-client-locale/src/locale-settings.ts'
 import { inject } from '../src/client/index.ts'
+import type { createSettingsShellStore } from '../src/client/shell-store.ts'
 import type { DeveloperToolsRowInjected } from '../src/client/DeveloperToolsRow.tsx'
 import { HostReleasePrompt, type HostReleasePromptInjected } from '../src/client/HostReleasePrompt.tsx'
 import { CloseLabel, HeaderContent, TriggerContent } from '../src/client/chrome.tsx'
@@ -121,13 +122,27 @@ describe('ui-settings-general apply', () => {
     if (bridge === undefined) throw new Error('bridge was not installed')
     expect(bridge).not.toBe(previous)
     const settings = c.ctx.slots.entries('sidebar.settings').find(entry => entry.component !== undefined)!
-    const shell = (settings.store as { create(): { getSnapshot(): { open: boolean; activeId?: string } } }).create()
+    const shell = (settings.store as ReturnType<typeof createSettingsShellStore>).create()
 
+    const onClose = vi.fn()
+    const unsubscribe = bridge.subscribeSettingsClosed!(onClose)
     expect(bridge.openModelSettings()).toBe(true)
     expect(shell.getSnapshot()).toMatchObject({ open: true, activeId: 'models' })
+    shell.actions.select('general')
+    expect(onClose).not.toHaveBeenCalled()
+    shell.actions.close()
+    expect(onClose).toHaveBeenCalledExactlyOnceWith()
+    unsubscribe()
+    bridge.openModelSettings()
+    shell.actions.close()
+    expect(onClose).toHaveBeenCalledTimes(1)
+    bridge.subscribeSettingsClosed!(onClose)
+    bridge.openModelSettings()
 
     await c.unload(SELF)
     await c.flush()
+    shell.actions.close()
+    expect(onClose).toHaveBeenCalledTimes(1)
     expect(globalThis.__ROOST_DSH_NAVIGATION_BRIDGE__).toBe(previous)
   }, COLD_BOOT_TIMEOUT_MS)
 

@@ -17,7 +17,7 @@ import * as LlmPiAi from '@deepseek-ai/dsh-llm-pi-ai'
 import { recordKeyFor } from '../src/auth.ts'
 import { assemble } from './assemble.ts'
 import { sourceModules } from './composition.ts'
-import { closeMockServers, mockServer, textEvents } from './mock-server.ts'
+import { anthropicTextEvents, closeMockServers, mockServer, textEvents } from './mock-server.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 /** One text block, then a tool call truncated by the output-token ceiling. */
@@ -141,6 +141,39 @@ describe('llm-pi-ai real dormant composition', () => {
     // not supply, so the route offers only its key login.
     expect(methods('openai')).toEqual(['api-key'])
     expect(methods('anthropic')).toEqual(['oauth', 'api-key'])
+  })
+
+  it('uses the same single API version for Anthropic discovery and generation from a stored gateway URL', async () => {
+    vi.stubEnv('PI_COMPOSITION_KEY', '')
+    const server = await mockServer([
+      { body: JSON.stringify({ data: [{ id: 'm' }] }) },
+      { events: anthropicTextEvents },
+    ])
+    const { ctx, settingsPath } = await loadComposition()
+    const baseURL = `${server.url}/tenant/anthropic/v1/`
+    await writeFile(settingsPath, [
+      '- id: llm-pi-ai',
+      '  config:',
+      '    providers:',
+      '      acme-gateway:',
+      '        apiKeyEnv: PI_COMPOSITION_KEY',
+      '        api: anthropic-messages',
+      `        baseURL: ${baseURL}`,
+      '        models:',
+      '          - id: m',
+      '',
+    ].join('\n'))
+    await vi.waitFor(() => {
+      expect(ctx.llm.listProviders().map(provider => provider.id)).toEqual(['acme-gateway'])
+    }, { timeout: 5000 })
+    const provider = 'acme-gateway'
+    await ctx.llm.discoverModels('llm-pi-ai', { provider, baseURL, api: 'anthropic-messages' })
+    const result = await assemble(ctx, { provider, model: 'm', messages: [] })
+    expect(result.finish).toEqual({ kind: 'stop' })
+    expect(server.paths.map(path => path.split('?')[0])).toEqual([
+      '/tenant/anthropic/v1/models',
+      '/tenant/anthropic/v1/messages',
+    ])
   })
 
   it('uses settings-only route headers for model discovery', async () => {

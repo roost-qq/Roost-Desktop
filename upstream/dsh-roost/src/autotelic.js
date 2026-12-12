@@ -38,7 +38,7 @@ import { writeJsonAtomic } from './atomic.js';
 import { parseConstraintRules, check as constraintCheck } from './autotelic-constraint.js';
 
 import {
-  appendLedger, readLedger, verifyChain, dayStats, ledgerPath, GENESIS,
+  appendLedger, readLedger, verifyChain, dayStats, localDayOf, ledgerPath, GENESIS,
 } from './autotelic-ledger.js';
 import { readDreamSeeds } from './dream.js';
 
@@ -195,6 +195,47 @@ export function inQuietHours(cfg, hour = new Date().getHours()) {
   const b = Number(cfg?.quietEndHour) || 0;
   if (a === b) return false;
   return a < b ? h >= a && h < b : h >= a || h < b;
+}
+
+/**
+ * 每日一页的调度判定：该不该在这一刻生成。
+ *
+ * 判定本身原来写在宿主 `checkDailyReview`（`apply()` 闭包）里，测试够不到，
+ * 于是「`.then` 挂在同步函数上」这个缺陷一直没人发现。抽成纯函数后可以单测：
+ * 只吃 `enabled / rows / now / hour / batch`，不读配置、不写盘、**不调 `review()`**
+ * （`review()` 有副作用，内部会 `appendLedger(kind:'review')`）。
+ *
+ * 口径：
+ *   · 日期一律走 `localDayOf`（010 已统一），别再用 `toLocaleDateString('sv-SE')` 写第二套；
+ *   · `rows` 是 `recent()` 的结果，**最新在前**，所以「上次复盘之后攒了几条」用
+ *     `findIndex` 从头部数，语义依赖这个顺序（别改成 `findLast`）；
+ *   · `batch = 0` 表示不按条数触发，只能等 `hour` 到点；
+ *   · `hasPage` 由调用方查文件得到（`journal.exists('daily', day)`），本函数不碰磁盘。
+ *
+ * @returns {{run:boolean, why:string, day:string, pending:number}}
+ *   `why` 取值：`disabled` / `already` / `not-due` / `hour` / `batch`
+ */
+export function planDailyReview({ enabled = false, rows = [], now = Date.now(), hour = 23, batch = 3, hasPage = false } = {}) {
+  const day = localDayOf(now);
+  if (enabled !== true) return { run: false, why: 'disabled', day, pending: 0 };
+  /**
+   * `already` = 「**这一天已经有一页**」，判据是**文件存在**（`hasPage`），
+   * 不是「账本里有 `review` 行」。两者不是一回事：手动复盘路由
+   * （`/autotelic/review`）会直接调 `review()`，它内部 `appendLedger(kind:'review')`
+   * 写一条账本行，**却不写刊物**。拿账本行当判据，就会让「主人白天手动点过一次复盘」
+   * 把当天的每日一页**永久跳过**（且跳过是静默的，连日志都不打）——越勤快越拿不到页面。
+   *
+   * 老账本行仍然参与下面 `pending` 的计算（那是「自上次复盘以来攒了几条」的口径），
+   * 只是不再用来判 `already`。`hasPage` 缺省按 `false`：宁可多跑一次，不可永远判「已有」。
+   * 别把它「优化」回 `rows.some(kind === 'review')`。
+   */
+  if (hasPage === true) return { run: false, why: 'already', day, pending: 0 };
+  const list = Array.isArray(rows) ? rows : [];
+  const sinceLast = list.findIndex((r) => String(r?.kind) === 'review');
+  const pending = sinceLast <= 0 ? list.length : list.slice(0, sinceLast).length;
+  const atHour = new Date(now).getHours() === Number(hour);
+  if (!atHour && !(Number(batch) > 0 && pending >= Number(batch))) return { run: false, why: 'not-due', day, pending };
+  return { run: true, why: atHour ? 'hour' : 'batch', day, pending };
 }
 
 /**
@@ -432,11 +473,11 @@ export function createAutotelic({
   const cfg = () => normalizeCfg(cfgOf());
   const ledger = () => readLedger(file(), { limit: 5000 });
 
-  /** 今天推进了几次 */
+  /** 今天推进了几次（「今天」按本地日期，与账本/日记同口径） */
   function stepsToday(rows, t = now()) {
-    const day = new Date(t).toISOString().slice(0, 10);
+    const day = localDayOf(t);
     return rows.filter((r) => r.kind === 'step'
-      && new Date(Number(r.at) || 0).toISOString().slice(0, 10) === day).length;
+      && localDayOf(Number(r.at) || 0) === day).length;
   }
 
   /**
@@ -484,7 +525,7 @@ export function createAutotelic({
       stuckUntil: state.stuckUntil,
       stuck: Boolean(state.stuckUntil && t < state.stuckUntil),
       lastTickAt: state.lastTickAt,
-      today: dayStats(rows, new Date(t).toISOString().slice(0, 10)),
+      today: dayStats(rows, localDayOf(t)),
       ledger: {
         total,
         read: rows.length,
@@ -663,13 +704,13 @@ export function createAutotelic({
     return state.project ? step({ manual: false }) : think({ manual: false });
   }
 
-  /** 每日复盘：把今天的账本收成一段人话（不调模型，纯统计） */
+  /** 每日复盘：把今天的账本收成一段人话（不调模型，纯统计）。「今天」按本地日期 */
   function review() {
     const t = now();
-    const day = new Date(t).toISOString().slice(0, 10);
+    const day = localDayOf(t);
     const { rows } = ledger();
     const st = dayStats(rows, day);
-    const todayRows = rows.filter((r) => new Date(Number(r.at) || 0).toISOString().slice(0, 10) === day);
+    const todayRows = rows.filter((r) => localDayOf(Number(r.at) || 0) === day);
     const projects = todayRows.filter((r) => r.kind === 'project' || r.kind === 'manual').map((r) => r.payload?.project).filter(Boolean);
     const notes = todayRows.filter((r) => r.kind === 'step' && !r.payload?.failed).map((r) => r.note).filter(Boolean);
     const lines = [

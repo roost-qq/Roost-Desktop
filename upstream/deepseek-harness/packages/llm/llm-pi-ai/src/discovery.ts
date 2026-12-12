@@ -27,7 +27,7 @@ import { normalizeApiKey } from '@deepseek-ai/dsh-credentials'
 import { INVALID_CREDENTIAL_CODE, LlmError } from '@deepseek-ai/dsh-llm'
 import type { LlmDiscoveredModel, LlmModelDiscoveryOperation } from '@deepseek-ai/dsh-llm'
 import { attributionHeaders } from '@deepseek-ai/dsh-llm'
-import { catalogModels } from './catalog.ts'
+import { anthropicBaseURL, catalogModels } from './catalog.ts'
 
 /**
  * Protocols whose model listing this module can read. OpenAI protocols use
@@ -121,14 +121,13 @@ function label(...candidates: readonly unknown[]): string | undefined {
  * because its `baseURL` already carries the API version. Anthropic lists at
  * `{root}/v1/models`, where the root is the base without trailing slashes and
  * without one trailing `/v1` segment: gateway documentation publishes both
- * spellings of the same root. Only this listing URL normalizes that segment;
- * model requests receive the configured `baseURL` unchanged.
+ * spellings of the same root. Generation uses the same root for the SDK.
  */
 function listingUrl(baseURL: string, api: string): string {
   const base = baseURL.replace(/\/+$/, '')
   if (api === 'google-generative-ai') return `${base}/models?pageSize=${String(GEMINI_MODEL_LIMIT)}`
   if (api !== 'anthropic-messages') return `${base}/models`
-  const root = base.endsWith('/v1') ? base.slice(0, -3) : base
+  const root = anthropicBaseURL(base)
   return `${root}/v1/models?limit=${String(ANTHROPIC_MODEL_LIMIT)}`
 }
 

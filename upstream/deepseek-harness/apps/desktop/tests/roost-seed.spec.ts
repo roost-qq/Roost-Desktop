@@ -120,6 +120,12 @@ async function createUserOwnedFiles(roostHome: string): Promise<void> {
   await writeText(join(roostHome, 'plugins', 'local', 'index.js'), 'export const local = true;\n')
 }
 
+async function makeUpgradedSeed(): ReturnType<typeof makeSeed> {
+  const files = new Map(UPDATED_MANAGED)
+  files.set('package.json', '{"name":"qq-bot-roost","version":"1.2.7","type":"module"}\n')
+  return makeSeed(files, { version: '1.2.7', commit: 'd'.repeat(40) })
+}
+
 function temporarySiblings(parent: string): Promise<string[]> {
   return readdir(parent).then(entries => entries.filter(entry => entry.startsWith('.roost-seed-materialize-')))
 }
@@ -284,6 +290,32 @@ describe('Roost seed materialization', () => {
       .resolves.toEqual({ action: 'reused', version: '1.2.5' })
   })
 
+  it('requires both opt-ins and preserves current user data on a kernel upgrade and rollback', async () => {
+    const { seed, roostHome } = await makeSeed()
+    await materializeRoostSeed(seed, roostHome)
+    await createUserOwnedFiles(roostHome)
+    const next = await makeUpgradedSeed()
+    await expect(materializeRoostSeed(next.seed, roostHome, { allowManagedVersionUpdate: true }))
+      .rejects.toThrow(/upgrade from 1\.2\.5 to 1\.2\.7 is not supported/u)
+    const options = { allowManagedCodeUpdate: true, allowManagedVersionUpdate: true }
+    await expect(materializeRoostSeed(next.seed, roostHome, options))
+      .resolves.toEqual({ action: 'updated', version: '1.2.7' })
+    expect(await readFile(join(roostHome, 'src', 'server.js'), 'utf8')).toBe(UPDATED_MANAGED.get('src/server.js'))
+    expect(await readFile(join(roostHome, 'data', 'events.db'), 'utf8')).toBe('sqlite-placeholder\n')
+    await writeFile(join(roostHome, 'data', 'events.db'), 'changes after upgrade\n')
+    await expect(materializeRoostSeed(next.seed, roostHome, options))
+      .resolves.toEqual({ action: 'reused', version: '1.2.7' })
+    await expect(materializeRoostSeed(seed, roostHome, options))
+      .resolves.toEqual({ action: 'updated', version: '1.2.5' })
+    expect(await readFile(join(roostHome, 'src', 'main.js'), 'utf8')).toBe(MANAGED.get('src/main.js'))
+    expect(await readFile(join(roostHome, 'config', 'bot.json'), 'utf8')).toBe('{"owner":"fixture"}\n')
+    expect(await readFile(join(roostHome, 'data', 'events.db'), 'utf8')).toBe('changes after upgrade\n')
+    expect(await readFile(join(roostHome, 'logs', 'bot.log'), 'utf8')).toBe('user log\n')
+    expect(await readFile(join(roostHome, 'plugins', 'local', 'index.js'), 'utf8'))
+      .toBe('export const local = true;\n')
+    expect(await backupSiblings(dirname(roostHome), roostHome)).toHaveLength(2)
+  })
+
   it('rejects user-modified managed code before an opt-in update and keeps the original tree', async () => {
     const original = await makeSeed()
     await materializeRoostSeed(original.seed, original.roostHome)
@@ -294,6 +326,7 @@ describe('Roost seed materialization', () => {
 
     await expect(materializeRoostSeed(next.seed, original.roostHome, {
       allowManagedCodeUpdate: true,
+      allowManagedVersionUpdate: true,
     })).rejects.toThrow(/managed file conflict: src\/main\.js differs/u)
 
     expect(await readFile(managedPath, 'utf8')).toBe('local patch\n')
@@ -374,6 +407,7 @@ describe('Roost seed materialization', () => {
 
     await expect(materializeRoostSeed(next.seed, original.roostHome, {
       allowManagedCodeUpdate: true,
+      allowManagedVersionUpdate: true,
     })).rejects.toThrow(/cannot change user-owned directories/u)
     expect(await readFile(join(original.roostHome, 'src', 'main.js'), 'utf8'))
       .toBe(MANAGED.get('src/main.js'))
@@ -431,6 +465,28 @@ describe('Roost seed materialization', () => {
       .toBe('sqlite-placeholder\n')
     await expect(access(stage)).rejects.toMatchObject({ code: 'ENOENT' })
     expect(await updateSiblings(parent)).toEqual([])
+  })
+
+  it('restores an interrupted cross-version update and retries from the verified seed', async () => {
+    const { seed, roostHome } = await makeSeed()
+    await materializeRoostSeed(seed, roostHome)
+    await createUserOwnedFiles(roostHome)
+    const next = await makeUpgradedSeed()
+    const parent = dirname(roostHome)
+    const stage = join(parent, `.${basename(roostHome)}.seed-update-stage-interrupted`)
+    const backup = join(parent, `.${basename(roostHome)}.seed-backup-interrupted`)
+    await materializeRoostSeed(next.seed, stage)
+    await createUserOwnedFiles(stage)
+    await rename(roostHome, backup)
+    await writeUpdateJournal(roostHome, stage, backup)
+
+    await expect(materializeRoostSeed(next.seed, roostHome, {
+      allowManagedCodeUpdate: true, allowManagedVersionUpdate: true,
+    })).resolves.toEqual({ action: 'updated', version: '1.2.7' })
+    expect(await readFile(join(roostHome, 'data', 'events.db'), 'utf8')).toBe('sqlite-placeholder\n')
+    expect(await readFile(join(roostHome, 'src', 'server.js'), 'utf8')).toBe(UPDATED_MANAGED.get('src/server.js'))
+    expect(await updateSiblings(parent)).toEqual([])
+    expect(await backupSiblings(parent, roostHome)).toHaveLength(1)
   })
 
   it('restores a complete backup when the interrupted stage changed user data', async () => {

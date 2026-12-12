@@ -16,6 +16,7 @@ import { join, resolve } from 'node:path';
 import {
   MANIFEST, applyPendingRestore, cancelRestore, createBackup, listBackups,
   pendingRestore, restoreRetentionRows, safeRel, shouldSkip, stageRestore,
+  validateRestoreDirectory, validateRestoreEntries,
 } from '../src/backup.js';
 
 function fixture(t, init = true) {
@@ -32,6 +33,42 @@ function fixture(t, init = true) {
 }
 
 const fixedNow = new Date('2026-11-08T06:00:00.000Z');
+
+test('恢复预算在目录和条目大小的边界生效', () => {
+  const mib = 1024 * 1024;
+  const manifest = { name: MANIFEST, size: 512, packed: 200, method: 8 };
+  const stored = { name: 'data/memory.bin', size: 256 * mib, packed: 256 * mib, method: 0 };
+  const deflated = { name: 'data/events.json', size: 64 * mib, packed: 64 * mib, method: 8 };
+  assert.doesNotThrow(() => validateRestoreDirectory(20000, 16 * mib, 100, 100 + 16 * mib));
+  assert.throws(() => validateRestoreDirectory(1, 16 * mib + 1, 0, 17 * mib), /目录/);
+  assert.throws(() => validateRestoreDirectory(20001, 16 * mib, 0, 16 * mib), /目录/);
+  assert.throws(() => validateRestoreDirectory(2, 92, 200, 291), /目录/);
+  assert.doesNotThrow(() => validateRestoreEntries([manifest, stored, stored]));
+  assert.throws(() => validateRestoreEntries([manifest, stored, stored, deflated]), /总量/);
+  assert.throws(() => validateRestoreEntries([{ ...manifest, size: 4 * mib + 1 }]), /条目/);
+  assert.throws(() => validateRestoreEntries([{ ...manifest, packed: 5 * mib + 1 }]), /条目/);
+  assert.throws(() => validateRestoreEntries([manifest, { ...deflated, size: 64 * mib + 1 }]), /条目/);
+  assert.throws(() => validateRestoreEntries([manifest, { ...deflated, packed: 65 * mib + 1 }]), /条目/);
+  assert.throws(() => validateRestoreEntries([manifest, { ...deflated, name: 'data/config.json' }]), /配置/);
+});
+
+test('STORE 分块恢复正常文件，拒绝无效输入后保留已有待恢复操作', (t) => {
+  const root = fixture(t);
+  const payload = Buffer.alloc(256 * 1024 + 13, 47);
+  writeFileSync(join(root, 'binary.png'), payload);
+  const backup = createBackup({ root, now: fixedNow });
+  const first = stageRestore({ zip: backup.file, root, now: fixedNow });
+  const liveConfig = readFileSync(join(root, 'config.json'));
+  assert.throws(() => stageRestore({ zip: join(root, 'config.json'), root }), /备份文件/);
+  assert.deepEqual(pendingRestore(root), first.info);
+  assert.deepEqual(readFileSync(join(root, '.restore', 'binary.png')), payload);
+  assert.deepEqual(readFileSync(join(root, 'config.json')), liveConfig);
+
+  const second = stageRestore({ zip: backup.file, root, now: new Date(fixedNow.getTime() + 1) });
+  assert.deepEqual(pendingRestore(root), second.info);
+  assert.equal(applyPendingRestore({ root }).applied, first.files);
+  assert.deepEqual(readFileSync(join(root, 'binary.png')), payload);
+});
 
 /** 在生成的 zip 里等长替换文件名（local + central 头各一份），用来伪造恶意条目。 */
 function patchName(buf, from, to) {

@@ -6,7 +6,7 @@ import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 
 const PRODUCT_ENV = /^(?:DSH_DESKTOP_(?:APP_ID|AUTO_UPDATE_ENV|MANDATORY_UPDATE_.*|NPM_REGISTRY|PRODUCT|TARGET_(?:ARCH|PLATFORM)|UNSIGNED|UPDATE_CHANNEL|WINDOWS_.*|MACOS_.*)|DSH_PACKAGING_(?:CONFIG_DIR|PRESET)|APPLE_.*|(?:WIN_)?CSC_.*|DOWNLOAD_(?:TEST|PROD)_.*|PACKAGE_TEST_RELEASE_ID)$/iu
 const SEED_MANIFEST = 'roost-seed-manifest.json'
-const SEED_VERSION = '1.2.5'
+const SEED_VERSION = '1.2.7'
 const REQUIRED_SEED_FILES = ['package.json', 'LICENSE', 'src/main.js', 'web/index.html']
 
 /**
@@ -17,7 +17,7 @@ export const ROOST_DESKTOP_PRODUCT = Object.freeze({
   product: 'roost',
   appId: 'com.roost.desktop',
   productName: 'Roost Desktop',
-  productRelease: '0.2.0-beta.1',
+  productRelease: '0.2.0-beta.2',
   updateMode: 'manual',
 })
 

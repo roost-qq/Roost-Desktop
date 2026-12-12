@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { createLogger } from '../logger.js';
 import { fetchAndExtract, branchTarballUrl } from '../tarball.js';
 import { DIRS } from '../paths.js';
-import { hashDir } from '../hashdir.js';
+import { hashFileList, isPluginRuntimeEntry, listPluginHashFiles } from '../hashdir.js';
 // re-export 不会在本模块内绑定名字，内部还要用就必须单独 import
 import { compareVersion } from '../semver.js';
 import { fetchViaMirror, currentMirror } from '../mirror.js';
@@ -266,8 +266,8 @@ async function fetchIndexOnce(url) {
 
     /**
      * 这里**不再做索引验签**（2026-11-19 决定）：插件市场是社区内容，
-     * 用签名把整个生态挡在门外代价太大。安装时仍然校验 tarball 的 sha256
-     * （见 verifyPluginDir），内容完整性没有丢。
+     * 用签名把整个生态挡在门外代价太大。安装时校验索引声明的插件目录摘要
+     * （见 verifyPluginDir），目录校验默认启用。
      *
      * 框架**自更新**的 SHA256SUMS.sig 验签不受影响，在 src/updater.js。
      */
@@ -280,7 +280,7 @@ async function fetchIndexOnce(url) {
 /**
  * 安装一个插件。
  *
- * 下载仓库的 tarball 到临时目录，再把插件目录整个复制进 plugins/。
+ * 下载仓库的 tarball 到临时目录，再把校验覆盖的插件内容安装到 plugins/。
  *
  * **不用 git**：之前用 `git clone`，理由是「项目本身是 clone 下来的，git 一定在」。
  * 这个假设是错的——很多人下载 zip 解压用，机器上没装 git，
@@ -304,8 +304,8 @@ async function fetchIndexOnce(url) {
  * 旧索引只有 `sha256` 的也兼容：可能是 algo1，也可能是早期的 algo2 值。
  */
 export function entryHashes(entry) {
-  const legacy = String(entry?.sha256 ?? '').toLowerCase();
-  const current = String(entry?.sha256_v2 ?? '').toLowerCase();
+  const legacy = typeof entry?.sha256 === 'string' ? entry.sha256.toLowerCase() : '';
+  const current = typeof entry?.sha256_v2 === 'string' ? entry.sha256_v2.toLowerCase() : '';
   return {
     legacy: /^[0-9a-f]{64}$/.test(legacy) ? legacy : '',
     current: /^[0-9a-f]{64}$/.test(current) ? current : '',
@@ -375,26 +375,26 @@ async function readVersionLoose(dir) {
  * @param {{verifyHash?: boolean}} [opts] verifyHash=false 时跳过校验（面板开关，默认开）
  */
 export async function verifyPluginDir(entry, dir, opts = {} as any) {
-  const { legacy, current } = entryHashes(entry);
-  if (!legacy && !current) {
-    log.warn(`索引里没有 ${entry?.id} 的 sha256，本次未做内容校验`);
-    return;
-  }
   if (opts.verifyHash === false) {
     log.warn(`插件 ${entry?.id} 的内容哈希校验已被关闭（market.verifyHash=false）`);
-    return;
+    return null;
   }
-
-  const gotCurrent = await hashDir(dir);
+  const { legacy, current } = entryHashes(entry);
+  if ((!legacy && !current) || (entry.sha256 != null && !legacy) || (entry.sha256_v2 != null && !current)) {
+    throw new Error(`插件 ${entry?.id} 的市场索引缺少有效的 SHA-256 内容摘要，或摘要格式错误，请刷新索引并重试`);
+  }
+  const files = await listPluginHashFiles(dir);
+  const gotCurrent = await hashFileList(dir, files);
   if ((current && gotCurrent === current) || (legacy && gotCurrent === legacy)) {
     log.info(`插件 ${entry?.id} 内容 sha256 校验通过`);
-    return;
+    return { files, digest: gotCurrent };
   }
   if (legacy) {
-    const gotLegacy = await hashDir(dir, { algo: 1 });
+    const files = await listPluginHashFiles(dir, 1);
+    const gotLegacy = await hashFileList(dir, files);
     if (gotLegacy === legacy) {
       log.info(`插件 ${entry?.id} 内容 sha256 校验通过（algo1）`);
-      return;
+      return { files, digest: gotLegacy };
     }
   }
   throw await shaMismatchError(entry, dir, gotCurrent);
@@ -596,34 +596,8 @@ export async function installPlugin({
       onRetry: (m) => log.warn(m),
     } as any);
 
-    const src = path.join(tmp, entry.path);
-    // 防路径穿越：解析后必须仍在 clone 目录内
-    const resolved = path.resolve(src);
-    if (!resolved.startsWith(path.resolve(tmp) + path.sep)) {
-      throw new Error('索引里的 path 指向了仓库外部，已拒绝');
-    }
-
-    const stat = await fs.stat(resolved).catch(() => null);
-    if (!stat?.isDirectory()) throw new Error(`仓库里找不到目录 ${entry.path}`);
-
-    // 必须能识别出是哪种插件
-    const files = await fs.readdir(resolved);
-    if (!files.includes('index.js') && !files.includes('plugin.json')) {
-      throw new Error('这个目录既没有 index.js 也没有 plugin.json，不是合法插件');
-    }
-
-    /**
-     * 内容校验：索引里存了插件目录的指纹，这里算一遍对上才装。
-     *
-     * 这是唯一能真正实现的校验方式——GitHub 的分支 tarball 是现场打包的，
-     * 没有稳定的压缩包哈希可对。校验放在**拷贝进 plugins/ 之前**，
-     * 对不上就什么都不留。
-     */
-    await verifyPluginDir(entry, resolved, { verifyHash });
-
-    const dest = path.join(pluginsDir, id);
-    await fs.rm(dest, { recursive: true, force: true });
-    await fs.cp(resolved, dest, { recursive: true });
+    const src = await resolvePluginDir(tmp, entry);
+    const dest = await applyMarketPlugin({ entry, id, src, pluginsDir, verifyHash, update: false });
 
     log.info(`插件 ${id} 已装到 ${dest}`);
     return { id, dir: dest };
@@ -746,8 +720,8 @@ async function resolvePluginDir(tmp, entry) {
   }
   const stat = await fs.stat(resolved).catch(() => null);
   if (!stat?.isDirectory()) throw new Error(`仓库里找不到目录 ${entry.path}`);
-  const files = await fs.readdir(resolved);
-  if (!files.includes('index.js') && !files.includes('plugin.json')) {
+  const files = await fs.readdir(resolved, { withFileTypes: true });
+  if (!files.some((f) => f.isFile() && (f.name === 'index.js' || f.name === 'plugin.json'))) {
     throw new Error('这个目录既没有 index.js 也没有 plugin.json，不是合法插件');
   }
   return resolved;
@@ -772,7 +746,96 @@ const KEEP_STATE = new Set([...CORE_SKIP, 'data', 'logs', 'config', 'env', '.cac
  * 不含 `node_modules`（重装比搬快，而且新版可能删了依赖）与
  * `.roost-cache`（loader 会重新生成快照，搬回旧的反倒会跑到过期代码）。
  */
-const PRESERVE_ON_SWAP = ['data', 'logs', 'config', 'env', '.cache'];
+const PRESERVE_ON_SWAP = new Set(['data', 'logs', 'config', 'env', '.cache']);
+
+async function copyLocalState(from, to, depth = 0) {
+  for (const e of await fs.readdir(from, { withFileTypes: true })) {
+    const source = path.join(from, e.name);
+    const target = path.join(to, e.name);
+    if ((depth === 0 && PRESERVE_ON_SWAP.has(e.name)) || isPluginRuntimeEntry(e.name, e.isDirectory())) {
+      await fs.mkdir(to, { recursive: true });
+      await fs.cp(source, target, { recursive: true, verbatimSymlinks: true });
+    } else if (e.isDirectory() && !CORE_SKIP.has(e.name) && e.name !== '.roost-cache') {
+      await copyLocalState(source, target, depth + 1);
+    }
+  }
+}
+
+async function stagePlugin(entry, src, staged, verifyHash) {
+  const verified = await verifyPluginDir(entry, src, { verifyHash });
+  if (!verified) {
+    await fs.cp(src, staged, { recursive: true });
+    return;
+  }
+  if (!verified.files.includes('index.js') && !verified.files.includes('plugin.json')) {
+    throw new Error('插件内容摘要未覆盖入口文件');
+  }
+  for (const rel of verified.files) {
+    const target = path.join(staged, rel);
+    await fs.mkdir(path.dirname(target), { recursive: true });
+    await fs.copyFile(path.join(src, rel), target);
+  }
+  // 校验实际将发布的副本，下载目录变化或复制出错时，旧版本仍在原位。
+  if (await hashFileList(staged, verified.files) !== verified.digest) {
+    throw new Error('暂存的插件内容校验失败，请重新下载');
+  }
+}
+
+/** 使用每个插件独立的同卷事务目录，避免两个安装器同时替换同一份数据。 */
+async function applyMarketPlugin({ entry, id, src, pluginsDir, verifyHash, update }) {
+  if (typeof id !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,31}$/.test(id)) throw new Error('插件 id 不合法');
+  const dest = path.join(pluginsDir, id);
+  const work = path.join(pluginsDir, `.market-${id}`);
+  const staged = path.join(work, 'new');
+  const backup = path.join(work, 'previous');
+  await fs.mkdir(pluginsDir, { recursive: true });
+  try {
+    await fs.mkdir(work);
+  } catch (e: any) {
+    if (e.code === 'EEXIST') throw new Error(`插件 ${id} 正在更新，或上次操作待恢复：${work}`);
+    throw e;
+  }
+  let retainBackup = false;
+  try {
+    const old = await fs.lstat(dest).catch((e) => { if (e.code !== 'ENOENT') throw e; return null; });
+    if (update && !old?.isDirectory()) throw new Error(`找不到可更新的插件目录：${id}`);
+    if (!update && old) throw new Error(`插件目录 ${id} 已存在，无法重复安装`);
+    await stagePlugin(entry, src, staged, verifyHash);
+    if (!update) {
+      await fs.rename(staged, dest);
+      return dest;
+    }
+    let inPlace = false;
+    try {
+      await fs.rename(dest, backup);
+    } catch (e: any) {
+      if (!LOCK_CODES.has(e.code)) throw e;
+      log.warn(`插件 ${id} 目录被占用，备份后就地更新`);
+      inPlace = true;
+      await copyCodeTree(dest, backup, KEEP_STATE);
+    }
+    try {
+      if (inPlace) {
+        await syncCodeTree(staged, dest, KEEP_STATE);
+      } else {
+        await copyLocalState(backup, staged);
+        await fs.rename(staged, dest);
+      }
+    } catch (error: any) {
+      try {
+        if (inPlace) await syncCodeTree(backup, dest, KEEP_STATE);
+        else await fs.rename(backup, dest);
+      } catch (restoreError: any) {
+        retainBackup = true;
+        throw new Error(`更新失败：${error.message}。自动还原失败：${restoreError.message}；旧版备份位于 ${backup}`);
+      }
+      throw new Error(`更新失败，已还原旧版：${error.message}`);
+    }
+    return dest;
+  } finally {
+    if (!retainBackup) await fs.rm(work, { recursive: true, force: true }).catch((e) => log.warn(`清理插件事务目录失败：${e.message}`));
+  }
+}
 
 /** 递归复制代码文件（跳过 keepTop 里的一级子目录），返回复制个数 */
 async function copyCodeTree(src, dest, keepTop) {
@@ -780,14 +843,14 @@ async function copyCodeTree(src, dest, keepTop) {
   async function walk(s, d, depth) {
     await fs.mkdir(d, { recursive: true });
     for (const e of await fs.readdir(s, { withFileTypes: true })) {
-      if (depth === 0 && keepTop.has(e.name)) continue;
+      if ((depth === 0 && keepTop.has(e.name)) || isPluginRuntimeEntry(e.name, e.isDirectory())) continue;
       const from = path.join(s, e.name);
       const to = path.join(d, e.name);
       if (e.isDirectory()) {
         await walk(from, to, depth + 1);
         continue;
       }
-      if (!e.isFile()) continue;
+      if (!e.isFile()) throw new Error(`插件代码目录含特殊文件，无法安全地就地更新：${from}`);
       await fs.copyFile(from, to);
       n++;
     }
@@ -807,7 +870,7 @@ export async function syncCodeTree(src, dest, keepTop) {
   async function walk(s, d, rel, depth) {
     await fs.mkdir(d, { recursive: true });
     for (const e of await fs.readdir(s, { withFileTypes: true })) {
-      if (depth === 0 && keepTop.has(e.name)) continue;
+      if ((depth === 0 && keepTop.has(e.name)) || isPluginRuntimeEntry(e.name, e.isDirectory())) continue;
       const from = path.join(s, e.name);
       const to = path.join(d, e.name);
       const r = rel ? `${rel}/${e.name}` : e.name;
@@ -824,7 +887,7 @@ export async function syncCodeTree(src, dest, keepTop) {
 
   async function prune(d, rel, depth) {
     for (const e of await fs.readdir(d, { withFileTypes: true })) {
-      if (depth === 0 && keepTop.has(e.name)) continue;
+      if ((depth === 0 && keepTop.has(e.name)) || isPluginRuntimeEntry(e.name, e.isDirectory())) continue;
       const p = path.join(d, e.name);
       const r = rel ? `${rel}/${e.name}` : e.name;
       if (e.isDirectory()) {
@@ -843,7 +906,7 @@ export async function syncCodeTree(src, dest, keepTop) {
  * 从已同步的仓库里更新一批插件。
  *
  * 每个插件都是「先备份 → 复制新的 → 失败则还原」，单个插件失败不影响其他插件。
- * 备份放在**插件目录旁边**（`plugins/.bak-<id>`），不放 `os.tmpdir()`：Windows 上
+ * 临时目录与插件目录在同一卷，不放 `os.tmpdir()`：Windows 上
  * 项目在 D:、TEMP 在 C: 时跨盘 rename 会抛 EXDEV，那等于所有更新都失败。
  *
  * @param {object} p
@@ -865,8 +928,7 @@ export async function updatePlugins({
     if (isExtensionEntry(entry)) { result.skipped.push({ id: entry.id, reason: 'DSH 扩展，不归框架市场更新' }); continue; }
     if (want && !want.has(entry.id)) continue;
 
-    const dest = path.join(pluginsDir, entry.id);
-    const cur = localVersions[entry.id];
+    const cur = Object.hasOwn(localVersions, entry.id) && localVersions[entry.id];
 
     // 本地没装 → 不是更新，跳过（要走 install）
     if (!cur) {
@@ -879,82 +941,9 @@ export async function updatePlugins({
       continue;
     }
 
-    /**
-     * 备份放在插件目录旁边，**不能**放 os.tmpdir()。
-     * Windows 上项目在 D:、TEMP 在 C: 时，fs.rename 跨盘会抛 EXDEV，
-     * 结果是市场更新全部失败——而且失败还被 catch 吞成一句 warn。
-     */
-    const backup = path.join(pluginsDir, `.bak-${entry.id}`);
     try {
       const src = await resolvePluginDir(tmp, entry);
-
-      /**
-       * 更新也要校验内容，和首次安装一样。
-       *
-       * 以前只在 `installPlugin` 里校验，更新路径漏了——那等于
-       * 「第一次装的时候小心，以后随便覆盖」，供应链校验的意义就没了。
-       * 校验放在**动旧目录之前**：对不上就什么都不碰，用户手上的插件还是好的。
-       */
-      await verifyPluginDir(entry, src, { verifyHash });
-
-      const hadOld = await fs.stat(dest).catch(() => null);
-
-      /**
-       * 优先「整目录 rename」——原子、最干净。
-       *
-       * 但 Windows 上这一步很容易 EPERM：只要**任何**进程按住了这个目录
-       * （资源管理器停在上面、杀软正在扫、IDE 建了索引，或插件自己的子进程
-       * 把 cwd 设成了这里），目录就改不了名——而目录里的文件照样能读写。
-       * 以前这里直接抛出去，用户看到的就是「插件更新失败: EPERM」且无法补救。
-       *
-       * 所以失败时退化成「复制备份 + 逐文件覆盖」：慢一点，但不需要目录级独占。
-       * 两条路径都可还原，区别只是还原方式不同。
-       */
-      let inPlace = false;
-      if (hadOld) {
-        try {
-          await fs.rename(dest, backup);
-        } catch (e: any) {
-          if (!LOCK_CODES.has(e.code)) throw e;
-          inPlace = true;
-          log.warn(`插件 ${entry.id} 的目录被其它进程占用（${e.code}），改为就地覆盖更新`);
-          await fs.rm(backup, { recursive: true, force: true }).catch(() => {});
-          await copyCodeTree(dest, backup, KEEP_STATE);
-        }
-      }
-
-      try {
-        if (inPlace) {
-          await syncCodeTree(src, dest, KEEP_STATE);
-        } else {
-          await fs.cp(src, dest, { recursive: true });
-          /**
-           * 整目录换掉会把插件自己写在目录里的运行态（`data/` 等）一起带走。
-           * 官方数据目录在 `data/plugins/<id>`，但插件往自己目录写并不违规，
-           * 而且「被占用时保留、没被占用时丢掉」这种不一致最难排查。
-           * 只搬回真正属于运行态的目录：`node_modules` 交给 ensurePluginDeps 重装，
-           * `.roost-cache` 让 loader 重新生成（旧的快照反而会跑到过期代码）。
-           */
-          for (const name of PRESERVE_ON_SWAP) {
-            const fromB = path.join(backup, name);
-            if (!(await fs.stat(fromB).catch(() => null))) continue;
-            const toD = path.join(dest, name);
-            if (await fs.stat(toD).catch(() => null)) continue;
-            await fs.cp(fromB, toD, { recursive: true }).catch(() => {});
-          }
-        }
-      } catch (e: any) {
-        // 复制失败：把旧的放回去，别让用户丢插件
-        if (inPlace) {
-          await syncCodeTree(backup, dest, KEEP_STATE).catch(() => {});
-        } else {
-          await fs.rm(dest, { recursive: true, force: true }).catch(() => {});
-          await fs.rename(backup, dest).catch(() => {});
-        }
-        throw new Error(`复制失败，已还原：${e.message}`);
-      }
-
-      await fs.rm(backup, { recursive: true, force: true }).catch(() => {});
+      await applyMarketPlugin({ entry, id: entry.id, src, pluginsDir, verifyHash, update: true });
       result.updated.push({ id: entry.id, from: cur, to: entry.version });
       log.info(`插件 ${entry.id} 已更新 ${cur} → ${entry.version}`);
     } catch (e: any) {
