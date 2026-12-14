@@ -1,3 +1,16 @@
+export function modelCredentialStatus(modelState, provider) {
+  if (provider !== 'deepseek-official' && provider !== 'deepseek-account') return 'unknown';
+  const status = modelState?.routeCredentials?.[provider];
+  return status === 'configured' || status === 'missing' ? status : 'unknown';
+}
+
+export function modelCredentialIssue(modelState, selection) {
+  if (modelCredentialStatus(modelState, selection?.provider) !== 'missing') return '';
+  return selection.provider === 'deepseek-official'
+    ? 'DeepSeek 官方 API 缺少 API Key。请打开供应商与凭据设置保存密钥，或登录后选择标有“DeepSeek 账号”的模型。'
+    : 'DeepSeek 账号尚未登录。请先登录，或配置 API Key 后选择标有“DeepSeek 官方 API”的模型。';
+}
+
 const DEFAULT_STALE_AFTER_MS = 5 * 60_000;
 
 /**
@@ -144,6 +157,8 @@ export function shapeDesktopStatus({
   });
 
   const qqAccount = accountState(setup, qqHealth);
+  const main = Array.isArray(setup?.bots) ? setup.bots.find(bot => bot?.id === 'main') : null;
+  const ownerCount = main?.ownerCount ?? setup?.ownerCount ?? (Array.isArray(setup?.owners) ? setup.owners.length : null);
   const qq = section(previous.qq, {
     checkedAt,
     now,
@@ -156,7 +171,7 @@ export function shapeDesktopStatus({
       online: qqAccount.online,
       bots: qqAccount.total,
       onlineBots: qqAccount.onlineCount,
-      owners: numberOr(setup?.ownerCount, Array.isArray(setup?.owners) ? setup.owners.length : 0),
+      owners: Number.isSafeInteger(ownerCount) && ownerCount >= 0 ? ownerCount : null,
     },
   });
 
@@ -168,6 +183,7 @@ export function shapeDesktopStatus({
     : validSelection(modelState?.global) ? modelState.global : null;
   const explicitDefault = validSelection(defaultModel) ? defaultModel : null;
   const effectiveDefault = explicitDefault || inheritedModel;
+  const credentials = modelCredentialStatus(modelState, effectiveDefault?.provider);
   const hasOverrides = Object.keys(byKind).length > 0 || Object.keys(byChat).length > 0;
   const modelKnown = config?.model !== undefined || modelState !== null && modelState !== undefined;
   const model = section(previous.model, {
@@ -177,13 +193,13 @@ export function shapeDesktopStatus({
     source: '/config.model+/quick model.get',
     available: modelKnown,
     value: {
-      state: effectiveDefault ? 'configured' : hasOverrides ? 'partial' : 'unknown',
+      state: credentials === 'missing' ? 'unconfigured' : effectiveDefault ? 'configured' : hasOverrides ? 'partial' : 'unknown',
       provider: text(effectiveDefault?.provider),
       model: text(effectiveDefault?.model),
       effort: text(config?.model?.effort),
       default: safeSelection(effectiveDefault),
       selection: explicitDefault ? 'explicit' : inheritedModel ? 'inherited' : 'unknown',
-      credentials: 'unknown',
+      credentials,
       tested: 'untested',
       byKind: safeSelections(byKind),
       byChatCount: Object.keys(byChat).length,

@@ -9,7 +9,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, mkdirSync, readFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, mkdirSync, readFileSync, existsSync, renameSync, statSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -292,6 +292,74 @@ async function bootHost(cfgPatch = {}, seed = {}) {
 
   return { dir, routes, call, off, logs };
 }
+
+test('单群模式只写目标，拒绝非群、未知键及过期版本，保留原始配置', async t => {
+  const original = { enabled: false, dryRun: true, persona: { name: '验收' }, future: { keep: true },
+    channel: { unknown: 'fixture' }, secrets: { unknown: 'fixture' },
+    group: { responseDefault: 'chat', responseModes: { A: 'off' }, overrides: { B: { windowMin: 17 } } } };
+  const { call, dir, off } = await bootHost(original, { sessions: {
+    A: { kind: 'group', title: '同名群' }, B: { kind: 'group', title: '同名群' },
+    private: { kind: 'c2c' }, 'guild:1': { kind: 'group' }, 'dm:1': { kind: 'dm' },
+    'system:1': { kind: 'group' }, dubious: { kind: 'group' }, 'dubious::p:x': { kind: 'c2c' },
+  } });
+  t.after(off);
+  const disk = () => JSON.parse(readFileSync(join(dir, 'config.json'), 'utf8'));
+  const url = '/group/response-mode';
+  const post = (body, headers) => call(url, { method: 'POST', body, headers });
+  const read = async id => (await call(url + '?chatId=' + id)).json;
+  const before = await read('B');
+  assert.equal(before.source, 'default');
+  assert.equal(before.enabled, false);
+  assert.equal(before.dryRun, true);
+  const body = { chatId: 'B', mode: 'observe', __revision: before.revision };
+  for (const chatId of ['private', 'guild:1', 'dm:1', 'system:1', 'unknown', 'dubious', 'B::p:x', '__proto__', 'constructor', '']) {
+    assert.equal((await post({ ...body, chatId })).status, 400, chatId);
+    assert.equal((await call('/group/decisions?chatId=' + chatId)).status, 400);
+  }
+  for (const bad of [{ mode: 'bad' }, { __revision: '' }, { overrides: {} }, { restore: true }]) {
+    assert.equal((await post({ ...body, ...bad })).status, 400);
+  }
+  assert.equal((await post(body, { 'sec-fetch-site': 'cross-site', origin: 'https://example.org' })).status, 403);
+  assert.deepEqual(disk(), original);
+  const applied = await post(body);
+  assert.equal(applied.json.override, 'observe');
+  assert.equal((await read('A')).mode, 'off');
+  const conflict = await post({ ...body, mode: 'off' });
+  assert.equal(conflict.status, 409);
+  assert.equal(conflict.json.revision, applied.json.revision);
+  assert.equal(conflict.json.mode, 'observe');
+  const expected = structuredClone(original);
+  expected.group.responseModes.B = 'observe';
+  assert.deepEqual(disk(), expected);
+  const restore = await post({ chatId: 'B', restore: true, __revision: conflict.json.revision });
+  assert.equal(restore.json.source, 'default');
+  assert.deepEqual(disk(), original);
+  assert.deepEqual((await call('/group/decisions?chatId=B&limit=5')).json, { ok: true, chatId: 'B', items: [] });
+});
+
+test('绑定冲突保留胜方与成员专属，正文及普通配置版本独立', async t => {
+  const { call, off, dir } = await bootHost({ future: true, persona: { name: '验收', current: 'default' } });
+  t.after(off);
+  const post = (name, body) => call('/personas/' + name, { method: 'POST', body });
+  const before = (await call('/personas')).json;
+  const [one, two] = before.personas.filter(p => p.id !== before.current);
+  assert.ok(one && two && before.bindingRevision);
+  const config = join(dir, 'config.json');
+  writeFileSync(config, JSON.stringify({ ...JSON.parse(readFileSync(config)), enabled: false }));
+  const use = await post('use', { id: one.id, chatId: 'B', bindingRevision: before.bindingRevision });
+  assert.equal(use.json.byChat.B, one.id);
+  const stale = await post('unuse', { chatId: 'B', bindingRevision: before.bindingRevision });
+  assert.equal(stale.status, 409);
+  assert.equal(stale.json.latest, one.id);
+  const member = await post('by-sender', { senderId: 'M', id: two.id, bindingRevision: use.json.bindingRevision });
+  assert.equal(member.json.bySender.M, two.id);
+  const clear = await post('unuse', { chatId: 'B', bindingRevision: member.json.bindingRevision });
+  assert.equal(clear.json.byChat.B, undefined);
+  const after = (await call('/personas')).json;
+  assert.equal(after.bySender.M, two.id);
+  assert.equal(after.current, before.current);
+  assert.equal(JSON.parse(readFileSync(config)).future, true);
+});
 
 test('路由：apply 之后面板接口都在', async () => {
   const { routes, off } = await bootHost();
@@ -1209,6 +1277,7 @@ test('对齐：后端每条路由在前端都有入口', async () => {
   const host = readFileSync(new URL('../src/host.js', import.meta.url), 'utf8');
   const client = [
     readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8'),
+    readFileSync(new URL('../client/src/shared/panel-transactions.js', import.meta.url), 'utf8'),
     readFileSync(new URL('../client/src/shared/api.js', import.meta.url), 'utf8'),
     readFileSync(new URL('../client/src/shared/component-updates.js', import.meta.url), 'utf8'),
     readFileSync(new URL('../client/src/app/product-routes.js', import.meta.url), 'utf8'),
@@ -1257,6 +1326,7 @@ test('对齐：前端调用的每个路径后端都存在', async () => {
   const host = readFileSync(new URL('../src/host.js', import.meta.url), 'utf8');
   const client = [
     readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8'),
+    readFileSync(new URL('../client/src/shared/panel-transactions.js', import.meta.url), 'utf8'),
     readFileSync(new URL('../client/src/shared/api.js', import.meta.url), 'utf8'),
     readFileSync(new URL('../client/src/shared/component-updates.js', import.meta.url), 'utf8'),
   ].join('\n');
@@ -2616,6 +2686,183 @@ test('路由：DeepSeek 官方 API 凭据变更后立即刷新目录，默认模
       handlers.get(event)();
       assert.equal((await list()).cached, false, event);
     }
+  } finally {
+    off?.();
+  }
+});
+
+async function workspaceFixture(t, config = {}, prepare = () => {}) {
+  const saved = Object.fromEntries(['ROOST_DESKTOP_MANAGED', 'ROOST_HOME', 'ROOST_DESKTOP_WORKSPACE_ROOT', 'DSH_ROOST_DATA']
+    .map(key => [key, process.env[key]]));
+  const base = mkdtempSync(join(tmpdir(), 'roost-旧会话-'));
+  const root = join(base, 'workspaces');
+  const qq = join(root, 'Roost-QQ');
+  mkdirSync(root);
+  t.after(() => {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+  process.env.ROOST_DESKTOP_MANAGED = '1';
+  process.env.ROOST_HOME = join(base, 'roost');
+  process.env.ROOST_DESKTOP_WORKSPACE_ROOT = root;
+  const sid = 'original-private-session';
+  let resolved = 0;
+  let created = 0;
+  const controller = {
+    resolveAgent: async id => {
+      assert.equal(id, sid);
+      resolved++;
+      return { agent: { get ctx() { throw new Error('offline mount'); } } };
+    },
+    create: async () => { created++; throw new Error('must preserve original session'); },
+  };
+  const rig = await bootHost(dir => {
+    prepare({ dir, base, qq, root });
+    return config;
+  }, {
+    sessions: { selftest: { sessionId: sid, kind: 'c2c', title: '自测', preset: 'roost-private' } },
+    ctx: { get: name => name === 'sessionController' ? controller : null },
+  });
+  t.after(() => rig.off?.());
+  return { ...rig, base, root, qq, controller, resolved: () => resolved, created: () => created,
+    turn: async () => (await rig.call('/selftest', { method: 'POST' })).json };
+}
+
+test('受管桌面启动补齐 QQ 默认目录，复用旧私聊前恢复运行中丢失的目录', async t => {
+  const f = await workspaceFixture(t);
+  assert.ok(statSync(f.qq).isDirectory());
+  writeFileSync(join(f.qq, '保留.txt'), 'existing');
+  await f.turn();
+  assert.equal(readFileSync(join(f.qq, '保留.txt'), 'utf8'), 'existing');
+  renameSync(f.root, join(f.base, 'preserved'));
+  await f.call('/workspace');
+  assert.equal(existsSync(f.root), false, 'GET has no side effects');
+  await f.turn();
+  assert.ok(statSync(f.qq).isDirectory());
+  assert.equal(f.resolved(), 2);
+  assert.equal(f.created(), 0);
+  assert.equal(readFileSync(join(f.base, 'preserved', 'Roost-QQ', '保留.txt'), 'utf8'), 'existing');
+});
+
+test('目录被文件占用时保留原会话，解除占用后在原会话继续', async t => {
+  const f = await workspaceFixture(t, {}, ({ qq }) => writeFileSync(qq, 'occupied'));
+  assert.match((await f.turn()).message, /QQ 工作区不可用/);
+  assert.equal(readFileSync(f.qq, 'utf8'), 'occupied');
+  assert.equal(f.resolved(), 0);
+  renameSync(f.qq, join(f.base, 'kept-file'));
+  await f.turn();
+  assert.equal(f.resolved(), 1);
+  assert.equal(f.created(), 0);
+  assert.ok(statSync(f.qq).isDirectory());
+});
+
+test('工作区父目录改为链接时不在链接目标里新建 QQ 目录', async t => {
+  const f = await workspaceFixture(t);
+  const other = join(f.base, 'external');
+  mkdirSync(other);
+  renameSync(f.root, join(f.base, 'saved'));
+  symlinkSync(other, f.root, process.platform === 'win32' ? 'junction' : 'dir');
+  assert.match((await f.turn()).message, /QQ 工作区不可用/);
+  assert.equal(existsSync(join(other, 'Roost-QQ')), false);
+  assert.equal(f.created(), 0);
+  assert.equal(f.resolved(), 0);
+});
+
+test('自定义工作区不可用时保留映射，不新建私聊或改写用户路径', async t => {
+  const requested = join(tmpdir(), 'never-created-' + Date.now());
+  const f = await workspaceFixture(t, { workspace: { dir: requested } });
+  const start = f.controller.resolveAgent;
+  f.controller.resolveAgent = async () => ({ error: { code: 'WORKING_DIRECTORY_UNAVAILABLE', message: '不可访问' } });
+  await f.turn();
+  f.controller.resolveAgent = start;
+  await f.turn();
+  assert.equal(f.created(), 0);
+  assert.equal(f.resolved(), 1);
+  assert.equal(existsSync(f.qq), false);
+  assert.equal(existsSync(requested), false);
+});
+
+test('保留旧数据目录和跟随 DSH 的工作区设置', async t => {
+  await t.test('legacy', async sub => {
+    const f = await workspaceFixture(sub, {}, ({ dir }) => mkdirSync(join(dir, 'workspace')));
+    await f.turn();
+    assert.equal(existsSync(f.qq), false);
+    assert.equal(f.resolved(), 1);
+  });
+  await t.test('default', async sub => {
+    const f = await workspaceFixture(sub, { workspace: { dir: '__default__' } });
+    await f.turn();
+    assert.equal(existsSync(f.qq), false);
+    assert.equal(f.resolved(), 1);
+  });
+});
+
+test('仅在旧私聊缺少官方密钥且 DSH 已选可用账号时恢复账号模型', async () => {
+  const sid = 'inherited-private-session';
+  const official = { provider: 'deepseek-official', model: 'deepseek-flash' };
+  const account = { provider: 'deepseek-account', model: 'deepseek-flash' };
+  let current = official;
+  let global = account;
+  let key = false;
+  let loggedIn = false;
+  let failed = false;
+  let resolved = 0;
+  const selected = [];
+  const services = {
+    deepseekAuth: {
+      routeKind: provider => provider === official.provider ? 'api-key' : 'account',
+      candidates: ({ billing, accepts }) => [{
+        kind: accepts[0],
+        reference: 'CUSTOM_REFERENCE',
+        configured: async () => {
+          if (failed) throw new Error('private storage failure');
+          return billing === 'api-key' ? key : loggedIn;
+        },
+        resolve: () => { resolved++; },
+      }],
+    },
+    agentDefaultModel: { currentSelection: () => global },
+  };
+  const agent = {
+    model: { current: () => current, select(choice) { selected.push(choice); current = choice; } },
+    get ctx() { throw new Error('offline mount'); },
+  };
+  const { call, off } = await bootHost({}, {
+    sessions: { selftest: { sessionId: sid, kind: 'c2c', title: '自测', preset: 'roost-private' } },
+    ctx: { get: name => services[name], agents: { list: () => [], get: id => id === sid ? agent : null } },
+  });
+  const turn = () => call('/selftest', { method: 'POST' });
+  const state = async () => (await modelOp(call, 'model.get')).json;
+  try {
+    assert.deepEqual((await state()).routeCredentials, { 'deepseek-official': 'missing', 'deepseek-account': 'missing' });
+    await turn();
+    loggedIn = true;
+    key = true;
+    const ready = await state();
+    assert.equal(ready.routeCredentials[official.provider], 'configured');
+    assert.doesNotMatch(JSON.stringify(ready), /CUSTOM_REFERENCE/);
+    await turn();
+    key = false;
+    failed = true;
+    assert.equal((await state()).routeCredentials[official.provider], 'unknown');
+    await turn();
+    failed = false;
+    global = { provider: 'other', model: 'paid' };
+    await turn();
+    assert.equal(selected.length, 0);
+    global = account;
+    await turn();
+    assert.equal(selected.length, 1);
+    assert.equal(current.provider, account.provider);
+    current = { provider: 'manual', model: 'unrelated' };
+    await turn();
+    assert.equal(current.provider, 'manual');
+    await modelOp(call, 'model.set', { kind: 'c2c', ...official });
+    await turn();
+    assert.equal(current.provider, official.provider, 'explicit selection wins');
+    assert.equal(resolved, 0, 'no authorization or model request');
   } finally {
     off?.();
   }

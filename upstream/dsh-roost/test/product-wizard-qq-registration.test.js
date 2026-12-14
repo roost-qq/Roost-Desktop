@@ -8,6 +8,7 @@ import {
 } from '../client/src/product/home-pages.js'
 import { createHomePages } from '../client/src/product/home-pages.js'
 import { createConnectionPanels } from '../client/src/product/connection-panels.js'
+import { shapeDesktopStatus } from '../src/desktop-status.js'
 import { createClientServices } from '../client/src/shared/index.js'
 
 const harnessRequire = createRequire(
@@ -141,7 +142,7 @@ function createWizardRig(options = {}) {
       return response(200, { ok: true, step: 'ready', self: { enabled: true, tokenSet: true } })
     }
     if (method === 'POST' && path === '/roost/pair/test') {
-      return response(200, { ok: true, stream: { ok: true } })
+      return response(200, { ok: true, stream: { ok: options.pairStreamOk !== false } })
     }
     if (method === 'GET' && path === '/config') {
       return response(200, { ok: true, config: { enabled: false, permissions: { tools: false } } })
@@ -490,7 +491,8 @@ test('a refused credential save preserves the manual draft and guards skip', asy
   }
 })
 
-test('QQ and owner checks cannot pass based on a different online bot with an owner', async () => {
+test('QQ still checks main while owner binding is optional and a reminder appears only once', async () => {
+  window.localStorage.clear()
   const setup = {
     ok: true, installed: true, running: true, ownerCount: 1, owners: ['fixture-other-owner'],
     bots: [{ id: 'secondary', ownerCount: 1 }, { id: 'main', ownerCount: 0 }],
@@ -510,17 +512,79 @@ test('QQ and owner checks cannot pass based on a different online bot with an ow
     assert.equal(rig.progress.currentStep, 'qq')
     fireEvent.click(button('暂时跳过'))
     await screen.findByText('已配对')
-    assert.ok(screen.getByText('待绑定主人'))
+    assert.ok(screen.getByText('主人可选'))
+    assert.equal(screen.getByText('绑定主人（可选）').parentElement.open, false)
     assert.equal(screen.queryByText('已绑定主人'), null)
     fireEvent.click(button('下一步'))
-    await screen.findByText(/尚未绑定主人。请先绑定/)
-    assert.equal(rig.progress.currentStep, 'directLink')
-    assert.equal(rig.progress.steps.directLink.check.status, 'failed')
-    assert.equal(rig.calls.some(([, path]) => path === '/roost/pair/test'), false)
+    await waitFor(() => assert.equal(rig.progress.currentStep, 'permissions'))
+    assert.equal(rig.progress.steps.directLink.check.status, 'passed')
+    assert.equal(rig.calls.filter(([, path]) => path === '/roost/pair/test').length, 1)
+    assert.equal(rig.calls.some(([, path]) => path === '/setup/owner/bind'), false)
+    result.unmount()
+    const { HomePanel } = createHomePages(React)
+    const status = shapeDesktopStatus({ setup, qqHealth: { ok: true, bots: [{ id: 'main', online: true }] } })
+    assert.equal(status.qq.owners, 0)
+    const services = {
+      desktopStatus: { read: async () => status },
+      api: { get: async () => ({ chats: [] }) },
+    }
+    const nav = []
+    const home = () => render(React.createElement(HomePanel, { services, navigate: route => nav.push(route) }))
+    const first = home()
+    await screen.findByText('尚未绑定主人')
+    fireEvent.click(button('重新检查'))
+    fireEvent.click(button('去绑定'))
+    assert.deepEqual(nav, [{ section: 'connections', page: 'pairing' }])
+    first.unmount()
+    const second = home()
+    await screen.findByText('在线')
+    assert.equal(screen.queryByText('尚未绑定主人'), null)
+    second.unmount()
   } finally {
     result.unmount()
     rig.dispose()
   }
+})
+
+test('an unread owner state defers the reminder and a bound owner suppresses it', async () => {
+  const preference = 'roost.ownerTip.v1'
+  window.localStorage.setItem(preference, 'pending')
+  const { HomePanel } = createHomePages(React)
+  const mount = owners => render(React.createElement(HomePanel, {
+    services: {
+      desktopStatus: { read: async () => ({ qq: { owners, state: 'online' } }) },
+      api: { get: async () => ({ chats: [] }) },
+    },
+  }))
+  for (const owners of [null, 1, 0]) {
+    const home = mount(owners)
+    await screen.findByText('在线')
+    assert.equal(screen.queryByText('尚未绑定主人'), null)
+    assert.equal(window.localStorage.getItem(preference), owners === null ? 'pending' : 'seen')
+    home.unmount()
+  }
+})
+
+test('an unbound owner cannot mask a failed pairing test or silently discard an entered owner', async () => {
+  const rig = createWizardRig({
+    progress: qqProgress({ currentStep: 'directLink' }), pairStreamOk: false,
+    setupReads: [{ ok: true, installed: true, running: true, ownersApi: true, ownerCount: 0, owners: [] }],
+  })
+  const result = await renderWizard(rig, { waitForRegistration: false })
+  try {
+    await screen.findByText('已配对')
+    fireEvent.click(button('下一步'))
+    await screen.findByText(/直连自测未通过/)
+    assert.equal(rig.progress.currentStep, 'directLink')
+    assert.equal(rig.progress.steps.directLink.check.status, 'failed')
+    fireEvent.click(screen.getByText('绑定主人（可选）'))
+    const input = screen.getByPlaceholderText('例如 32 位 QQ openid')
+    fireEvent.change(input, { target: { value: 'bad' } })
+    fireEvent.click(button('下一步'))
+    await screen.findByText(/已填写主人 ID/)
+    assert.equal(input.value, 'bad')
+    assert.equal(rig.calls.some(([, path]) => path === '/setup/owner/bind'), false)
+  } finally { result.unmount(); rig.dispose() }
 })
 
 test('RegistrationFlow controls render in both compact and full layouts', async () => {

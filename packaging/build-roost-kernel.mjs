@@ -14,7 +14,7 @@ const root = fileURLToPath(new URL('../', import.meta.url))
 const plugin = join(root, 'upstream/dsh-roost')
 const staging = join(root, 'staging')
 const { values } = parseArgs({ options: {
-  tag: { type: 'string' }, seed: { type: 'string' }, output: { type: 'string' },
+  manifest: { type: 'string' }, tag: { type: 'string' }, seed: { type: 'string' }, output: { type: 'string' },
 } })
 const tag = values.tag ?? 'v' + JSON.parse(await readFile(join(root, 'package.json'), 'utf8')).version
 const output = resolve(values.output ?? join(staging, 'kernel'))
@@ -84,5 +84,5 @@ for (const [name, bytes] of files) assert.ok(verified.get(name).equals(bytes), n
 await mkdir(output, { recursive: true })
 const asset = join(output, 'roost-kernel-' + meta.build + '.rku')
 await writeFile(asset, payload)
-await writeFile(join(root, 'product/kernel.json'), JSON.stringify(meta, null, 2) + '\n')
+await writeFile(values.manifest ? resolve(values.manifest) : join(root, 'product/kernel.json'), JSON.stringify(meta, null, 2) + '\n')
 console.log(JSON.stringify({ asset, ...meta, files: entries.length }, null, 2))

@@ -1,3 +1,4 @@
+import { modelCredentialIssue } from '../../../src/desktop-status.js'
 import { payloadOf } from './ui.js'
 
 // Only these projections are fingerprinted. Never keep raw account/config
@@ -30,10 +31,11 @@ export async function inspectWizardStep(api, step, { verify = false, signal } = 
         effort: selection?.reasoningEffort || value.effort || '',
         selection: value.defaultSel?.model ? 'explicit' : 'inherited',
       }
+      const issue = modelCredentialIssue(value, selection)
       return {
         target,
-        passed: Boolean(target.provider && target.model),
-        message: '请先设置模型供应商，选好模型后再继续。',
+        passed: Boolean(target.provider && target.model) && !issue,
+        message: issue || '请先设置模型供应商，选好模型后再继续。',
       }
     }
     case 'qq': {
@@ -51,17 +53,12 @@ export async function inspectWizardStep(api, step, { verify = false, signal } = 
       }
     }
     case 'directLink': {
-      const [pair, setup] = await Promise.all([read('/roost/pair'), read('/setup')])
-      const main = Array.isArray(setup.bots) ? setup.bots.find(bot => bot?.id === 'main') : null
+      const pair = await read('/roost/pair')
       const target = {
         step: pair.step, enabled: pair.self?.enabled === true, configured: pair.self?.tokenSet === true,
-        owners: Number(main?.ownerCount ?? setup.ownerCount ?? 0),
       }
       if (pair.step !== 'ready' || !target.enabled || !target.configured) {
         return { target, passed: false, message: '请先建立并启用直连配对。' }
-      }
-      if (!Number.isSafeInteger(target.owners) || target.owners <= 0) {
-        return { target, passed: false, message: '尚未绑定主人。请先绑定，或暂时跳过本步。' }
       }
       if (verify) {
         const result = payloadOf(await api.post('/roost/pair/test', {}, { ...options('pair-test'), write: false }))

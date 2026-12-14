@@ -20,6 +20,8 @@ const { values } = parseArgs({ options: {
     ['releases', 'sevenZip', 'asar', 'candidate', 'sha256', 'output'].map(name => [name, { type: 'string' }]),
   ),
   includeBeta2: { type: 'boolean' },
+  includeFinal: { type: 'boolean' },
+  candidateVersion: { type: 'string' },
   includeFix1: { type: 'boolean' },
 } })
 for (const name of ['releases', 'sevenZip', 'asar', 'output']) assert.ok(values[name], 'Missing --' + name)
@@ -31,6 +33,11 @@ const oldReleases = [
   { version: '0.2.0-beta.1', folder: 'RoostDesktop-0.2.0-beta.1-20261208-fix3', commit: '00f76ca6',
     sha256: 'b65c95b4ffb2f267f2dcdab406ea4dfaaa92e110c450195b2d265ab65b38596c' },
 ]
+
+if (values.includeFinal) oldReleases.push({
+  version: '0.2.0-beta.2', folder: 'RoostDesktop-0.2.0-beta.2-20261212-release-final', build: '2026121202',
+  sha256: '9d49d78163f831fd450ab8bc8a34c408adff12ee7b734a6219f03421c8cc49c2',
+})
 
 if (values.includeBeta2) oldReleases.push({
   version: '0.2.0-beta.2', folder: 'RoostDesktop-0.2.0-beta.2-20261212', build: 'beta2-20261212',
@@ -90,13 +97,19 @@ async function readPackage(installer, expectedHash, version, root) {
     backup: await import(pathToFileURL(join(hostDir, 'src/backup.js'))),
     evidence: {
       version, installer: basename(installer), installerSha256, seedManifestSha256: await hashFile(manifest),
+      clientSha256: createHash('sha256').update(readEntry('dsh/node_modules/dsh-roost/client/client.js')).digest('hex'),
       appAsarSha256: await hashFile(archive), backupModuleSha256: await hashFile(join(hostDir, 'src/backup.js')),
     },
   }
 }
 
 const fixture = {
-  'dsh-roost/config.json': { server: { port: 17321 }, backup: { remote: { kind: '' } } },
+  'dsh-roost/config.json': { server: { port: 17321 }, backup: { remote: { kind: '' } },
+    persona: { byChat: { 'isolated-chat': 'sample' }, bySender: { test: 'default' } } },
+  'dsh-roost/personas/sample.md': { body: '隔离测试人设' },
+  'dsh-roost/stickers/labels.json': { sample: '隔离测试图库' },
+  'services/roost/data/plugins/phase4-example/config.json': { enabled: false },
+  'services/roost/data/gallery/annotations.json': { sample: { label: '隔离测试' } },
   'dsh-roost/sessions.json': { chats: { 'isolated-chat': 'isolated-session' } },
   'dsh-roost/memory.json': { global: ['隔离升级验收'], chats: {} },
   'services/roost/config/bots/main.json': { id: 'main', name: '升级验收', owners: [] },
@@ -121,7 +134,8 @@ async function exercise(old, candidate, dataRoot) {
   if (!candidate) return result
 
   const upgraded = await candidate.seed(candidate.seedDir, home, options)
-  assert.equal(upgraded.action, 'updated', 'The candidate must actually update the managed installation')
+  const sameSeed = candidate.evidence.seedManifestSha256 === old.evidence.seedManifestSha256
+  assert.equal(upgraded.action, sameSeed ? 'reused' : 'updated', 'Only identical seed manifests may be reused')
   assert.equal(await hashFile(join(home, 'roost-seed-manifest.json')), candidate.evidence.seedManifestSha256)
   const reused = await candidate.seed(candidate.seedDir, home, options)
   assert.equal(reused.action, 'reused')
@@ -137,7 +151,7 @@ async function exercise(old, candidate, dataRoot) {
   const applied = candidate.backup.applyPendingRestore({ root: data })
   assert.equal(applied.applied, backupPaths.length)
   for (const path of backupPaths) {
-    assert.equal(await hashFile(join(applied.kept, basename(path))), changed[path])
+    assert.equal(await hashFile(join(applied.kept, path.slice('dsh-roost/'.length))), changed[path])
   }
   const restored = await digests(dataRoot)
   assert.deepEqual(restored, before, 'Restored data differs from old installation')
@@ -150,7 +164,7 @@ async function exercise(old, candidate, dataRoot) {
 const scratch = mkdtempSync(join(tmpdir(), 'roost-phase3-upgrade-'))
 try {
   const candidate = values.candidate
-    ? await readPackage(values.candidate, values.sha256, '0.2.0-beta.2', join(scratch, 'candidate'))
+    ? await readPackage(values.candidate, values.sha256, values.candidateVersion || '0.2.0-beta.2', join(scratch, 'candidate'))
     : null
   const cases = []
   for (const release of oldReleases) {
@@ -161,7 +175,7 @@ try {
     cases.push({ sourceCommit: release.commit, sourceBuild: release.build, ...result })
   }
   const report = {
-    kind: 'roost-phase3-packaged-upgrade', recordedAt: new Date().toISOString(),
+    kind: values.includeFinal ? 'roost-phase4-packaged-upgrade' : 'roost-phase3-packaged-upgrade', recordedAt: new Date().toISOString(),
     status: candidate ? 'passed' : 'old-baselines-prepared', candidate: candidate?.evidence, cases,
     scope: 'Installer payload extraction, packaged desktop seed and host backup entry points, isolated Windows data roots',
     excluded: ['Windows installer registry and shell changes', 'interactive login and QQ traffic'],

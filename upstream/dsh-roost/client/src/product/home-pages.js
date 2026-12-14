@@ -9,7 +9,7 @@ export const WIZARD_STEPS = Object.freeze([
   Object.freeze({ id: 'environment', label: '环境确认', summary: '读取桌面服务、安装与运行状态' }),
   Object.freeze({ id: 'model', label: '模型', summary: '配置 DSH 供应商、Roost 选择和思考强度' }),
   Object.freeze({ id: 'qq', label: 'QQ 账号', summary: '扫码或录入机器人凭证并确认在线状态' }),
-  Object.freeze({ id: 'directLink', label: '直连与主人', summary: '建立直连、绑定主人并分别检测' }),
+  Object.freeze({ id: 'directLink', label: '直连与主人', summary: '建立直连，可稍后绑定主人' }),
   Object.freeze({ id: 'permissions', label: '响应与权限', summary: '确认响应、主动发言、工具与发送授权' }),
   Object.freeze({ id: 'completion', label: '完成确认', summary: '复核保存、检测与跳过状态' }),
 ])
@@ -19,7 +19,7 @@ const WIZARD_CHECK_SOURCES = Object.freeze({
   environment: '桌面服务与账号状态',
   model: 'Roost 与 DSH 模型设置',
   qq: 'QQ 账号在线状态',
-  directLink: '直连自测与主人绑定状态',
+  directLink: '直连协议自测',
   permissions: 'Roost 响应与权限配置',
   completion: '向导完成摘要',
 })
@@ -310,6 +310,9 @@ export function recentChatMappingRoute(chat) {
 }
 
 export function modelStatusSummary(part) {
+  if (!part?.stale && part?.credentials === 'missing') {
+    return { tone: 'warn', label: part.provider === 'deepseek-account' ? 'DeepSeek 账号未登录' : 'DeepSeek 官方 API 缺少密钥' }
+  }
   return {
     tone: statusTone(part),
     label: part?.stale
@@ -326,6 +329,18 @@ export function modelStatusSummary(part) {
             ? '只有部分模型例外'
             : '模型配置暂未确认',
   }
+}
+
+// Store only a one-shot UI preference. No account identifiers or credentials.
+const OWNER_TIP_PREFERENCE = 'roost.ownerTip.v1'
+let ownerTipFallback = ''
+function ownerTip() {
+  try { return window.localStorage.getItem(OWNER_TIP_PREFERENCE) || ownerTipFallback }
+  catch { return ownerTipFallback }
+}
+function setOwnerTip(value) {
+  ownerTipFallback = value
+  try { window.localStorage.setItem(OWNER_TIP_PREFERENCE, value) } catch {}
 }
 
 export function createHomePages(React, uiDeps = {}) {
@@ -377,6 +392,7 @@ export function createHomePages(React, uiDeps = {}) {
   }
 
   function HomePanel({ services, navigate, route }) {
+    const [showOwnerTip, setShowOwnerTip] = React.useState(false)
     const [snapshot, setSnapshot] = React.useState({
       status: 'loading',
       value: null,
@@ -481,6 +497,14 @@ export function createHomePages(React, uiDeps = {}) {
     }, [readRecentChats, services])
 
     const value = snapshot.value
+    const owners = value?.qq?.owners
+    React.useEffect(() => {
+      if (snapshot.status !== 'ready' || value?.qq?.stale || !Number.isSafeInteger(owners)) return
+      if (owners > 0) setShowOwnerTip(false)
+      if (ownerTip() !== 'pending') return
+      setOwnerTip('seen')
+      if (owners === 0) setShowOwnerTip(true)
+    }, [snapshot.status, value])
     const go = (section, page, extra = {}) => {
       if (typeof navigate === 'function') {
         void navigate({ section, page, ...extra })
@@ -493,19 +517,9 @@ export function createHomePages(React, uiDeps = {}) {
         scope: target.scope,
       })
     }
-    const wizardProgress = services?.desktopStatus?.lastOnboarding
     const checkedAtLabel = snapshot.checkedAt ? `上次检查 · ${formatterDate(snapshot.checkedAt)}` : '等待检查结果'
-    const wizardSummary = wizardProgress && typeof wizardProgress === 'object'
-      ? (() => {
-          const progress = normalizeWizardProgress(wizardProgress)
-          const saved = WIZARD_STEPS.filter((step) => progress.steps[step.id]?.saved === true).length
-          const skipped = WIZARD_STEPS.filter((step) => progress.steps[step.id]?.skipped === true).length
-          return `${saved} / ${WIZARD_STEPS.length} 步已保存${skipped ? `，${skipped} 步已跳过` : ''}`
-        })()
-      : ''
-
     const shortcuts = [
-      ['home', 'wizard', '完成六步向导', wizardSummary || '从上次保存的步骤继续'],
+      ['connections', 'pairing', '直连与主人', '管理配对与主人权限'],
       ['diagnostics', 'sources', '打开诊断', '查找连接问题，导出脱敏报告'],
       ['settings', 'overview', '打开设置', '管理偏好、扩展与备份'],
     ]
@@ -515,19 +529,26 @@ export function createHomePages(React, uiDeps = {}) {
       description: checkedAtLabel,
       actions: h(React.Fragment, null,
         h(Button, { icon: 'refresh', busy: snapshot.status.includes('loading'), onClick: readStatus, title: '只读检查，不调用模型或发送消息' }, '重新检查'),
-        h(Button, { variant: 'primary', trailingIcon: 'arrow', onClick: () => go('home', 'wizard') }, '继续配置向导')),
+        h(Button, { variant: 'primary', trailingIcon: 'arrow', onClick: () => go('home', 'wizard') }, '配置向导')),
     },
+      showOwnerTip && h('aside', { className: 'rpp-owner-reminder rpp-row-between', role: 'status' },
+        h('div', null, h('strong', null, '尚未绑定主人'), h('span', null, '稍后可在「连接 → 直连与主人」中设置。')),
+        h('div', { className: 'rpp-actions' },
+          h(Button, { variant: 'quiet', onClick: () => setShowOwnerTip(false) }, '知道了'),
+          h(Button, { trailingIcon: 'next', onClick: () => go('connections', 'pairing') }, '去绑定'))),
       h(UpdateNotice, { updates: services?.componentUpdates, navigate }),
       snapshot.error
         ? h(Notice, { tone: snapshot.status === 'stale' ? 'warn' : 'bad', title: '部分状态未读取' },
             `${snapshot.error}。暂时无法更新的项目会标记“已过期”，并继续显示上次结果；不能据此判断成功或失败。`)
         : null,
+      h('div', { className: 'rpp-dashboard-layout' },
       h(Section, {
         title: '运行状态',
-        description: '分项只读检查，不调用模型或发送 QQ 消息。',
+        description: '只读检查，不调用模型或发送消息。',
       },
         h('div', { className: 'rpp-report-grid' },
           h(StatusCard, {
+            compact: true,
             title: 'Roost 服务',
             icon: 'service',
             status: {
@@ -551,6 +572,7 @@ export function createHomePages(React, uiDeps = {}) {
               ],
             })),
           h(StatusCard, {
+            compact: true,
             title: 'QQ 账号',
             icon: 'account',
             status: {
@@ -574,6 +596,7 @@ export function createHomePages(React, uiDeps = {}) {
               ],
             })),
           h(StatusCard, {
+            compact: true,
             title: 'Roost 直连',
             icon: 'connections',
             status: {
@@ -598,6 +621,7 @@ export function createHomePages(React, uiDeps = {}) {
               ],
             })),
           h(StatusCard, {
+            compact: true,
             title: '模型选择',
             icon: 'models',
             status: modelStatusSummary(value?.model),
@@ -609,10 +633,13 @@ export function createHomePages(React, uiDeps = {}) {
               rows: [
                 ['模型', value?.model?.model || '暂未读取'],
                 ['思考强度', value?.model?.effort || '模型默认或暂未读取'],
-                ['凭据与调用', value?.model?.credentials === 'configured' ? '凭据已配置，调用需单独测试' : '需单独测试'],
+                ['凭据与调用', value?.model?.credentials === 'missing'
+                  ? '请补充凭据或更换模型'
+                  : value?.model?.credentials === 'configured' ? '凭据已配置，调用需单独测试' : '需单独测试'],
               ],
             })),
           h(StatusCard, {
+            compact: true,
             title: '响应配置',
             icon: 'permissions',
             status: {
@@ -640,7 +667,7 @@ export function createHomePages(React, uiDeps = {}) {
       h('div', { className: 'rpp-bottom' },
       h(Section, {
         title: '最近会话',
-        description: '最多显示 6 个',
+        description: recentChats.checkedAt ? formatterDate(recentChats.checkedAt) : '最多显示 6 个',
         actions: h(Button, {
           icon: 'refresh',
           variant: 'quiet',
@@ -664,12 +691,13 @@ export function createHomePages(React, uiDeps = {}) {
                 'aria-label': `查看 ${chat?.title || chat?.chatId || chat?.id || `会话 ${index + 1}`} 的会话映射`,
                 onClick: () => openChatMapping(chat),
               },
+                h('span', { className: 'rpp-chat-glyph' }, glyph(h, chat?.kind === 'c2c' ? 'account' : 'sessions', 17)),
                 h('div', { className: 'rpp-list-row-main' },
                   h('div', { className: 'rpp-list-row-title' }, chat?.title || chat?.name || chat?.chatId || chat?.id || `会话 ${index + 1}`),
                   h('div', { className: 'rpp-list-row-meta' },
                     `${chat?.kind === 'c2c' ? '私聊' : chat?.kind === 'c2g' || chat?.kind === 'group' ? '群聊' : '会话'}`
-                    + ` · 查看会话映射`
-                    + ` · 会话列表${recentChats.checkedAt ? ` · ${formatterDate(recentChats.checkedAt)}` : ''}`)))))
+                    + (chat?.at ? ' · ' + formatterDate(chat.at) : ' · 查看会话映射'))),
+                glyph(h, 'next'))))
           : h(Empty, {
               icon: 'sessions',
               title: recentChats.status === 'loading' ? '正在读取最近会话' : '还没有可显示的会话',
@@ -683,7 +711,7 @@ export function createHomePages(React, uiDeps = {}) {
             type: 'button', key: page, onClick: () => go(section, page),
           }, glyph(h, section, 18),
           h('span', null, label, h('span', { className: 'rpp-note' }, hint)),
-          glyph(h, 'next')))))),
+          glyph(h, 'next'))))))),
       value?.errors?.length
         ? h(Section, {
             title: '状态读取提醒',
@@ -1092,6 +1120,9 @@ export function createHomePages(React, uiDeps = {}) {
         }
         writing = true
         if (!await persist(next, operation) || operation.signal.aborted) return
+        if (stepId === 'directLink' && (action === 'skip' || (action === 'next' && !issue)) && !ownerTip()) {
+          setOwnerTip('pending')
+        }
         if (issue) setError(issue)
         if (complete && action === 'next') {
           void services.desktopStatus?.refresh?.({ key: 'wizard:finish' })?.catch?.(() => {})
@@ -1156,7 +1187,7 @@ export function createHomePages(React, uiDeps = {}) {
       environment: '自动检查本机安装状态，不启动服务。',
       model: '选好模型后点下一步。只有主动测试才会请求模型并可能消耗额度。',
       qq: '自动检测账号在线状态。真实收发需要在 QQ 会话中验证。',
-      directLink: '下一步会检查主人绑定并自测直连，不会发送消息。',
+      directLink: '下一步只自测直连。默认跳过主人绑定，稍后可在连接页设置。',
       permissions: '确认沿用当前规则，或先打开权限页修改。向导不会自动授权。',
       completion: '查看各步结果，点击左侧步骤即可返回修改。',
     }

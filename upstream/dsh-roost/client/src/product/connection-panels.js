@@ -649,7 +649,7 @@ export function createConnectionPanels(React, uiDeps = {}) {
       compact ? h('div', { className: 'rpp-row' },
         h(Status, { tone: paired ? 'good' : 'unknown' }, paired ? '已配对' : '待配对'),
         h(Status, { tone: ownerBound ? 'good' : 'unknown' },
-          ownerBound ? '已绑定主人' : '待绑定主人')) : h('div', { className: 'rpp-grid' },
+          ownerBound ? '已绑定主人' : '主人可选')) : h('div', { className: 'rpp-grid' },
         h(StatusCard, {
           title: 'Roost 直连',
           status: {
@@ -705,6 +705,8 @@ export function createConnectionPanels(React, uiDeps = {}) {
             key: 'connections:pair-disable',
           }), '直连已关闭'),
         }, '关闭直连')),
+      h(compact ? 'details' : React.Fragment, compact ? { className: 'rpp-owner-options' } : null,
+        compact ? h('summary', null, ownerBound ? '管理主人' : '绑定主人（可选）') : null,
       bindingCapability.kind !== 'available'
         ? h(Notice, {
             tone: bindingCapability.kind === 'service-offline' ? 'bad' : 'warn',
@@ -753,7 +755,7 @@ export function createConnectionPanels(React, uiDeps = {}) {
                 busy: busy === 'bind',
                 disabled: !/^[0-9A-Fa-f]{16,64}$/.test(ownerId),
                 onClick: bindOwner,
-              }, '绑定主人'))),
+              }, '绑定主人')))),
       h(SaveCheck, { saved: saveState, checked: checkState }),
       h('div', { className: 'rpp-note' }, '直连自测只验证配对通道；它不等于 QQ 消息已经真实收发。'))
   }

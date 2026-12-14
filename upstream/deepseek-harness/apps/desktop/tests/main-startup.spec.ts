@@ -24,6 +24,14 @@ const fileDrag = vi.hoisted(() => ({ dispose: vi.fn<() => Promise<void>>(), inst
 vi.mock('../src/file-drag.ts', () => ({ installDesktopFileDrag: () => { fileDrag.install(); return fileDrag.dispose } }))
 
 const roostSeed = vi.hoisted(() => ({ materialize: vi.fn(async () => {}) }))
+// tsdown resolves this virtual module to the managed plugin during packaging.
+vi.mock('../src/desktop-kernel.js', () => ({
+  resolveKernelProxies: async () => '{}',
+  prepareDesktopKernel: async (home: string, seed: string, materialize: (source: string, target: string) => Promise<void>) => {
+    await materialize(seed, home)
+    return {}
+  },
+}))
 vi.mock('../src/roost-seed.ts', () => ({ materializeRoostSeed: roostSeed.materialize }))
 
 const sharedTextures = vi.hoisted(() => ({ reset: vi.fn(async () => {}) }))
@@ -105,10 +113,17 @@ const harness = await vi.hoisted(async () => {
       mainFrame: { url: '' },
       getZoomFactor: () => 1,
       isDestroyed: () => this.destroyed,
+      isLoading: () => false,
       setIgnoreMenuShortcuts: vi.fn(),
       focus: vi.fn(),
       sendInputEvent: vi.fn(),
-      send: vi.fn((channel: string, state: { policy?: { blocking: boolean } }) => {
+      send: vi.fn((channel: string, state: { policy?: { blocking: boolean }; requestId?: string }) => {
+        if (channel === DESKTOP_IPC.rendererLeaveRequest) {
+          handlers.get(DESKTOP_IPC.rendererLeaveResponse)?.(
+            { sender: this.webContents, senderFrame: this.webContents.mainFrame },
+            { requestId: state.requestId, proceed: true },
+          )
+        }
         if (channel === 'dsh-desktop:mandatory-state' && state.policy?.blocking) policyBlocked.resolve()
       }),
     })
@@ -336,6 +351,7 @@ vi.mock('../src/policy-test-auth.ts', () => ({ DesktopPolicyTestAuth: class {
 
 vi.mock('electron', () => ({
   app: harness.app,
+  safeStorage: {},
   BrowserWindow: harness.FakeWindow,
   WebContentsView: harness.FakeView,
   dialog: harness.dialog,
@@ -380,6 +396,7 @@ vi.mock('../src/login-shell-environment.ts', async importOriginal => ({
 vi.mock('../src/runtime-tree.ts', () => ({ readDesktopRuntime: () => ({ release: { version: '1.0.0' } }) }))
 vi.mock('../src/paths.ts', () => ({ resolveDesktopPaths: () => ({ profile: 'desktop-test-profile' }) }))
 vi.mock('../src/project-manager.ts', () => ({
+  installationWorkspaces: (installation: string) => join(installation, 'workspaces'),
   DesktopProjectManager: class {
     readonly applyRelease = harness.applyRelease
     disableAllPlugins = harness.disableAllPlugins
@@ -540,6 +557,41 @@ afterEach(async () => {
 })
 
 describe('desktop main startup', () => {
+  it('shows the isolated Roost splash before launch and hands off to the main window', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'roost-startup-'))
+    onTestFinished(() => { rmSync(directory, { recursive: true, force: true }) })
+    const installation = join(directory, 'Roost Desktop')
+    vi.stubGlobal('process', { ...process, execPath: join(installation, 'Roost Desktop.exe') })
+    vi.stubEnv('ROOST_DESKTOP_DATA_ROOT', join(directory, 'data'))
+    vi.stubEnv('ROOST_DESKTOP_WORKSPACE_ROOT', join(directory, 'untrusted'))
+    const product = await import('../src/roost-product.ts')
+    const bootstrap = product.bootstrapDesktopProduct
+    vi.spyOn(product, 'bootstrapDesktopProduct').mockImplementation(options => bootstrap({
+      ...options, manifest: {
+        dshDesktopAppId: 'com.roost.desktop',
+        roostDesktop: { productRelease: '0.3.0-beta.1', updateMode: 'manual' },
+      },
+    }))
+    await import('../src/main.ts')
+    await harness.preparing.promise
+    const [splash, primary] = harness.windows
+    expect(splash!.options).toMatchObject({
+      frame: false, show: false,
+      webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+    })
+    expect(splash!.urls[0]).toMatch(/^data:text\/html/)
+    expect(splash!.show).toHaveBeenCalledOnce()
+    expect(splash!.isDestroyed()).toBe(false)
+    expect(primary!.show).not.toHaveBeenCalled()
+    harness.prepared.resolve()
+    await harness.hostStarted.promise
+    expect(harness.hosts[0]!.options.environment?.ROOST_DESKTOP_WORKSPACE_ROOT).toBe(join(installation, 'workspaces'))
+    harness.hosts[0]!.ready.resolve()
+    await primary!.shown.promise
+    expect(splash!.isDestroyed()).toBe(true)
+    expect(primary!.isDestroyed()).toBe(false)
+  })
+
   it('answers the manual Roost status probe without enabling the generic mandatory policy', async () => {
     const dataRoot = mkdtempSync(join(tmpdir(), 'roost-main-'))
     onTestFinished(() => { rmSync(dataRoot, { recursive: true, force: true }) })

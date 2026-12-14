@@ -220,7 +220,9 @@ test('跑一轮：拿到 assistant/message 的文本', async () => {
 test('跑一轮：时限支持现读函数（面板改了不用重启）', async () => {
   const { ctx, emit } = fakeDsh();
   const seen = [];
-  const runner = createTurnRunner({ ctx, timeoutSec: () => { seen.push(150); return 150; } });
+  // 长任务模式有独立的 idleSec，在这里明确测试普通轮次的 timeoutSec。
+  const runner = createTurnRunner({ ctx, longTask: { enabled: false }, timeoutSec: () => { seen.push(150); return 150; } });
+  assert.equal(seen.length, 0, '创建时不能预读时限');
   const session = { id: 's1' };
   const agent = { session, followup: async () => {} };
 

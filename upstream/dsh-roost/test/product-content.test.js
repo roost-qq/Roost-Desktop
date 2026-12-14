@@ -547,6 +547,9 @@ test('real React lifecycle lets discard or save leave once and retains a failed 
 
     const saved = await renderDirty(ok({ ok: true }))
     try {
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: '刷新' })))
+      assert.equal(saved.editor.value, '# draft')
+      assert.equal(saved.dirtyForms.hasDirty(), true)
       let leave
       await act(async () => {
         leave = await saved.dirtyForms.requestLeave({ action: 'save' })

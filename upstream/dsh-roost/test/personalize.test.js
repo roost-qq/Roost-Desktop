@@ -259,7 +259,7 @@ test('渲染：整组都被隐藏时，一级分组不再出现', () => {
 })
 
 test('源码：Alt+K 里隐藏页带「（已隐藏）」后缀', () => {
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   const a = src.indexOf('const paletteTabs = () =>')
   const b = src.indexOf('const [navLast', a)
   const block = src.slice(a, b)

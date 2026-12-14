@@ -17,6 +17,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { createTurnRunner, classifyReason, textOf } from '../src/turn.js';
+import { turnFailureReply } from '../src/host.js';
 import { DEFAULTS } from '../src/config.js';
 
 /* ---------------- 分类 ---------------- */
@@ -144,6 +145,42 @@ test('重试：upstream 失败后自动重投一轮并成功', async () => {
   assert.equal(agent.count, 2, '应该重投了一次');
   runner.dispose();
   alive();
+});
+
+test('工作区故障不在 QQ 回复中透露本机路径或原始 JSON', () => {
+  for (const error of [
+    { code: 'WORKING_DIRECTORY_UNAVAILABLE', message: 'private-directory' },
+    { code: 'UNKNOWN', reason: { kind: 'error', error: { code: 'UNKNOWN',
+      message: 'working-directory: directory does not exist: private-directory' } }, message: 'raw private-directory' },
+  ]) {
+    const message = turnFailureReply(error);
+    assert.match(message, /工作区/);
+    assert.doesNotMatch(message, /private-directory|UNKNOWN|[{}]/);
+  }
+});
+
+test('模型凭据缺失或无效时不重试，也不把原始错误发到会话', async () => {
+  const { ctx, emit } = fakeDsh();
+  const alive = keepAlive();
+  const runner = createTurnRunner({ ctx, timeoutSec: 5 });
+  try {
+    for (const code of ['MISSING_CREDENTIAL', 'INVALID_CREDENTIAL']) {
+      const session = { id: 'fixture-' + code };
+      const reason = { kind: 'error', error: { code, message: 'private detail /v1/messages CUSTOM_REFERENCE' } };
+      const agent = agentFor(session, [turn => [{ type: 'turn/end', data: { turn, reason } }]], emit);
+      await assert.rejects(runner.run(agent, '在吗'), e => {
+        assert.equal(e.code, code);
+        const reply = turnFailureReply(e);
+        assert.match(reply, /模型凭据/);
+        assert.doesNotMatch(reply, /private|CUSTOM_REFERENCE|messages|CREDENTIAL|[{}]/);
+        return true;
+      });
+      assert.equal(agent.count, 1);
+    }
+  } finally {
+    runner.dispose();
+    alive();
+  }
 });
 
 test('重试：blocked 不重投', async () => {

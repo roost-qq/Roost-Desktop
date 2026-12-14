@@ -22,7 +22,7 @@ const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 const HOST = read('../src/host.js');
 const UI = read('../src/ext-ui.js');
 const LLM = read('../src/ext-llm.js');
-const CLIENT = read('../client/client.js');
+const CLIENT = read('../client/src/legacy-client.js');
 const ADMIN = read('../src/group-admin.js');
 
 test('符号链接：/ext-pages、readUiData 都解真实路径，与 checkExtFile 同口径', () => {

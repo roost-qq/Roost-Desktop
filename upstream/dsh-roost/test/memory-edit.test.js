@@ -5,7 +5,8 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const CLIENT = new URL('../client/client.js', import.meta.url);
+const CLIENT = new URL('../client/src/legacy-client.js', import.meta.url);
+const BUNDLE = new URL('../client/client.js', import.meta.url);
 
 function boot({ seed = null } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'roost-mem-edit-'));
@@ -164,7 +165,7 @@ test('加一颗：/memory/add 认 text，且能带重要度与层级（以前恒
 });
 
 test('星图筛选：层级只作用于事实，不把日记/人物一起筛掉', async () => {
-  const src = readFileSync(CLIENT, 'utf8');
+  const src = readFileSync(BUNDLE, 'utf8');
   let mod = null;
   const rt = (() => {
     const hooks = []; let i = 0;
@@ -258,7 +259,8 @@ test('路由 /memory/node 与星图非事实按钮都在', async () => {
   for (const must of ['作废这条日记', '删掉这个实体（连同关系）', '忘掉这个人']) {
     assert.ok(client.includes(must), `星图详情缺「${must}」`);
   }
-  assert.ok(client.includes("post('/memory/node'"), '前端要真的调它');
+  assert.ok(client.includes("write('/memory/node'"), '星图操作必须通过保存保护调用节点路由');
+  assert.ok(client.includes('const write = (path, body) => guardWrite(() => post(path, body))'));
 });
 
 test('记忆页：长分节默认折叠 + 分层统计卡', async () => {

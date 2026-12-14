@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
-  "recordedDate": "2026-12-12",
-  "qualification": "phase1-user-accepted;phase2-0.2.0-beta.1-final-artifact-verified-user-accepted-20261208;phase3-maintenance;desktop-kernel-1",
+  "recordedDate": "2026-12-14",
+  "qualification": "phase1-user-accepted;phase2-0.2.0-beta.1-final-artifact-verified-user-accepted-20261208;phase3-maintenance;desktop-kernel-1;phase4-candidate",
   "integration": {
-    "baselineProductRelease": "0.2.0-beta.1",
-    "baselineSource": "00f76ca66630a013e266a793d0a9a245b11392de",
-    "baselineInstallerSha256": "b65c95b4ffb2f267f2dcdab406ea4dfaaa92e110c450195b2d265ab65b38596c",
-    "candidateProductRelease": "0.2.0-beta.2",
-    "candidateStatus": "release-build",
+    "baselineProductRelease": "0.2.0-beta.2",
+    "baselineSource": "b53b688766137b5ae31cdf612d88153a0b6eb776",
+    "baselineInstallerSha256": "9d49d78163f831fd450ab8bc8a34c408adff12ee7b734a6219f03421c8cc49c2",
+    "candidateProductRelease": "0.3.0-beta.1",
+    "candidateStatus": "isolated-validation",
     "componentVersionsFrozen": true,
     "updateMode": "manual",
     "signingMode": "unsigned"

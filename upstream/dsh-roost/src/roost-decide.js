@@ -769,9 +769,14 @@ export function createDecider({
     },
 
     /** 最近判定（决策链可视化）：新的在前，只在内存里，不落盘 */
-    recent(limit = 20) {
+    recent(limit = 20, chatId = null) {
       const n = Number(limit);
       const take = Number.isFinite(n) ? Math.min(Math.max(n, 1), 40) : 20;
+      if (chatId !== null) {
+        return recent.filter(row => row.kind === 'group' && row.chatId === chatId)
+          .slice(-Math.min(5, Math.floor(take))).reverse()
+          .map(({ at, go, observe, reason }) => ({ at, go, observe, reason }));
+      }
       return recent.slice(-take).reverse();
     },
 

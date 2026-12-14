@@ -41,6 +41,7 @@ export interface DesktopElectronBuilderConfig {
     readonly writeUpdateInfo: boolean
   }
   readonly win: {
+    readonly icon: string
     readonly forceCodeSigning: boolean
     readonly signtoolOptions: {
       readonly publisherName: string | undefined
@@ -49,6 +50,8 @@ export interface DesktopElectronBuilderConfig {
     }
   }
   readonly nsis: {
+    readonly installerIcon?: string
+    readonly uninstallerIcon?: string
     readonly uninstallDisplayName: '${productName}'
     readonly include: string
     readonly oneClick: false

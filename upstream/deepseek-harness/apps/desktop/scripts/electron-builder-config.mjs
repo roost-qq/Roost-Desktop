@@ -85,6 +85,7 @@ export function createElectronBuilderConfig(
   const macOSSigning = packagesMacOS && !unsigned ? resolveMacOSSigningEnvironment(env) : undefined
   if (packagesMacOS && !unsigned && !skipNotarization) resolveMacOSNotarizationEnvironment(env)
   const buildPaths = desktopTargetBuildPaths(resolveDesktopBuildTarget(env, hostPlatform, hostArch), env)
+  const roostIcon = roostProduct ? join(buildPaths.root, 'installer-ui', 'roost.ico') : undefined
   const output = desktopArtifactOutput(buildPaths, { unsigned, skipNotarization })
   let primaryRuntimeDestination
   let dshDestination
@@ -147,12 +148,32 @@ export function createElectronBuilderConfig(
     electronFuses: { runAsNode: true },
     beforeBuild: async () => {
       if (resolvedPlatform !== 'win32') return true
+      if (roostProduct !== undefined) {
+        const { prepareRoostBrand } = await import('./prepare-roost-brand.mjs')
+        await prepareRoostBrand(join(buildPaths.root, 'installer-ui'))
+      }
       await promisify(execFile)('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
         fileURLToPath(new URL('./prepare-windows-installer.ps1', import.meta.url)),
-        '-OutputDirectory', join(buildPaths.root, 'installer-ui')], {
+        '-OutputDirectory', join(buildPaths.root, 'installer-ui'), ...(roostProduct ? ['-Roost'] : [])], {
         env: scrubWindowsSigningEnvironment(env), windowsHide: true,
       })
-      await writeFile(join(buildPaths.root, 'installer-ui', 'strings.nsh'), renderInstallerStrings(readInstallerLocales()), 'utf8')
+      const locales = readInstallerLocales()
+      if (roostProduct !== undefined) {
+        for (const locale of locales) {
+          for (const [key, value] of Object.entries(locale.strings)) {
+            locale.strings[key] = value.replaceAll('DeepSeek Harness', roostProduct.productName)
+          }
+          if (locale.id === 'zh_CN') Object.assign(locale.strings, {
+            INSTALLER_INSTALL: '开始安装', INSTALLER_FINISH: '完成安装',
+            INSTALLER_PROGRESS_EXTRACT: '正在展开 Roost 组件 · %d%%',
+            INSTALLER_PROGRESS_COPY: '正在部署桌面应用 · %d%%',
+            INSTALLER_PROGRESS_REGISTER: '正在配置桌面快捷方式 · %d%%',
+            INSTALLER_PROGRESS_CLEAN: '正在完成安装 · %d%%',
+            INSTALLER_PATH_OWNERSHIP: '请选择空文件夹或原安装位置。已有的 workspaces 工作区将会保留。',
+          })
+        }
+      }
+      await writeFile(join(buildPaths.root, 'installer-ui', 'strings.nsh'), renderInstallerStrings(locales), 'utf8')
       if (windowsSigner !== undefined) {
         await windowsSigner({ path: join(buildPaths.root, 'installer-ui', 'window-frame.dll'), hash: 'sha256', isNest: false })
       }
@@ -183,9 +204,10 @@ export function createElectronBuilderConfig(
     extraResources: [
       ...(roostSeedDirectory === undefined ? [] : [{ from: roostSeedDirectory, to: 'roost-seed' }]),
       { from: buildPaths.runtime, to: 'runtime' },
-      { from: fileURLToPath(new URL('../resources/icon-windows.png', import.meta.url)), to: 'icon.png' },
+      { from: roostProduct ? join(buildPaths.root, 'installer-ui', 'roost-icon.png')
+        : fileURLToPath(new URL('../resources/icon-windows.png', import.meta.url)), to: 'icon.png' },
       // Windows tray bitmaps; macOS keeps the Dock and ships no menu bar icon.
-      ...(packagesWindows ? [{ from: fileURLToPath(new URL('../resources/tray-windows.ico', import.meta.url)), to: 'tray.ico' }] : []),
+      ...(packagesWindows ? [{ from: roostIcon ?? fileURLToPath(new URL('../resources/tray-windows.ico', import.meta.url)), to: 'tray.ico' }] : []),
     ],
     mac: {
       icon: fileURLToPath(new URL('../resources/icon-macos.png', import.meta.url)),
@@ -270,7 +292,7 @@ export function createElectronBuilderConfig(
       )
     },
     win: {
-      icon: fileURLToPath(new URL('../resources/icon-windows.png', import.meta.url)),
+      icon: roostIcon ?? fileURLToPath(new URL('../resources/icon-windows.png', import.meta.url)),
       forceCodeSigning: !unsigned,
       signtoolOptions: {
         sign: windowsSigner,
@@ -284,6 +306,7 @@ export function createElectronBuilderConfig(
       target: ['AppImage'],
     },
     nsis: {
+      ...(roostIcon ? { installerIcon: roostIcon, uninstallerIcon: roostIcon } : {}),
       uninstallDisplayName: '${productName}',
       installerSidebar: join(buildPaths.root, 'installer-ui', 'uninstaller-sidebar.bmp'),
       uninstallerSidebar: join(buildPaths.root, 'installer-ui', 'uninstaller-sidebar.bmp'),

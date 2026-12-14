@@ -94,4 +94,15 @@ Function InstallerResolveTheme
         StrCpy $InstallerButtonText 0xFFFFFF
         StrCpy $InstallerBorder 0xFFBBC0C8
     ${EndIf}
+    !ifdef ROOST_DESKTOP_MANUAL_PRODUCT
+        ${If} $InstallerTheme == "dark"
+            StrCpy $InstallerPrimary 0xFFD6E452
+            StrCpy $InstallerPrimaryHover 0xFFE5EF81
+            StrCpy $InstallerPrimaryPressed 0xFFBCCA48
+        ${Else}
+            StrCpy $InstallerPrimary 0xFF245641
+            StrCpy $InstallerPrimaryHover 0xFF306D52
+            StrCpy $InstallerPrimaryPressed 0xFF193E32
+        ${EndIf}
+    !endif
 FunctionEnd

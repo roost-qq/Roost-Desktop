@@ -1,5 +1,6 @@
 /** Electron shell: desktop project ownership, custom protocol, windows, and lifecycle. */
 
+import { roostStartupHtml } from './roost-artwork.ts'
 import { installFileActions } from './file-actions.ts'
 import { configurationFailure, channelSaveFailure, configurationMessage } from './update-configuration.ts'
 import type { DesktopChannelState, DesktopChannelChangeResult } from '@deepseek-ai/dsh-client-ui-settings-general/types'
@@ -30,7 +31,7 @@ import {
   type MenuItemConstructorOptions,
 } from 'electron'
 import { resolveDesktopPaths } from './paths.ts'
-import { DesktopProjectManager } from './project-manager.ts'
+import { DesktopProjectManager, installationWorkspaces } from './project-manager.ts'
 import { createDesktopSharedTextures } from './shared-texture/main.ts'
 import { DesktopHostFatalError, DesktopHostProcess, DesktopHostUncleanExitError } from './host-process.ts'
 import { DesktopPlatformView, PLATFORM_IPC, platformBounds } from './platform-view.ts'
@@ -185,7 +186,44 @@ function persistCrashReport(error: unknown, source: CrashReportSource): Promise<
   return report
 }
 
+let startupWindow: BrowserWindow | undefined
+let startupStage = '正在准备本地环境'
+
+function closeRoostStartup(): void {
+  const window = startupWindow
+  startupWindow = undefined
+  if (window !== undefined && !window.isDestroyed()) window.destroy()
+}
+
+function showRoostStage(stage: string): void {
+  startupStage = stage
+  const window = startupWindow
+  if (window === undefined || window.isDestroyed() || window.webContents.isLoading()) return
+  void window.webContents.insertCSS(':root { --stage: ' + JSON.stringify(stage) + ' }').catch(() => {})
+}
+
+function openRoostStartup(): void {
+  const dark = nativeTheme.shouldUseDarkColors
+  const window = new BrowserWindow({
+    title: 'Roost Desktop', width: 520, height: 286, useContentSize: true, show: false,
+    frame: false, resizable: false, maximizable: false, fullscreenable: false,
+    backgroundColor: dark ? '#151517' : '#ffffff',
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+  })
+  startupWindow = window
+  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  window.webContents.on('will-navigate', event => { event.preventDefault() })
+  window.once('closed', () => { if (startupWindow === window) startupWindow = undefined })
+  app.once('before-quit', closeRoostStartup)
+  void window.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(roostStartupHtml(dark))).then(() => {
+    if (startupWindow !== window || window.isDestroyed()) return
+    showRoostStage(startupStage)
+    window.show()
+  }).catch(closeRoostStartup)
+}
+
 function reportFatal(error: unknown, source: CrashReportSource): void {
+  closeRoostStartup()
   console.error(error)
   if (shuttingDown) {
     // No dialog during shutdown, but the report still records what failed on the way out.
@@ -743,6 +781,7 @@ async function main(desktopProduct: DesktopProduct, kernel?: KernelBoot): Promis
 
   const reconcileBackend = (): Promise<void> => {
     startup ??= (async () => {
+      if (isRoost) showRoostStage('正在启动桌面服务')
       await navigateMain(applicationUrl)
       await backend.start(async () => {
         await Promise.all([manager.applyRelease(isRoost), prepareHostEnvironment()])
@@ -1533,6 +1572,7 @@ async function main(desktopProduct: DesktopProduct, kernel?: KernelBoot): Promis
     if (process.platform === 'win32') window.setBackgroundColor(chromeFallbackFill())
     if (activate) window.show()
     else window.showInactive()
+    closeRoostStartup()
     const wasInWorkspace = enteredWorkspace
     enteredWorkspace = true
     if (!wasInWorkspace) refreshApplicationMenu()
@@ -1615,6 +1655,7 @@ async function main(desktopProduct: DesktopProduct, kernel?: KernelBoot): Promis
   }
   const openInitialWindow = async (): Promise<void> => {
     if (quitting || recovery.active) return
+    if (isRoost) showRoostStage('正在打开工作台')
     const state = await readWelcomeState()
     if (isQuitting() || backend.state.phase !== 'ready') return
     nativeTheme.themeSource = state.themePreference
@@ -1705,7 +1746,11 @@ async function main(desktopProduct: DesktopProduct, kernel?: KernelBoot): Promis
     }
     if (quitting) return
     event.preventDefault()
-    if (quitAttempt !== undefined) return
+    if (quitAttempt !== undefined) {
+      // A restart can supersede a task confirmation, never a pending unsaved-form decision.
+      if (skipQuitConfirmation && !isRoost) finishQuit()
+      return
+    }
     const restoreCancelledWelcome = (): void => {
       // A quit that started from closing the welcome window destroyed it; a cancelled quit needs it back.
       if (!enteredWorkspace && !recovery.active) void showWelcome().catch((error: unknown) => { reportFatal(error, 'main') })
@@ -1864,12 +1909,20 @@ if (product !== undefined) {
     void app.whenReady().then(async () => {
       let kernel: KernelBoot | undefined
       if (product.kind === 'roost') {
+        if (app.isPackaged) {
+          try { openRoostStartup() } catch { closeRoostStartup() }
+          const workspaces = installationWorkspaces(dirname(process.execPath))
+          if (workspaces !== undefined) process.env.ROOST_DESKTOP_WORKSPACE_ROOT = workspaces
+          else console.warn('Roost Desktop: installation workspace unavailable, using the profile default')
+        }
         const seedDirectory = resolveRoostSeedDirectory(product, process.env, process.resourcesPath)
         process.env.ROOST_DESKTOP_KERNEL_PROXIES = await resolveKernelProxies(url => session.defaultSession.resolveProxy(url))
+        showRoostStage('正在准备 Roost 内核')
         kernel = await prepareDesktopKernel(product.paths.roostHome, seedDirectory, materializeRoostSeed, globalThis.fetch, safeStorage)
         if (kernel.root !== undefined) process.env.ROOST_DESKTOP_KERNEL_ROOT = kernel.root
       }
-      await main(product, kernel)
+      try { await main(product, kernel) }
+      finally { closeRoostStartup() }
     }).catch(async (error: unknown) => {
       const message = error instanceof Error ? error.message : String(error)
       console.error(error)

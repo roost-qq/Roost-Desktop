@@ -327,6 +327,9 @@ test('home status distinguishes enabled response and explicit, inherited or stal
   const home = createHomePages(fakeReact)
   assert.equal(home.statusTone({ state: 'enabled' }), 'good')
   assert.deepEqual(modelStatusSummary({
+    provider: 'deepseek-official', credentials: 'missing', state: 'unconfigured', selection: 'inherited',
+  }), { tone: 'warn', label: 'DeepSeek 官方 API 缺少密钥' })
+  assert.deepEqual(modelStatusSummary({
     provider: 'provider-a',
     model: 'model-a',
     selection: 'explicit',

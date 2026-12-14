@@ -253,7 +253,11 @@ static LRESULT DrawFinishControl(const ProgressPage& page, NMCUSTOMDRAW& draw) {
     const bool hot = (draw.uItemState & CDIS_HOT) != 0;
     const Color background = page.dark ? Color(255,21,21,23) : Color(255,255,255,255);
     const Color foreground = page.dark ? Color(255,255,255,255) : Color(255,15,17,21);
+#ifdef ROOST_DESKTOP_MANUAL_PRODUCT
+    const Color accent = page.dark ? Color(255,214,228,82) : Color(255,36,86,65);
+#else
     const Color accent = page.dark ? Color(255,249,250,251) : Color(255,15,17,21);
+#endif
     const Color inverse = page.dark ? Color(255,15,17,21) : Color(255,255,255,255);
     RECT rect; GetClientRect(control, &rect);
     HDC dc = draw.hdc;
@@ -266,8 +270,13 @@ static LRESULT DrawFinishControl(const ProgressPage& page, NMCUSTOMDRAW& draw) {
         const bool checked = checkbox && SendMessageW(control, BM_GETCHECK, 0, 0) == BST_CHECKED;
         Color fill = primary ? accent : background;
         if (primary && (hot || pressed)) {
+#ifdef ROOST_DESKTOP_MANUAL_PRODUCT
+            fill = page.dark ? (pressed ? Color(255,188,202,72) : Color(255,229,239,129))
+                             : (pressed ? Color(255,25,62,50) : Color(255,48,109,82));
+#else
             fill = page.dark ? (pressed ? Color(255,212,219,233) : Color(255,233,236,242))
                              : (pressed ? Color(255,0,0,0) : Color(255,45,49,53));
+#endif
         } else if (checkbox) {
             fill = checked ? accent : background;
         } else if (hot || pressed) {
@@ -391,7 +400,11 @@ static LRESULT CALLBACK ProgressProc(HWND window, UINT message, WPARAM wparam, L
                 page->progress.Advance(stage, fraction, GetTickCount64());
                 const int percent = static_cast<int>(page->progress.value);
                 SolidBrush track(page->dark ? Color(255, 97, 102, 107) : Color(255, 233, 236, 242));
+#ifdef ROOST_DESKTOP_MANUAL_PRODUCT
+                SolidBrush ink(page->dark ? Color(255,214,228,82) : Color(255,36,86,65));
+#else
                 SolidBrush ink(page->dark ? Color(255, 255, 255, 255) : Color(255, 15, 17, 21));
+#endif
                 FillProgress(graphics, track, 472.0f);
                 FillProgress(graphics, ink, 472.0f * static_cast<REAL>(page->progress.value) / 100);
                 FontFamily family(L"Microsoft YaHei UI");

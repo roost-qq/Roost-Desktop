@@ -474,13 +474,15 @@ export function dupGroups(list) {
  * 抽成纯函数是为了能单测——`host.js` 里那段内联逻辑测不到，而优先级错了
  * 表现只是「人格不对」，没有任何报错。
  */
-export function pickPersonaId({ persona = {}, chatId = '', senderId = '', runtimePick = '' } = {}) {
+export function pickPersonaId({ persona = {}, chatId = '', sessionKey = '', senderId = '', runtimePick = '' } = {}) {
   if (runtimePick) return String(runtimePick);
   const bySender = persona?.bySender && typeof persona.bySender === 'object' ? persona.bySender : {};
-  const one = senderId ? bySender[senderId] : '';
+  const one = senderId && Object.hasOwn(bySender, senderId) ? bySender[senderId] : '';
   if (one) return String(one);
   const byChat = persona?.byChat && typeof persona.byChat === 'object' ? persona.byChat : {};
-  return String(byChat[chatId] || persona?.current || 'default');
+  // Session bindings take precedence over legacy physical channel / DM keys.
+  const binding = key => key && Object.hasOwn(byChat, key) ? byChat[key] : '';
+  return String(binding(sessionKey) || binding(chatId) || persona?.current || 'default');
 }
 
 export function createPersonas({ dataDir, builtinDir, log = () => {} }) {

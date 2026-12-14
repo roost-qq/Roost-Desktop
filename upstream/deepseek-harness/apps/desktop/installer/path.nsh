@@ -131,6 +131,9 @@ Function InstallerPreflight
         ${DoWhile} $1 != ""
             ${If} $1 != "."
             ${AndIf} $1 != ".."
+            !ifdef ROOST_DESKTOP_MANUAL_PRODUCT
+            ${AndIf} $1 != "workspaces"
+            !endif
                 FindClose $0
                 StrCpy $InstallerError "$(INSTALLER_PATH_OWNERSHIP)"
                 Return

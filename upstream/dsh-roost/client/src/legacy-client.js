@@ -22,6 +22,8 @@
 // 分节刻意不堆卡片：DSH 自己是深色仪表盘，一层层圆角方块会把宿主的层次压平。
 // 分节靠「序号 + 标题 + 一条细线」，条目靠上边线分隔。
 
+import { createMemoryReader, saveGroupMode } from './shared/panel-transactions.js'
+
 export function createLegacyClient(require) {
     var module = { exports: {} }
     var exports = module.exports
@@ -4791,8 +4793,17 @@ export function createLegacyClient(require) {
       const [senderNew, setSenderNew] = useState('')
       const [senderPick, setSenderPick] = useState('')
       /** 走专门的路由：`/config` 的 patch 是深合并，删不掉一个键 */
+      const saveBinding = async (path, body) => {
+        const result = await post(path, { ...body, bindingRevision: personas?.bindingRevision || '' })
+        if (result.httpStatus === 409) {
+          await reload()
+          return { ...result, message: '绑定已改变。最新值为「' + (result.latest || '跟随默认') +
+            '」，本次选择「' + (body.id || '解除绑定') + '」未保存。' }
+        }
+        return result
+      }
       const setBySender = async (senderId, id) => {
-        const r = await post('/personas/by-sender', { senderId, id })
+        const r = await saveBinding('/personas/by-sender', { senderId, id })
         if (r.ok === false) return toast(r.message || '没设成')
         toast(id ? '已指定' : '已移除')
         await reload()
@@ -5165,7 +5176,7 @@ export function createLegacyClient(require) {
                   className: 'roost-input', value: globalId, 'aria-label': '全局当前人格',
                   onChange: async (e) => {
                     const id = e.target.value
-                    const r = await post('/personas/use', { id })
+                    const r = await saveBinding('/personas/use', { id })
                     if (r.ok === false) return toast(r.message || '没换成')
                     toast('换好了')
                     await reload()
@@ -5190,8 +5201,8 @@ export function createLegacyClient(require) {
                       onChange: async (e) => {
                         const id = e.target.value
                         const r = id
-                          ? await post('/personas/use', { id, chatId })
-                          : await post('/personas/unuse', { chatId })
+                          ? await saveBinding('/personas/use', { id, chatId })
+                          : await saveBinding('/personas/unuse', { chatId })
                         if (r.ok === false) return toast(r.message || '没改成')
                         toast(id ? `${scopeName}已指定` : `${scopeName}已跟随全局`)
                         await reload()
@@ -5534,7 +5545,7 @@ export function createLegacyClient(require) {
                               type: 'button', className: 'roost-btn',
                               title: '只给这个群用，其他群还是全局那个',
                               onClick: async () => {
-                                const r = await post('/personas/use', { id: p.id, chatId })
+                                const r = await saveBinding('/personas/use', { id: p.id, chatId })
                                 if (r.ok === false) return toast(r.message || '没指定成')
                                 toast('本群已指定')
                                 await reload()
@@ -5904,7 +5915,8 @@ export function createLegacyClient(require) {
 
     /* ---------------- 记忆（三层） ---------------- */
 
-    function MemoryTab({ mem, toast, reload, quick, busy, onPickChat, setTab, config, saveCfg,
+    function MemoryTab({ mem, toast: showToast, reload: refresh, quick: runQuick, busy: parentBusy,
+      memoryScope, memoryLocked = { current: false }, onPickChat, setTab, config, saveCfg: saveConfigPatch,
       feat, retention, reloadCaps, subHint }) {
       /**
        * 页内页签（2026-11-27）：16 张卡平铺一页要滚三屏，谁也记不住上面写了什么。
@@ -5935,7 +5947,7 @@ export function createLegacyClient(require) {
         if (!t) return toast('先输入一句话')
         setPvBusy(true)
         try {
-          const r = await post('/memory/recall-preview', { text: t, chatId: mem?.chatId || '' })
+          const r = await write('/memory/recall-preview', { text: t, chatId: mem?.chatId || '' })
           setPvResult(r?.ok === false ? { err: r.message || '预览失败' } : r)
         } catch (e) {
           setPvResult({ err: e.message })
@@ -6129,7 +6141,7 @@ export function createLegacyClient(require) {
         return wanted.every((w) => have.includes(w))
       }
       const saveTags = async (scope, text, value) => {
-        const r = await post('/memory/fact', {
+        const r = await write('/memory/fact', {
           action: 'tags', scope, chatId: mem?.chatId || '', key: text, tags: splitTags(value),
         })
         toast(r?.ok === false ? (r.message || '没存上') : '标签已更新')
@@ -6278,6 +6290,50 @@ export function createLegacyClient(require) {
        *   · 切会话后列表没重置 → 新群的页接在旧群后面，行内「归档/作废」
        *     带着新群的 chatId 打到**错的会话**。
        */
+      const writing = useRef(false)
+      const alive = useRef(true)
+      const [savingMemory, setSavingMemory] = useState(false)
+      const busy = parentBusy || savingMemory
+      const [starDirty, setStarDirty] = useState(false)
+      const draft = Boolean(fact || tagEdit || browseEdit || capEdit || starDirty)
+      memoryLocked.current = draft || writing.current
+      const toast = message => { if (alive.current) showToast(message) }
+      const reload = () => { if (alive.current) return refresh() }
+      const guardWrite = async operation => {
+        if (!mem || !alive.current || writing.current) return { ok: false, message: '正在保存，请稍候' }
+        writing.current = memoryLocked.current = true
+        setSavingMemory(true)
+        memoryScope?.onDirtyChange?.(true)
+        try { return await operation() }
+        finally { writing.current = false; if (alive.current) setSavingMemory(false) }
+      }
+      const write = (path, body) => guardWrite(() => post(path, body))
+      const saveCfg = patch => guardWrite(() => saveConfigPatch(patch))
+      const quick = (op, arg) => guardWrite(() => runQuick(op, arg))
+      const discard = () => {
+        if (writing.current) return
+        memoryLocked.current = false
+        setFact(''); setTagEdit(null); setBrowseEdit(null); setCapEdit(null)
+        setStarOpen(false); setStarDirty(false)
+      }
+      useEffect(() => {
+        alive.current = true
+        const form = memoryScope?.dirtyForms?.register?.({
+          id: 'product-content:memory-advanced', label: '记忆高级管理',
+          isDirty: () => memoryLocked.current,
+          save: () => ({ kind: 'refused', message: '请先在记忆高级管理中完成保存。' }),
+          discard,
+        })
+        return () => {
+          alive.current = false
+          memoryLocked.current = false
+          form?.dispose()
+          memoryScope?.onDirtyChange?.(false)
+        }
+      }, [memoryScope?.dirtyForms])
+      useEffect(() => {
+        memoryScope?.onDirtyChange?.(draft || savingMemory)
+      }, [draft, savingMemory, memoryScope?.onDirtyChange])
       const browseSeq = useRef(0)
       const loadBrowse = async ({ append = false } = {}) => {
         const seq = ++browseSeq.current
@@ -6493,7 +6549,7 @@ export function createLegacyClient(require) {
             '「删掉」会同时记住“别再记这条”——不这样的话，凌晨巩固会从日记里把它重新抽出来。'),
         )
 
-      return h('div', null,
+      return h('div', { hidden: !mem, inert: !mem || savingMemory ? true : undefined },
         /**
          * 先回答「本群是哪个群」。
          *
@@ -6501,6 +6557,10 @@ export function createLegacyClient(require) {
          * 也不告诉你是哪个；一个会话都没进来时它甚至是空串那层，
          * 写进去等于没写。所以选择器放在最上面，标题就用真名。
          */
+
+        draft || savingMemory ? h('div', { role: 'status', className: 'roost-note' },
+          savingMemory ? '保存中，请稍候…' : '切换会话前，请保存或放弃当前草稿。',
+          !savingMemory && h('button', { type: 'button', className: 'roost-btn', onClick: discard }, '放弃高级管理草稿')) : null,
         h('div', { className: 'roost-banner', style: { marginTop: 0 } },
           h('div', { style: { display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' } },
             /**
@@ -6515,6 +6575,7 @@ export function createLegacyClient(require) {
               ? h(Dropdown, {
                   className: 'roost-input',
                   value: mem.chatId || '',
+                  disabled: draft || busy || memoryScope?.locked,
                   /**
                    * 切会话要把「翻一翻」整块清掉。
                    *
@@ -6523,6 +6584,7 @@ export function createLegacyClient(require) {
                    * chatId: 新群 }` —— 写操作打到错的会话。
                    */
                   onChange: (e) => {
+                    if (memoryLocked.current || memoryScope?.locked) return
                     setHits(null)
                     browseSeq.current += 1
                     setBrowse(null)
@@ -6535,7 +6597,7 @@ export function createLegacyClient(require) {
                 },
                   chats.map((c) =>
                     h('option', { key: c.chatId, value: c.chatId },
-                      `${nameOf(c)}${c.chatId === mem.chatId ? '（正在看）' : ''}`),
+                      `${nameOf(c)}${chats.some(x => x.chatId !== c.chatId && nameOf(x) === nameOf(c)) ? ' · ' + c.chatId : ''}${c.chatId === mem.chatId ? '（正在看）' : ''}`),
                   ),
                 )
               : null,
@@ -6897,8 +6959,13 @@ export function createLegacyClient(require) {
             `跨群 ${(mem?.global || []).length} 条 · 本会话 ${(mem?.chat || []).length} 条`),
         ),
         starOpen
-          ? h(PageModal, { title: '记忆星图', onClose: () => setStarOpen(false) },
-              h(StarMap, { mem, toast, reload, quick, busy }))
+          ? h(PageModal, { title: '记忆星图', onClose: () => {
+              if (writing.current) return
+              if (starDirty && !window.confirm('放弃星图中尚未保存的修改？')) return
+              setStarOpen(false)
+              setStarDirty(false)
+            } },
+              h(StarMap, { mem, toast, reload, quick, busy, write, onDirtyChange: setStarDirty }))
           : null,
 
         /**
@@ -6948,7 +7015,7 @@ export function createLegacyClient(require) {
                 },
               })
               toast(r?.ok === false ? (r.message || '没存上') : '容量已保存，下次记新事时生效')
-              setCapEdit(null)
+              if (r?.ok) setCapEdit(null)
             }
             const num = (key, label) => h('label', { key, style: { display: 'inline-flex', alignItems: 'center', gap: 4 } },
               label,
@@ -7079,7 +7146,7 @@ export function createLegacyClient(require) {
                             h('button', {
                               key: 'save', type: 'button', className: 'roost-btn', disabled: browseBusy,
                               onClick: async () => {
-                                const r = await post('/memory/fact', {
+                                const r = await write('/memory/fact', {
                                   action: 'update', id: it.id, scope: it.scope,
                                   chatId: mem?.chatId || '', text: browseEdit.text,
                                 })
@@ -7100,8 +7167,8 @@ export function createLegacyClient(require) {
                               key: 'del', type: 'button', className: 'roost-btn', disabled: browseBusy,
                               onClick: async () => {
                                 const r = it.kind === 'fact'
-                                  ? await post('/memory/fact', { action: 'archive', id: it.id, scope: it.scope, chatId: mem?.chatId || '' })
-                                  : await post('/memory/node', { kind: 'episode', id: it.id, chatId: mem?.chatId || '' })
+                                  ? await write('/memory/fact', { action: 'archive', id: it.id, scope: it.scope, chatId: mem?.chatId || '' })
+                                  : await write('/memory/node', { kind: 'episode', id: it.id, chatId: mem?.chatId || '' })
                                 toast(r?.ok === false ? (r.message || '没删成') : (it.kind === 'fact' ? '已归档（可在星图恢复）' : '已作废'))
                                 if (r?.ok) { loadBrowse(); if (reload) reload() }
                               },
@@ -7281,7 +7348,7 @@ export function createLegacyClient(require) {
                            * 顺手把 chatId 也带上：不带的话服务端会退回「最近说话的会话」，
                            * 在别的会话里翻日记时会删到另一个群。
                            */
-                          const res = await post('/journal', { id: r.id, chatId: mem?.chatId || '' })
+                          const res = await write('/journal', { id: r.id, chatId: mem?.chatId || '' })
                           toast(res.message || '忘掉了')
                           doSearch()
                           reload()
@@ -7326,7 +7393,7 @@ export function createLegacyClient(require) {
             h('button', {
               type: 'button', className: 'roost-btn', disabled: busy,
               onClick: async () => {
-                const r = await post('/consolidate', {})
+                const r = await write('/consolidate', {})
                 toast(r.ok ? `巩固完成：压缩 ${r.compressed} 条、三元组 ${r.triples} 个、撤销 ${r.revoked || 0} 条` : (r.reason || r.message || '没跑成'))
                 reload()
               },
@@ -7487,7 +7554,7 @@ export function createLegacyClient(require) {
               h('button', {
                 type: 'button', className: 'roost-btn',
                 onClick: async () => {
-                  const r = await post('/memory/import', {})
+                  const r = await write('/memory/import', {})
                   toast(r.ok === false ? (r.message || '没导成') : `导进来 ${r.imported ?? 0} 条`)
                   reload()
                 },
@@ -7881,7 +7948,7 @@ export function createLegacyClient(require) {
         }
         const body = { fact: text, scope }
         if (scope === 'chat') body.chatId = mem.chatId
-        post('/memory/add', body).then((r) => {
+        write('/memory/add', body).then((r) => {
           toast(r.ok === false ? (r.message || '没记上') : scope === 'chat' ? '记进这个会话了' : '记进跨群了')
           if (r.ok !== false) { setFact(''); reload() }
         })
@@ -8270,7 +8337,7 @@ export function createLegacyClient(require) {
       return out
     }
 
-    function StarMap({ mem, toast, reload, quick, busy }) {
+    function StarMap({ mem, toast, reload, quick, busy, write = post, onDirtyChange }) {
       const ref = useRef(null)
       const hits = useRef([])
       /** 拖拽中的 window 监听清理器：切页签卸载时也要撤，否则残留监听会拿空 ref 抛错 */
@@ -8502,7 +8569,7 @@ export function createLegacyClient(require) {
             importance: Number(addImp) || 0, tier: addTier,
           }
           if (addScope === 'chat' && mem?.chatId) body.chatId = mem.chatId
-          const r = await post('/memory/add', body)
+          const r = await write('/memory/add', body)
           if (r?.ok === false) return toast(r.message || '没记上')
           toast('记上了')
           setAddText('')
@@ -8514,6 +8581,7 @@ export function createLegacyClient(require) {
       const fmt = (at) => at ? new Date(at).toLocaleDateString('zh-CN') : '没记时间'
       /** 逐条编辑：编辑文字 / 改重要度 / 复习 / 层级 / 归档恢复，共用一个路由 */
       const [edit, setEdit] = useState(null)
+      useEffect(() => { onDirtyChange?.(Boolean(edit || addText)) }, [edit, addText, onDirtyChange])
       const [showEvidence, setShowEvidence] = useState(false)
       const [factBusy, setFactBusy] = useState(false)
       /** 非事实节点（日记/实体/档案）的操作中状态 */
@@ -8522,7 +8590,7 @@ export function createLegacyClient(require) {
         if (!id || nodeBusy) return
         setNodeBusy(true)
         try {
-          const r = await post('/memory/node', { kind, id, chatId: mem?.chatId || '' })
+          const r = await write('/memory/node', { kind, id, chatId: mem?.chatId || '' })
           /** 后端失败可能只给 why（旧字段），两个都读，别让用户只看到「没做成」 */
           toast(r?.ok === false ? (r.message || r.why || '没做成') : (r.message || '已处理'))
           if (r?.ok) { setSel(null); if (reload) reload() }
@@ -8536,7 +8604,7 @@ export function createLegacyClient(require) {
         if (!detail || factBusy) return
         setFactBusy(true)
         try {
-          const r = await post('/memory/fact', {
+          const r = await write('/memory/fact', {
             action,
             id: detail.factId || detail.text,
             scope: detail.scope || 'global',
@@ -14446,7 +14514,7 @@ export function createLegacyClient(require) {
      * 后端的三个合法状态是：undefined（跟全局）/ ''（这个群关掉）/ HH:mm（自定义）。
      * 不能用数值框：空串会被压成 0，永远表达不出「跟全局」和「显式关」的区别。
      */
-    function OvGuestQuiet({ from, to, onSave, disabled }) {
+    function OvGuestQuiet({ from, to, onSave, onIncomplete, disabled }) {
       const current = from === undefined && to === undefined
         ? 'follow'
         : (from === '' && to === '' ? 'off' : 'custom')
@@ -14461,6 +14529,7 @@ export function createLegacyClient(require) {
 
       const pick = (next) => {
         setMode(next)
+        onIncomplete?.(next === 'custom' && !(a && b))
         if (next === 'follow') onSave(undefined, undefined)
         else if (next === 'off') onSave('', '')
         else if (a && b) onSave(a, b)
@@ -14477,13 +14546,13 @@ export function createLegacyClient(require) {
         mode === 'custom' ? h('span', { className: 'roost-g-time-pair' },
           h('input', {
             type: 'time', className: 'roost-g-num', value: a, disabled: !!disabled,
-            onChange: (e) => setA(e.target.value),
+            onChange: (e) => { setA(e.target.value); onIncomplete?.(!(e.target.value && b)) },
             onBlur: () => { if (a && b) onSave(a, b) },
           }),
           h('span', { className: 'roost-g-unit' }, '到'),
           h('input', {
             type: 'time', className: 'roost-g-num', value: b, disabled: !!disabled,
-            onChange: (e) => setB(e.target.value),
+            onChange: (e) => { setB(e.target.value); onIncomplete?.(!(a && e.target.value)) },
             onBlur: () => { if (a && b) onSave(a, b) },
           })) : null)
     }
@@ -14691,7 +14760,8 @@ export function createLegacyClient(require) {
      *   给默认值是为了 `exports.GroupChatTab` 被单独渲染时不炸（点「刷新」会调它）。
      */
     function GroupChatTab({
-      config, saveCfg, saveAll, toast, setTab, chats,
+      config, configRev, refreshConfig, saveCfg, saveAll, toast, setTab, chats,
+      groupScope = null,
       decisions = null, loadDecisions = () => {},
       /** 三级跳转：权限页「引用 / 撤回」直达 `all`（所有群默认）页签 */
       subHint = null,
@@ -14731,7 +14801,6 @@ export function createLegacyClient(require) {
         ? true
         : (typeof decide.engagedEnabled === 'boolean' ? decide.engagedEnabled : null)
       const groups = (chats || []).filter((c) => c.kind === 'group')
-      const [busy, setBusy] = useState(false)
       /** 页签只控制显示，状态不进 URL / localStorage */
       const [pageTab, setPageTab] = useState('single')
       /** 三级跳转落地：只认 PAGE_TABS 里真实存在的页签，认不出就留在默认页 */
@@ -14746,22 +14815,75 @@ export function createLegacyClient(require) {
       const [wakeDraft, setWakeDraft] = useState(null)
       /** 按群覆写：选中的群 + 编辑草稿（null = 用盘上的值） */
       const [ovGid, setOvGid] = useState('')
-      const [ovDraft, setOvDraft] = useState(null)
       /** 翻聊天记录设置弹窗：和「记忆星图」同范式，关掉就卸载 */
       const [lookOpen, setLookOpen] = useState(false)
       /**
        * 选中的群。**提到 hooks 之前**：下面的「临时安静」要按这个群拉状态，
        * 而 hooks 不能写在 `if (!config) return` 之后。
        */
-      const pickOv = ovGid || groups[0]?.chatId || Object.keys(overrides)[0] || ''
+      const selectedGroup = groupScope ? groups.find((group) =>
+        group.chatId && group.chatId === groupScope.chatId && !/^(?:guild|dm):/i.test(group.chatId)) : null
+      const pickOv = groupScope
+        ? selectedGroup?.chatId || ''
+        : ovGid || groups[0]?.chatId || Object.keys(overrides)[0] || ''
       /**
        * 临时安静（`<<silence:2h>>` 的手动版）。
        *
        * 状态在框架的暂停闸里、不在 config：所以它**不走 saveCfg**、
        * 也不参与「恢复成全局」。`null` = 还没读到，`error` = 框架没连上。
        */
-      const [quiet, setQuiet] = useState(null)
-      const [quietBusy, setQuietBusy] = useState(false)
+      const targetRef = useRef(pickOv)
+      targetRef.current = pickOv
+      const [quietResult, setQuietResult] = useState(null)
+      const quiet = quietResult?.chatId === pickOv ? quietResult.value : null
+      const [edit, setEdit] = useState({ ovDraft: null, inputEdited: false, incompleteTime: false, busy: false, quietBusy: false })
+      const { ovDraft, inputEdited, incompleteTime, busy, quietBusy } = edit
+      const liveEdit = useRef(edit)
+      const editorElement = useRef(null)
+      const formHandle = useRef(null)
+      const formActions = useRef(null)
+      const [draftVersion, setDraftVersion] = useState(0)
+      const [pendingGroupChange, setPendingGroupChange] = useState(null)
+      const unverifiedMode = useRef(null)
+      const active = useRef(true)
+      const quietRequest = useRef(0)
+      const onDirtyChange = groupScope?.onDirtyChange
+      const dirtyForms = groupScope?.dirtyForms
+      const isDirty = (value) => value.ovDraft !== null || value.inputEdited || value.incompleteTime || value.busy || value.quietBusy
+      const dirty = isDirty(edit)
+      // requestLeave rechecks isDirty immediately after save/discard, before React necessarily renders.
+      const updateEdit = (patch) => {
+        const previous = liveEdit.current
+        if (Object.keys(patch).every((key) => previous[key] === patch[key])) return
+        const next = { ...previous, ...patch }
+        liveEdit.current = next
+        setEdit(next)
+        if (isDirty(previous) !== isDirty(next)) {
+          onDirtyChange?.(isDirty(next))
+          formHandle.current?.notify()
+        }
+      }
+      useEffect(() => {
+        active.current = true
+        onDirtyChange?.(isDirty(liveEdit.current))
+        return () => { active.current = false; onDirtyChange?.(false) }
+      }, [onDirtyChange])
+      useEffect(() => {
+        if (!dirtyForms?.register) return
+        const handle = dirtyForms.register({
+          id: 'product-permissions:legacy-group',
+          label: '单群接话策略',
+          isDirty: () => isDirty(liveEdit.current),
+          save: () => formActions.current?.save() ?? { kind: 'refused', message: '群策略尚未就绪。' },
+          discard: () => formActions.current?.discard(),
+          timeoutMs: 12000,
+        })
+        formHandle.current = handle
+        return () => { formHandle.current = null; handle.dispose() }
+      }, [dirtyForms])
+      const notifySaved = (result) => {
+        if (active.current && result?.ok === true && result.httpStatus !== 409) groupScope?.onSaved?.()
+      }
       /**
        * 静默剩余分钟要在面板开着不动时自己往下走。
        *
@@ -14778,43 +14900,57 @@ export function createLegacyClient(require) {
       }, [quietActive])
 
       /** 换群要丢掉上一个群的草稿，别把它写到新群头上 */
-      useEffect(() => { setOvDraft(null) }, [ovGid])
+      useEffect(() => { updateEdit({ ovDraft: null }) }, [ovGid])
 
       const loadQuiet = useCallback(async (chatId) => {
-        if (!chatId) { setQuiet(null); return }
+        const request = ++quietRequest.current
+        if (!chatId) { setQuietResult(null); return }
         const r = await get('/gate?chatId=' + encodeURIComponent(chatId))
-        setQuiet(r?.ok === false ? { error: r.message || '读不到暂停闸' } : r)
+        if (request === quietRequest.current && active.current) {
+          setQuietResult({ chatId, value: r?.ok === false ? { error: r.message || '读不到暂停闸' } : r })
+        }
       }, [])
 
       /** 群一换就重拉：A 群的到期时间不能显示在 B 群头上 */
-      useEffect(() => { loadQuiet(pickOv) }, [pickOv, loadQuiet])
+      useEffect(() => {
+        void loadQuiet(pickOv)
+        return () => { quietRequest.current += 1 }
+      }, [pickOv, loadQuiet])
 
       const setQuietFor = async (minutes) => {
-        if (!pickOv || quietBusy) return
-        setQuietBusy(true)
+        if (!active.current || !pickOv || liveEdit.current.quietBusy) return
+        updateEdit({ quietBusy: true })
+        const request = quietRequest.current
         try {
           const r = await post('/gate/silence', { chatId: pickOv, minutes })
+          if (!active.current || request !== quietRequest.current) return
           if (r?.ok === false) toast(r.message || '没设上')
           else toast(minutes > 0 ? `已让这个群安静 ${minutes} 分钟` : '已经解除安静')
+          notifySaved(r)
           await loadQuiet(pickOv)
-        } finally { setQuietBusy(false) }
+        } finally { if (active.current) updateEdit({ quietBusy: false }) }
       }
 
       /**
        * 配置没到不渲染控件：在空对象上点保存，会把 roostHost 的 token /
        * url 一起冲掉（深合并只保证「没提交的键保留」，不保证提交的是全量）。
        */
-      if (!config) return h('div', { className: 'roost-note' }, '读取配置…')
+      if (!config) {
+        formActions.current = null
+        return h('div', { className: 'roost-note' }, '读取配置…')
+      }
 
-      const put = async (patch) => {
-        if (!saveCfg || busy) return undefined
-        setBusy(true)
+      const put = async (patch, showResult = true) => {
+        if (!active.current || !saveCfg || liveEdit.current.busy) return undefined
+        updateEdit({ busy: true })
         try {
           const r = await saveCfg(patch)
-          toast(r?.ok === false ? (r.message || '没存上') : '已保存，下一轮生效')
+          if (!active.current) return r
+          notifySaved(r)
+          if (showResult) toast(r?.ok === false ? (r.message || '没存上') : '已保存，下一轮生效')
           /** 返回结果给「存失败要留草稿」的输入框用（忽略词 / 话题） */
           return r
-        } finally { setBusy(false) }
+        } finally { if (active.current) updateEdit({ busy: false }) }
       }
       const setDecide = (k, v) => put({ roostHost: { decide: { [k]: v } } })
       /**
@@ -14845,14 +14981,14 @@ export function createLegacyClient(require) {
         ? Math.ceil((Number(quiet.mine) - Date.now()) / 60000)
         : 0
       const setOv = (k, v) => {
-        const next = { ...ov }
+        const next = { ...(liveEdit.current.ovDraft || overrides[pickOv]) }
         if (v === undefined) delete next[k]
         else next[k] = v
-        setOvDraft(next)
+        updateEdit({ ovDraft: next, inputEdited: false })
       }
       /** 对外静默要同时改两个键，不能走单键 setOv */
       const setOvPair = (from, to) => {
-        const next = { ...ov }
+        const next = { ...(liveEdit.current.ovDraft || overrides[pickOv]) }
         if (from === undefined) {
           delete next.guestQuietFrom
           delete next.guestQuietTo
@@ -14860,26 +14996,70 @@ export function createLegacyClient(require) {
           next.guestQuietFrom = from
           next.guestQuietTo = to
         }
-        setOvDraft(next)
+        updateEdit({ ovDraft: next, inputEdited: false })
+      }
+      const resetDraft = () => {
+        updateEdit({ ovDraft: null, inputEdited: false, incompleteTime: false })
+        setDraftVersion((version) => version + 1)
       }
       /**
        * 群级字段（响应模式 / overrides）必须整份保存：局部 patch 删不掉键，
        * 「跟随默认」「恢复全局」会静默失效。
        */
       const saveGroupFull = async (patch, okText) => {
-        if (!saveAll || !pickOv || busy) return null
-        setBusy(true)
+        if (!active.current || !saveAll || !pickOv || liveEdit.current.busy) return null
+        updateEdit({ busy: true })
         try {
           const r = await saveAll({ ...config, group: { ...groupCfg, ...patch } })
+          if (!active.current) return r
+          notifySaved(r)
           toast(r?.ok === false ? (r.message || '没存上') : okText)
           return r
-        } finally { setBusy(false) }
+        } finally { if (active.current) updateEdit({ busy: false }) }
       }
-      const setResponseMode = async (value) => {
-        const next = { ...responseModes }
-        if (value) next[pickOv] = value
-        else delete next[pickOv]
-        await saveGroupFull({ responseModes: next }, '响应模式已保存')
+      const setResponseMode = async (change) => {
+        if (!active.current || !pickOv || change.chatId !== pickOv || liveEdit.current.busy) return
+        updateEdit({ busy: true })
+        try {
+          const result = await saveGroupMode(req, change, change.unknown)
+          if (!active.current || targetRef.current !== change.chatId) return
+          if (result.ok || result.httpStatus === 409) {
+            unverifiedMode.current = null
+            await refreshConfig()
+            if (!active.current || targetRef.current !== change.chatId) return
+            groupScope?.onSaved?.()
+          }
+          if (result.ok) {
+            setPendingGroupChange(null)
+            toast(result.reconciled ? '回读已确认本群模式。' : '响应模式已保存')
+          } else if (result.httpStatus === 409) {
+            const requested = change.mode ? RESPONSE_MODE_LABELS[change.mode] : '跟随全局'
+            const latest = RESPONSE_MODE_LABELS[result.mode] + (result.override ? '（本群设置）' : '（跟随全局）')
+            setPendingGroupChange({ ...change, unknown: false, revision: result.revision,
+              message: '配置已变化。最新模式为' + latest + '，未提交的选择为「' + requested + '」。请核对后再确认。' })
+          } else if (result.unknown) {
+            unverifiedMode.current = { ...change, unknown: true, message: result.message }
+            setPendingGroupChange(unverifiedMode.current)
+          } else {
+            toast(result.message || '响应模式保存失败，请刷新设置。')
+            setPendingGroupChange(null)
+          }
+        } finally { if (active.current) updateEdit({ busy: false }) }
+      }
+      const requestMode = (mode) => {
+        if (unverifiedMode.current?.chatId === pickOv) return setPendingGroupChange(unverifiedMode.current)
+        if (!pickOv || !configRev || liveEdit.current.busy || (responseModes[pickOv] || '') === mode) return
+        const from = RESPONSE_MODE_LABELS[responseModes[pickOv] || defaultResponse]
+        const to = RESPONSE_MODE_LABELS[mode || defaultResponse]
+        const effect = {
+          chat: '按接话规则判断是否回复。',
+          observe: '不回复，群内讨论仍可能写入日记。',
+          off: '停止接话和旁听。',
+        }[mode || defaultResponse]
+        setPendingGroupChange({
+          chatId: pickOv, mode, revision: configRev,
+          message: `${from} → ${to}（${mode ? '本群单独设置' : '跟随全局'}）\n${effect}`,
+        })
       }
       /**
        * 覆写的增改删必须走**整份保存**（saveAll / ?mode=full）。
@@ -14887,17 +15067,30 @@ export function createLegacyClient(require) {
        * 盘上那份还在，界面显示「已恢复全局」，下一句却照样按覆写走。
        */
       const saveOverride = async (obj) => {
-        if (!saveAll || !pickOv || busy) return
-        setBusy(true)
-        try {
-          const rest = { ...overrides }
-          if (Object.keys(obj).length) rest[pickOv] = obj
-          else delete rest[pickOv]
-          const r = await saveAll({ ...config, group: { ...groupCfg, overrides: rest } })
-          toast(r?.ok === false ? (r.message || '没存上') : '已保存，下一句生效')
-          /** 409 时盘上已经变了，草稿必须留着让用户基于新配置重试 */
-          if (r?.httpStatus !== 409 && r?.ok !== false) setOvDraft(null)
-        } finally { setBusy(false) }
+        const rest = { ...overrides }
+        if (Object.keys(obj).length) rest[pickOv] = obj
+        else delete rest[pickOv]
+        const r = await saveGroupFull({ overrides: rest }, '已保存，下一句生效')
+        /** 409 时保留草稿。只有明确保存成功才清掉编辑中的输入。 */
+        if (r?.httpStatus !== 409 && r?.ok === true && active.current) resetDraft()
+        return r
+      }
+      formActions.current = {
+        async save() {
+          if (!active.current || !selectedGroup) return { kind: 'refused', message: '请先确认当前群。' }
+          if (liveEdit.current.busy || liveEdit.current.quietBusy) return { kind: 'refused', message: '正在保存，请等本次操作完成。' }
+          const focused = editorElement.current?.ownerDocument.activeElement
+          if (liveEdit.current.inputEdited && editorElement.current?.contains(focused)) focused.blur()
+          if (liveEdit.current.incompleteTime) return { kind: 'refused', message: '请补全对外静默的起止时间。' }
+          if (liveEdit.current.inputEdited) return { kind: 'refused', message: '请先完成正在编辑的字段。' }
+          if (liveEdit.current.ovDraft === null) return { kind: 'ok' }
+          const r = await saveOverride(liveEdit.current.ovDraft)
+          if (r?.ok === true && r.httpStatus !== 409) return { kind: 'ok' }
+          return { kind: r?.httpStatus === 409 ? 'conflict' : 'unavailable', message: r?.message || '单群修改未保存。' }
+        },
+        discard() {
+          if (!liveEdit.current.busy && !liveEdit.current.quietBusy) resetDraft()
+        },
       }
 
       const chatName = (id) => {
@@ -14918,7 +15111,6 @@ export function createLegacyClient(require) {
       /** 接话方式的一句话说明（老档位 engaged 已被归一化成 ai，见上面的 `effMode`） */
       const modeHint = DECIDE_MODE_HINTS[effMode] || DECIDE_MODE_HINTS.ai
 
-      return h('div', null,
         /**
          * 顶部快捷卡：最常调的 8 项，改的是**所有群默认**。
          * 单群有例外时仍按例外走，所以文案必须写清，别让人以为改这里就改了当前群。
@@ -14928,7 +15120,7 @@ export function createLegacyClient(require) {
          * 「@ 之后接着聊多久」「引用她的消息就回」「叫这些词就回」「忽略词」「摘要条数」
          * 不进快捷卡：要么只在某一档下生效，要么要填长文本，放这里会把卡撑成第二张 01 卡。
          */
-        h('div', { className: 'roost-quick' },
+      const globalQuick = h('div', { className: 'roost-quick' },
           h('div', { className: 'roost-quick-h' },
             h('b', null, '群聊通用设置'),
             h('span', { className: 'roost-note' }, Object.keys(overrides).length
@@ -14992,7 +15184,10 @@ export function createLegacyClient(require) {
             h(Switch, {
               on: decide.silent === true, label: '一键静默', disabled: busy,
               onToggle: (v) => setDecide('silent', v),
-            }))),
+            })))
+
+      return h('div', null,
+        groupScope ? null : globalQuick,
         h('div', { className: 'roost-subtabs' },
           PAGE_TABS.map(([id, label]) => h('button', {
             key: id, type: 'button', className: 'roost-subtab',
@@ -15004,6 +15199,7 @@ export function createLegacyClient(require) {
          * 隐藏用 display:none，控件不会进键盘 tab 顺序。
          */
         h('div', { style: { display: pageTab === 'all' ? '' : 'none' } },
+        groupScope ? globalQuick : null,
         h(GCard, {
           n: '01', title: '什么时候接话',
           desc: '只对群里没被 @ 的消息生效。私聊、被 @、引用她的消息、叫到唤醒词、追问永远直接接——这些是明确在叫她，不该被策略拦。',
@@ -15341,12 +15537,14 @@ export function createLegacyClient(require) {
             '她正忙时来的消息会攒着，等这一轮结束合在一起回，不会逐条刷「还在想」。私聊忙时直接插话进当前轮。',
             h('button', {
               type: 'button', className: 'roost-btn', style: { marginLeft: 8 },
+              disabled: Boolean(groupScope && dirty),
               onClick: () => setTab && setTab('caps'),
             }, '去权限页')),
           h('div', { className: 'roost-g-note' },
             '「她刚才为什么没理我」：每条不接的消息都会把原因写进日志（比如「当前是只在被 @ 时回复模式」「冷却中」），去「排障」页看；本页最后一张卡也按时间列了最近 20 条。',
             h('button', {
               type: 'button', className: 'roost-btn', style: { marginLeft: 8 },
+              disabled: Boolean(groupScope && dirty),
               onClick: () => setTab && setTab('logs'),
             }, '去排障页')),
         ),
@@ -15402,34 +15600,46 @@ export function createLegacyClient(require) {
             + '撤回工具的参数里没有消息号——她没法指向别人的消息，哪怕机器人在群里是管理员。'),
         ),
         ),
-        h('div', { style: { display: pageTab === 'single' ? '' : 'none' } },
-        h(GCard, {
-          n: '10', title: '按群覆写',
-          desc: '某个群想单独设（这个群安静点、那个群只在被 @ 时回），在这里给它一份例外。'
-            + '改完要点下面的「保存这个群的例外」才生效（响应模式除外，它点了就存）；'
+        h('div', {
+          key: groupScope ? `single:${pickOv}:${draftVersion}` : 'single',
+          ref: editorElement,
+          style: { display: pageTab === 'single' ? '' : 'none' },
+          onInputCapture: groupScope && pickOv ? () => updateEdit({ inputEdited: true }) : undefined,
+          onBlur: groupScope && pickOv ? () => updateEdit({ inputEdited: false }) : undefined,
+        },
+        groupScope && !selectedGroup
+          ? h('div', { className: 'roost-note', role: 'status' }, '请先在上方选择已确认的普通群，再编辑该群的例外。')
+          : h(GCard, {
+          n: groupScope ? '' : '10', title: groupScope ? '本群接话规则' : '按群覆写',
+          desc: groupScope
+            ? `当前群：${selectedGroup.title || '未命名群'}（${pickOv}）。响应模式确认后生效，其他修改请点击「保存这个群的例外」。`
+            : '某个群想单独设（这个群安静点、那个群只在被 @ 时回），在这里给它一份例外。'
+            + '改完要点下面的「保存这个群的例外」才生效（响应模式确认后单独保存）；'
             + '留空 = 跟上面的全局设置；没列的群一律不受影响。',
         },
           h(GRow, {
             label: '这个群的响应模式',
-            hint: '只决定让不让她说话；「上面的接话方式」决定说话时怎么判断。当前：'
+            hint: '正常接话时，是否回复由接话规则决定。当前：'
               + RESPONSE_MODE_LABELS[responseModes[pickOv] || defaultResponse],
           },
             h('div', { className: 'roost-g-modes' },
               RESPONSE_MODE_OPTIONS.map(([value, label]) => h('button', {
                 key: value || 'follow', type: 'button', className: 'roost-chip',
                 'data-on': (responseModes[pickOv] || '') === value ? '1' : '0',
-                disabled: busy || !pickOv,
-                onClick: () => setResponseMode(value),
+                'aria-pressed': (responseModes[pickOv] || '') === value,
+                disabled: busy || !pickOv || !configRev,
+                onClick: () => requestMode(value),
               }, label)))),
           /** A2：这半页管「她怎么接话」，「谁能用」在权限页；双向都有入口 */
           h('div', { className: 'roost-note', style: { marginBottom: 8 } },
-            '这里管接话行为；「权限 → 分群例外」管谁能用（跟随默认 / 只能聊天），两边是同一份配置的两个入口。',
+            '需要限制群成员使用的工具时，可在工具权限中设置分群例外。',
             h('button', {
               type: 'button', className: 'roost-btn', style: { marginLeft: 8 },
+              disabled: Boolean(groupScope && dirty),
               onClick: () => { if (setTab) setTab('caps') },
             }, '去分群例外 ↗'),
           ),
-          h(GRow, { label: '给哪个群设', hint: '群只能从它待过的会话里选；官方没有群列表接口' },
+          groupScope ? null : h(GRow, { label: '给哪个群设', hint: '群只能从它待过的会话里选；官方没有群列表接口' },
             groups.length
               ? h(Dropdown, {
                   className: 'roost-g-sel', value: pickOv, disabled: busy,
@@ -15467,6 +15677,7 @@ export function createLegacyClient(require) {
             hint: '跟全局 / 本群关掉 / 自定义；这段内别人 @ 也起不来轮次，主人豁免',
           }, h(OvGuestQuiet, {
             from: ov.guestQuietFrom, to: ov.guestQuietTo,
+            onIncomplete: groupScope ? (value) => updateEdit({ incompleteTime: value }) : undefined,
             disabled: busy, onSave: setOvPair,
           })),
           h(GRow, {
@@ -15477,24 +15688,31 @@ export function createLegacyClient(require) {
             disabled: busy,
             onSave: (v) => setOv('ignoreWords', v),
           })),
-          h('div', { className: 'roost-g-ov' },
+          h('div', { className: 'roost-g-ov' + (groupScope && dirty ? ' roost-g-save-bar' : '') },
             h('button', {
-              type: 'button', className: 'roost-btn', disabled: busy || !pickOv,
-              onClick: () => saveOverride(ov),
+              type: 'button', className: 'roost-btn', disabled: busy || !pickOv || incompleteTime,
+              onClick: () => saveOverride(liveEdit.current.ovDraft || ov),
             }, '保存这个群的例外'),
+            groupScope && (inputEdited || ovDraft !== null || incompleteTime) ? h('button', {
+              type: 'button', className: 'roost-btn', disabled: busy,
+              onClick: resetDraft,
+            }, '放弃未保存的修改') : null,
+            incompleteTime ? h('span', { className: 'roost-g-unit' }, '请补全对外静默的起止时间。') : null,
             h('button', {
               type: 'button', className: 'roost-btn', disabled: busy || !pickOv,
-              onClick: () => saveOverride({}),
+              onClick: () => groupScope
+                ? setPendingGroupChange({ chatId: pickOv, reset: true, message: '清除本群的接话例外并放弃相关草稿。响应模式和临时安静保持不变。' })
+                : saveOverride({}),
             }, '恢复成全局'),
             h('button', {
-              type: 'button', className: 'roost-btn', disabled: busy || !pickOv,
-              onClick: () => setResponseMode(''),
+              type: 'button', className: 'roost-btn', disabled: busy || !pickOv || !configRev || !responseModes[pickOv],
+              onClick: () => requestMode(''),
             }, '响应模式恢复默认'),
-            h('span', { className: 'roost-g-unit' }, '「恢复成全局」只清 24 项覆写，不清响应模式'),
+            groupScope ? null : h('span', { className: 'roost-g-unit' }, '「恢复成全局」只清 24 项覆写，不清响应模式'),
             h('span', { className: 'roost-g-unit' },
               Object.keys(ov).length ? `这个群已覆写 ${Object.keys(ov).length} 项` : '这个群目前跟全局一致'),
           ),
-          h('div', { className: 'roost-g-note' },
+          groupScope ? null : h('div', { className: 'roost-g-note' },
             Object.keys(overrides).length
               ? '已经设了例外的群：' + Object.keys(overrides)
                   .map((id) => `${chatName(id)}（${Object.keys(overrides[id] || {}).length} 项）`).join('、')
@@ -15543,7 +15761,7 @@ export function createLegacyClient(require) {
         h('div', { style: { display: pageTab === 'decisions' ? '' : 'none' } },
         h(GCard, {
           n: '11', title: '刚才为什么回 / 不回',
-          desc: '每条消息进来都会过一遍上面的规则，这里按时间列出最近 20 条的判定和原因。和排障页日志是同一份 reason，只是排好了队；只在内存里，不落盘。「旁听」= 这个群设成只旁听，她照样读、照样记，只是不说话。「必回 / 连聊 / 插话」= 这一条是走哪一层放行的。',
+          desc: groupScope ? '只显示本群最近 5 条判定。是否成功发送请查看发送记录。' : '每条消息进来都会过一遍上面的规则，这里按时间列出最近 20 条的判定和原因。和排障页日志是同一份 reason，只是排好了队；只在内存里，不落盘。「旁听」= 这个群设成只旁听，她照样读、照样记，只是不说话。「必回 / 连聊 / 插话」= 这一条是走哪一层放行的。',
           right: h('button', { type: 'button', className: 'roost-btn', onClick: loadDecisions }, '刷新'),
         },
           h('div', { className: 'roost-g-log' },
@@ -15571,9 +15789,24 @@ export function createLegacyClient(require) {
         ),
         ),
         pageTab === 'people'
-          ? h(MemberFilterCard, { config, saveCfg, toast, chats })
+          ? h(MemberFilterCard, { config, saveCfg: groupScope ? (patch) => put(patch, false) : saveCfg, toast, chats })
           : null,
 
+        pickOv && pendingGroupChange?.chatId === pickOv
+          ? h(ConfirmModal, {
+              title: pendingGroupChange.reset ? '清除本群例外' : '更改响应模式',
+              message: `仅影响「${selectedGroup?.title || chatName(pickOv)}」（${pickOv}）\n${pendingGroupChange.message}`,
+              confirmText: pendingGroupChange.unknown ? '重新读取' : pendingGroupChange.reset ? '确认清除' : '确认保存',
+              danger: pendingGroupChange.reset, busy,
+              onClose: () => { if (!busy) setPendingGroupChange(null) },
+              onConfirm: async () => {
+                if (busy) return
+                if (!pendingGroupChange.reset) return setResponseMode(pendingGroupChange)
+                await saveOverride({})
+                if (active.current) setPendingGroupChange(null)
+              },
+            })
+          : null,
         lookOpen
           ? h(PageModal, { title: '翻聊天记录', onClose: () => setLookOpen(false) },
               h(LookSettings, { config, put, busy }))
@@ -19831,11 +20064,11 @@ export function createLegacyClient(require) {
         h('div', { className: 'roost-note', style: { marginTop: 2 } },
           ws?.current
             ? `当前：${ws.current.title || '(未命名)'} · ${ws.current.path}`
-            : '还没有工作区（下一条消息会创建）'),
+            : ws?.targetDirectory ? '首次使用时创建在 ' + ws.targetDirectory : '还没有工作区（下一条消息会创建）'),
         h('div', { style: { display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' } },
           h('input', {
             className: 'roost-input', value: dir,
-            placeholder: '目录（留空=数据目录/workspace；__default__=DSH 默认）',
+            placeholder: '留空使用机器人工作区，__default__ 跟随 DSH 默认工作区',
             style: { flex: '1 1 280px' },
             onChange: (e) => setDir(e.target.value),
           }),
@@ -28985,6 +29218,8 @@ export function createLegacyClient(require) {
     function RoostPage({
       initialTab = '',
       initialSubHint = null,
+      groupScope = null,
+      memoryScope = null,
       embedded = false,
       navigate = null,
       title = '',
@@ -29082,7 +29317,9 @@ export function createLegacyClient(require) {
       const [supportOpen, setSupportOpen] = useState(false)
       /** 查找弹窗（5.1）：q 是关键词，filter 是「全部 / 设置项 / 配置段 / 页面」 */
       const [palette, setPalette] = useState({ open: false, q: '', idx: 0, filter: 'all' })
+      const memoryLocked = useRef(false)
       const setTab = useCallback((id) => {
+        if (memoryLocked.current && id !== 'memory') return
         if (id === 'setup') { setPageModal(id); return }
         /** 老频道 key 一律归一到 ch-api：state 与 localStorage 只存正式页签 */
         const next = LEGACY_CH_TABS[id] ? 'ch-api' : id
@@ -29283,7 +29520,8 @@ export function createLegacyClient(require) {
       const [configRev, setConfigRev] = useState('')
       const [mem, setMem] = useState(null)
       /** 记忆页选中的会话；空串 = 跟随「最近说话的那个」 */
-      const [memPick, setMemPick] = useState('')
+      const [memPick, setMemPick] = useState(memoryScope?.chatId || '')
+      const [memoryFailed, setMemoryFailed] = useState(false)
       /**
        * 最新选中的会话。
        *
@@ -29366,8 +29604,12 @@ export function createLegacyClient(require) {
         setReg(a.ok === false ? null : a)
       }, [])
 
+      const configSequence = useRef(0)
       const loadConfig = useCallback(async () => {
+        const sequence = ++configSequence.current
         const r = await get('/config')
+        if (sequence !== configSequence.current) return
+        if (r.ok === false) setConfigRev('')
         setConfig(r.ok === false ? null : r.config)
         if (r.ok !== false) setConfigRev(String(r.revision || ''))
       }, [])
@@ -29376,49 +29618,32 @@ export function createLegacyClient(require) {
        * `pick` 是记忆页上选中的会话（空 = 跟随「最近说话的那个」）。
        * 两个接口都带上它，否则切了会话看到的还是原来那个群的日记和图谱。
        */
-      const loadMemory = useCallback(async (pick = memPickRef.current) => {
-        /**
-         * 两个接口一起拉，合并成一份。
-         *
-         * `/memory` 给的是三层概览（facts + 日记 + 图谱的现在）；
-         * `/graph` 额外带 `ended`（以前成立、现在不成立的关系）。
-         * 只读 `/memory` 的话"她改过什么主意"那块永远是空的——
-         * 字段缺失不会报错，只会静默少一块内容，这种最容易漏。
-         */
-        const qs = pick ? '?chatId=' + encodeURIComponent(pick) : ''
-        /**
-         * 三个接口一起拉。
-         *
-         * `/closing` 也在这儿拉：它是「这段聊到哪结束」的状态，跟记忆同页看最顺
-         * （收尾是静默发生的，不摆在面板上就只能翻日志）。
-         */
-        const [r, g, c] = await Promise.all([get('/memory' + qs), get('/graph' + qs), get('/closing')])
-        if (r.ok === false) {
-          setMem(null)
-          return
+      const memoryReader = useRef(null)
+      if (!memoryReader.current) memoryReader.current = createMemoryReader(get, (snapshot, id) => {
+        if (id !== memPickRef.current) return
+        setMemoryFailed(!snapshot)
+        if (snapshot) {
+          if (!id && snapshot.chatId) {
+            memPickRef.current = snapshot.chatId
+            setMemPick(snapshot.chatId)
+          }
+          setMem(snapshot)
         }
-        setMem({
-          ...r,
-          graph: {
-            ...(r.graph || {}),
-            ...(g.ok === false ? {} : { stats: g.stats, entities: g.entities, edges: g.edges, ended: g.ended }),
-          },
-          closing: c.ok === false ? null : c,
-        })
-        /**
-         * 依赖必须为空。
-         *
-         * 原来依赖 `memPick`：切会话时 `setMemPick` 让它换了个身份，
-         * 而加载 effect 的依赖里有 `loadMemory` → effect 再跑一次 → 同一个会话拉两遍。
-         * 用 ref 读最新值，身份就稳定了。
-         */
+      })
+      const loadMemory = useCallback((pick = memPickRef.current) => {
+        if (pick !== memPickRef.current) return
+        return memoryReader.current.load(pick)
       }, [])
-
-      /** 切会话：记住选择，再拉一次（日记/图谱/授权都跟着换） */
-      const pickChat = useCallback(async (chatId) => {
+      const pickChat = useCallback((chatId) => {
+        if (memoryLocked.current || memoryScope?.locked || chatId === memPickRef.current) return
+        memoryReader.current.leave()
+        if (memoryScope?.choose) return memoryScope.choose(chatId)
+        memPickRef.current = chatId
+        setMem(null)
+        setMemoryFailed(false)
         setMemPick(chatId)
-        await loadMemory(chatId)
-      }, [loadMemory])
+        void loadMemory(chatId)
+      }, [loadMemory, memoryScope])
 
       /** 正在飞的请求：key → true。切页时避免同一份数据被连拉两次 */
       const inflightRef = useRef({})
@@ -29451,12 +29676,21 @@ export function createLegacyClient(require) {
         setChats(r.ok === false ? null : r.chats || [])
       }, [])
 
+      const decisionRequest = useRef(0)
+      const decisionTarget = groupScope?.chatId ?? null
       const loadDecisions = useCallback(async () => {
+        const request = ++decisionRequest.current
+        setDecisions(null)
+        if (decisionTarget === '') { setDecisions([]); return }
         try {
-          const r = await get('/group/decisions?limit=20')
-          setDecisions(Array.isArray(r?.items) ? r.items : [])
-        } catch { setDecisions([]) }
-      }, [])
+          const r = await get(decisionTarget == null ? '/group/decisions?limit=20'
+            : '/group/decisions?chatId=' + encodeURIComponent(decisionTarget) + '&limit=5')
+          if (request !== decisionRequest.current) return
+          const items = Array.isArray(r?.items) ? r.items : []
+          setDecisions(decisionTarget == null ? items : r.chatId === decisionTarget
+            ? items.map(({ at, go, observe, reason }) => ({ at, go, observe, reason, chatId: decisionTarget })) : [])
+        } catch { if (request === decisionRequest.current) setDecisions([]) }
+      }, [decisionTarget])
 
       /** 首屏 + 切页时按需拉，不一次性全打一遍 */
       useEffect(() => {
@@ -29501,7 +29735,7 @@ export function createLegacyClient(require) {
         }
         /** 人物 / 备份共用 /memory 那一份快照；直接从这两页进也要拉一次 */
         if (tab === 'memory' || tab === 'people' || tab === 'backup') {
-          once('memory', () => loadMemory())
+          void loadMemory()
           /**
            * 记忆页现在还承接 12 个功能开关与旧记忆淡出预览（2026-11-26 从权限页搬来），
            * 这两样都在 `loadCaps` 那一批里。不一起拉，页面会卡在「正在读功能开关…」。
@@ -29513,7 +29747,7 @@ export function createLegacyClient(require) {
           once('her', loadHer)
           // 名字输入框读 config；「本群」下拉要 mem.chatId——都主动拉一次
           if (!config) once('config', loadConfig)
-          if (!mem) once('memory', () => loadMemory())
+          if (!mem) void loadMemory()
           /** 人格页也给了会话选择器（「这个群」要能换），和记忆页共用 /chats 这一份 */
           once('chats', loadChats)
           /** 人格清单末尾承接 `personaCommand` 开关（2026-11-26 从权限页搬来） */
@@ -29557,7 +29791,7 @@ export function createLegacyClient(require) {
           /** 单群页签的群下拉来自 /chats；不预拉时永远只有「还没有群会话」 */
           once('chats', loadChats)
           /** 「最近判定」页签整页数据来自这里，进页就拉，别等用户点刷新 */
-          once('decisions', loadDecisions)
+          void loadDecisions()
         }
         if (tab === 'model' && !config) once('config', loadConfig)
         /**
@@ -29581,7 +29815,7 @@ export function createLegacyClient(require) {
            * 就让它永远不再重试，页面永久停在「读不到」。
            */
           if (!her?.mood) once('her', loadHer)
-          if (!mem) once('memory', () => loadMemory())
+          if (!mem) void loadMemory()
           if (!chats) once('chats', loadChats)
         }
         /** 排障页把 日志 / 上下文 / 会话清理 放一起，三份数据都得预拉 */
@@ -29607,6 +29841,7 @@ export function createLegacyClient(require) {
          *
          * 需要读它们的地方用 `if (!her)` 这种判空即可——判空读的是当次渲染的闭包值，够用。
          */
+        return () => memoryReader.current.leave()
       }, [tab, loadMemory, loadHer, loadAwake, loadCtx, loadChats, loadConfig, loadDecisions])
 
       /** 通用动作 runner：按钮点下去 → 跑接口 → 提示 → 刷新 */
@@ -29709,7 +29944,8 @@ export function createLegacyClient(require) {
         }
         if (r.message) toast(r.message)
         setFeatOn((prev) => ({ ...(prev || {}), [id]: on }))
-      }, [quick, toast])
+        groupScope?.onSaved?.()
+      }, [quick, toast, groupScope])
 
       /**
        * 查找弹窗的候选：Alt+K 的页签清单 + features.get 的功能项 + JSON_SECTIONS。
@@ -30005,7 +30241,7 @@ export function createLegacyClient(require) {
            * 「通道 roost」更是恒定值——只剩这一种通道了。
            */
           h('div', { className: 'roost-head-row' },
-            h('div', { className: 'roost-title-lg' }, 'Roost'),
+            h('div', { className: 'roost-title-lg' }, embedded && groupScope ? '全局开关' : 'Roost'),
             /**
              * 右侧一组：问题反馈 + 竖线 + 两个总开关（2026-11-27）。
              *
@@ -30020,7 +30256,7 @@ export function createLegacyClient(require) {
               },
                 h('svg', {
                   width: 13, height: 13, viewBox: '0 0 24 24', fill: 'none',
-                  stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round',
+                  stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round',
                   'aria-hidden': 'true',
                 },
                   h('circle', { cx: 12, cy: 12, r: 9 }),
@@ -30056,7 +30292,7 @@ export function createLegacyClient(require) {
               ) : null,
             ),
           ),
-          h('div', { className: 'roost-note roost-sub' }, 'QQ 消息从这里交给 DSH 会话回答。'),
+          embedded && groupScope ? null : h('div', { className: 'roost-note roost-sub' }, 'QQ 消息从这里交给 DSH 会话回答。'),
           /** 关着时给一句提示：否则下面所有开关都「改了没反应」，看不出为什么 */
           featOn && featOn.botEnabled === false
             ? h('div', { className: 'roost-note roost-sub' }, '总开关关着：消息不接、她也不主动开口，下面的设置暂时不生效。')
@@ -30234,8 +30470,12 @@ export function createLegacyClient(require) {
            * 记忆页（2026-11-26）：12 个开关 + 旧记忆淡出的 dry-run 从权限页搬来，
            * 与 `mem` 同一份页面、各拉各的数据（`loadCaps` 提供 features.get / features.preview）。
            */
+          tab === 'memory' && (memoryFailed || !mem) ? h('div', { className: 'roost-banner', role: 'status' },
+            memoryFailed ? '记忆读取失败，未替换当前草稿。' : '正在读取记忆…', memPick,
+            memoryFailed && h('button', { className: 'roost-btn', onClick: () => loadMemory(memPick) }, '重新读取')) : null,
           tab === 'memory' ? h(MemoryTab, {
-            mem, toast, reload: loadMemory, quick, busy, onPickChat: pickChat, setTab, config, saveCfg,
+            key: memPick, memoryScope, memoryLocked,
+            mem, toast, reload: () => loadMemory(memPick), quick, busy, onPickChat: pickChat, setTab, config, saveCfg,
             feat: capFeat, retention: capRetention, reloadCaps: loadCaps,
             /** 权限页指路牌 / 设置总览可以直达某一段（开关与概览 / 认知 / 事实 / 召回） */
             subHint: tabHint && tabHint.tab === 'memory' ? tabHint.sub : null,
@@ -30318,7 +30558,14 @@ export function createLegacyClient(require) {
           /** 群聊策略：四个页签；默认页 01–08 按功能常用程度排，09 单群覆写、10 决策链 */
           tab === 'groupchat'
             ? h(GroupChatTab, {
-              config, saveCfg, saveAll, toast, setTab, chats, decisions, loadDecisions,
+              key: embedded && groupScope ? `group:${groupScope.chatId}` : 'groupchat',
+              groupScope: embedded ? groupScope : null,
+              config, configRev, refreshConfig: loadConfig, saveCfg, saveAll, toast, chats, decisions, loadDecisions,
+              setTab: embedded && groupScope && navigate
+                ? (tab) => navigate(tab === 'caps'
+                  ? { section: 'permissions', page: 'tools', tab }
+                  : { section: 'diagnostics', page: 'logs', tab: 'logs' })
+                : setTab,
               /** 权限页「引用 / 撤回」直达「所有群默认」页签 */
               subHint: tabHint && tabHint.tab === 'groupchat' ? tabHint.sub : null,
             })
@@ -30566,6 +30813,8 @@ export function createLegacyClient(require) {
     function LegacyPage({
       tab = 'overview',
       subHint = null,
+      groupScope = null,
+      memoryScope = null,
       embedded = false,
       navigate = null,
       title = '',
@@ -30574,6 +30823,7 @@ export function createLegacyClient(require) {
       return h(RoostPage, {
         initialTab: tab,
         initialSubHint: subHint,
+        groupScope, memoryScope,
         embedded: embedded === true,
         navigate,
         title,

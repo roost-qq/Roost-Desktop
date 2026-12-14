@@ -4,20 +4,21 @@ Roost Desktop 是 Windows x64 桌面整合版。可以在一个窗口里接入�
 
 ## 下载与安装
 
-**[下载 v0.2.0-beta.2 安装包](https://github.com/roost-qq/Roost-Desktop/releases/download/v0.2.0-beta.2/roost-desktop-0.2.0-beta.2-win-x64-unsigned.exe)** · [发布说明与校验文件](https://github.com/roost-qq/Roost-Desktop/releases/tag/v0.2.0-beta.2)
+**[下载 v0.3.0-beta.1 安装包](https://github.com/roost-qq/Roost-Desktop/releases/download/v0.3.0-beta.1/roost-desktop-0.3.0-beta.1-win-x64-unsigned.exe)** · [发布说明与校验文件](https://github.com/roost-qq/Roost-Desktop/releases/tag/v0.3.0-beta.1)
 
-首次安装只需下载 `.exe`。从旧版升级时，建议先备份，从系统托盘彻底退出 Roost Desktop，再运行安装包。该测试版的 Windows 安装包未签名，请核对下载来源与 SHA-256。
+首次安装只需下载 `.exe`。从旧版升级时，请先备份重要配置及工作区文件，从系统托盘彻底退出 Roost Desktop，再运行安装包。此 Windows x64 测试版未签名，请核对下载来源和安装包 SHA-256。
 
 ```text
-9d49d78163f831fd450ab8bc8a34c408adff12ee7b734a6219f03421c8cc49c2
+8b293804f73e9a978763675ad3c889aa863bd8fbe2365857d2fe0a71e855db4b
 ```
 
 ## 本版更新
 
-- 接入插件升级至 dsh-roost 1.4.13，机器人框架升级至 qq-bot-roost 1.2.7。内置兼容内核的构建号为 `2026121202`。
-- 首次接入向导自动检测环境，合并保存、检查和下一步操作。重新调整桌面页面布局和状态提示。
-- 修复 DeepSeek 官方 API 的模型配置与选择问题，避免兼容接口重复拼接 `/v1` 导致私聊回复失败。
-- 加强管理面板鉴权、机器人配置写入、插件市场完整性校验、WebDAV 传输和备份恢复保护。
+- 修复升级或重装后旧 QQ 会话找不到默认工作区的问题。启动和复用会话时会补建缺失的默认目录，保留原会话和自定义路径。补建目录无法恢复已经删除的文件。
+- 配置向导、工作台和模型页会分别检查 DeepSeek 官方 API 密钥与账号登录状态。修复部分旧私聊沿用缺少密钥的官方 API 的问题，QQ 回复不再显示凭据错误详情或本机工作区路径。
+- 支持按群设置响应方式、查看最近判定，并按会话管理人格和记忆。向导允许跳过主人绑定，之后可在「连接 → 直连与主人」补设。
+- 更新安装界面、启动画面、工作台和 Windows 图标。新装默认使用安装目录下的 `workspaces\Roost-QQ`，已有工作区继续沿用。
+- 内置兼容内核 `2026121404`，包含 dsh-roost `1.4.13` 和 qq-bot-roost `1.2.7`。
 
 ## 如何更新
 
@@ -159,7 +160,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\packaging\run-with-too
 使用已准备好的 Node.js 24 工具链和上面的锁定归档。更新 `product/source-lock.json` 与组件源码，在 `upstream/dsh-roost/src/desktop-kernel.js` 中同步版本并递增 `KERNEL.build`。如修改了前端，先在 `upstream/dsh-roost` 运行 `node scripts/build-client.mjs`。将审核过的新增运行文件纳入 Git 索引后，回到仓库根目录执行以下命令。
 
 ```powershell
-node packaging/build-roost-kernel.mjs --tag v0.2.0-beta.2
+node packaging/build-roost-kernel.mjs --tag v0.3.0-beta.1
 node --test upstream/dsh-roost/test/desktop-kernel.test.js
 ```
 

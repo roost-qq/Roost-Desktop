@@ -16,8 +16,8 @@
 import { basename, dirname, join, resolve, extname, relative, sep } from 'node:path';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { mkdirSync, statSync, writeFileSync, existsSync, renameSync, createReadStream, createWriteStream, readFileSync, rmSync, realpathSync } from 'node:fs';
-import { loadConfig, saveConfig, patchConfig, publicConfig, dataDir, readRawConfig, configRevision, collectSecrets, restoreMaskedSecrets, invalidatedSecrets, DEFAULTS, longTaskSettings, formatSpan } from './config.js';
+import { mkdirSync, lstatSync, statSync, writeFileSync, existsSync, renameSync, createReadStream, createWriteStream, readFileSync, rmSync, realpathSync } from 'node:fs';
+import { panelConfigSnapshot, commitPanelEntry, loadConfig, saveConfig, patchConfig, publicConfig, dataDir, readRawConfig, configRevision, collectSecrets, restoreMaskedSecrets, invalidatedSecrets, DEFAULTS, longTaskSettings, formatSpan } from './config.js';
 import { callStatus } from './provider-health.js';
 import { redactText, redactValue, addSecretProvider } from './redact.js';
 import { configBundleNote } from './support-config.js';
@@ -295,7 +295,7 @@ export const SELF_CONFIG_METHODS = new Map([
 ]);
 import { createMerger } from './roost-merge.js';
 import { createInboundDedupe } from './inbound-dedupe.js';
-import { createDecider, guestQuietSkip, resolveGroupPolicy, responseModeOf } from './roost-decide.js';
+import { createDecider, guestQuietSkip, resolveGroupPolicy, responseModeOf, GROUP_RESPONSE_MODES } from './roost-decide.js';
 import { createChatCommands } from './chat-commands.js';
 import { createPairing } from './roost-pair.js';
 import { createSetupWizard } from './setup-wizard.js';
@@ -531,6 +531,25 @@ export function roostVoiceHintText() {
     '只有已经有现成音频文件时才用 `<<voice: 本地音频路径>>`，那是发文件，不是合成语音。',
     '语音条按人限次，别把一句话拆成好几条连着念。',
   ].join('\n');
+}
+
+function workspaceUnavailable(error) {
+  const code = error?.code || error?.reason?.error?.code;
+  return code === 'WORKING_DIRECTORY_UNAVAILABLE' || code === 'WORKING_DIRECTORY_NOT_FOUND'
+    || /^working-directory:/i.test(String(error?.reason?.error?.message ?? error?.message ?? ''));
+}
+
+/** Public reply text only. Keep credential diagnostics out of QQ and panel chat. */
+export function turnFailureReply(error) {
+  const code = error?.code || error?.reason?.error?.code;
+  if (code === 'MISSING_CREDENTIAL' || code === 'INVALID_CREDENTIAL') {
+    return '模型凭据缺失或无效，请在桌面端的模型设置中检查登录或 API Key。';
+  }
+  if (workspaceUnavailable(error)) return '工作区暂时不可用，请在桌面端检查工作区目录和写入权限。';
+  if (error?.kind === 'timeout') return '想太久了，先算了。';
+  if (error?.kind === 'blocked') return '我换个地方接着聊——你继续说就行。';
+  if (error?.kind === 'upstream') return '模型服务那边暂时抽风了，等会儿再问我一次。';
+  return `这边出了点问题：${error?.message ?? error}`;
 }
 
 export const name = 'roost';
@@ -1171,6 +1190,13 @@ export function apply(ctx) {
   }
 
   let cfg = loadConfig();
+
+  // The shell prepares the parent only. A reinstalled desktop can still have
+  // session IDs and registered workspaces in its separate, persistent profile.
+  if (process.env.ROOST_DESKTOP_WORKSPACE_ROOT) {
+    try { ensureManagedQQWorkspace(); }
+    catch (error) { log.warn(error.message); }
+  }
 
   /**
    * 运行态判据（2026-11-18）。三个闭包，**别合并成一个**：
@@ -4361,7 +4387,8 @@ export function apply(ctx) {
       chatId: chat?.chatId,
       /** 发送者 openid（不是 chatId）：群里 chatId 是群 openid，查不到按人那层 */
       senderId: chat?.senderId,
-      runtimePick: keywordPick.get(chat?.chatId) || '',
+      sessionKey: chatSessionKey(chat),
+      runtimePick: keywordPick.get(chatSessionKey(chat)) || '',
     });
     if (!picked) return cfg.persona;
     /**
@@ -6446,17 +6473,58 @@ export function apply(ctx) {
    * 「聊天里关了、面板显示还开着」。深合并会保留旧键，但这里删键必须写整份，
    * 所以用 `saveConfig`。
    */
+  function knownGroup(id) {
+    if (typeof id !== 'string' || !id || id.length > 128 || /[\s\u0000-\u001f]/u.test(id) ||
+        /^(?:guild|dm|system):/i.test(id) || id.includes(SCOPE_JOIN) || id === 'prototype' ||
+        Object.hasOwn(Object.prototype, id)) return false;
+    const rows = sessions.list().filter(item => unscopeKey(item.chatId) === id);
+    return rows.length > 0 && rows.every(item => item.kind === 'group');
+  }
+
+  function modeView(chatId, { revision, config }) {
+    const mode = responseModeOf(config, chatId);
+    const override = Object.hasOwn(config.group?.responseModes || {}, chatId) ? mode : '';
+    return {
+      chatId, revision, mode, override, source: override ? 'group' : 'default',
+      defaultMode: responseModeOf(config), enabled: !isOff(config.enabled), dryRun: isOn(config.dryRun),
+    };
+  }
+
+  function bindingRevision(persona) {
+    return resourceRevision({
+      current: persona?.current || 'default', byChat: persona?.byChat || {}, bySender: persona?.bySender || {},
+    });
+  }
+
+  function changeBinding(send, res, body, field, key, value) {
+    const snapshot = panelConfigSnapshot();
+    const expected = body.bindingRevision;
+    if (key && (key.includes(SCOPE_JOIN) || Object.hasOwn(Object.prototype, key) || key === 'prototype' ||
+        key.length > 512 || /[\u0000-\u001f]/u.test(key))) {
+      send(res, 400, { ok: false, message: '会话或成员标识不合法' });
+      return false;
+    }
+    const required = isDesktopManaged() || Object.hasOwn(body, 'bindingRevision');
+    const conflict = () => {
+      const current = panelConfigSnapshot().config.persona;
+      const latest = field === 'current' ? current.current : current[field]?.[key] || '';
+      send(res, 409, { ok: false, latest, bindingRevision: bindingRevision(current),
+        message: '绑定关系已变化，请核对最新设置后重新确认。' });
+      return false;
+    };
+    if (required && expected !== bindingRevision(snapshot.config.persona)) return conflict();
+    const next = commitPanelEntry(snapshot, field, key, value);
+    if (!next) return conflict();
+    cfg = next;
+    return true;
+  }
+
   function setResponseModeFor(chatId = '', mode = null) {
     const id = String(chatId ?? '');
     if (!id) return null;
-    const cur = loadConfig();
-    const group = { ...(cur.group || {}) };
-    const modes = { ...(group.responseModes || {}) };
-    if (mode) modes[id] = mode;
-    else delete modes[id];
-    group.responseModes = modes;
-    cur.group = group;
-    cfg = saveConfig(cur);
+    const next = commitPanelEntry(panelConfigSnapshot(), 'responseModes', id, mode);
+    if (!next) throw new Error('配置已改变，请重试。');
+    cfg = next;
     return mode || responseModeOf(cfg, id);
   }
 
@@ -8044,15 +8112,51 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
     return c;
   }
 
+  function defaultQQWorkspace() {
+    const legacy = join(dataDir(), 'workspace');
+    const root = process.env.ROOST_DESKTOP_WORKSPACE_ROOT;
+    if (!isDesktopManaged() || !root || resolve(root) !== root || existsSync(legacy)) return legacy;
+    return join(root, 'Roost-QQ');
+  }
+
+  // Only repair the application's own default. Never mkdir a path supplied
+  // by a chat, a saved session header or a custom workspace preference.
+  function ensureManagedQQWorkspace() {
+    if (!isDesktopManaged() || cfg.workspace?.dir) return;
+    const samePath = (a, b) => process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
+    const checkDirectory = (path, create) => {
+      if (create && !lstatSync(path, { throwIfNoEntry: false })) {
+        try { mkdirSync(path); }
+        catch (error) { if (error.code !== 'EEXIST') throw error; }
+      }
+      const entry = lstatSync(path);
+      if (!entry.isDirectory() || entry.isSymbolicLink() || !samePath(realpathSync.native(path), resolve(path))) {
+        throw new Error('工作区路径被占用或重定向');
+      }
+    };
+    try {
+      const dir = defaultQQWorkspace();
+      const parent = dirname(dir);
+      const installed = basename(dir) === 'Roost-QQ';
+      if (installed) checkDirectory(dirname(parent), false);
+      checkDirectory(parent, installed);
+      checkDirectory(dir, true);
+    } catch (cause) {
+      throw Object.assign(new Error('QQ 工作区不可用，请检查目录占用和写入权限。', { cause }), {
+        code: 'WORKING_DIRECTORY_UNAVAILABLE',
+      });
+    }
+  }
+
   /**
    * QQ 会话用的工作区 id。
    *
-   * 默认给机器人**单开一个工作区**（`<数据目录>/workspace`），不和日常会话
+   * 默认给机器人**单开一个工作区**（新桌面安装优先使用安装目录下的 workspaces/Roost-QQ），不和日常会话
    * 混在默认工作区里。DSH 的 `workspaceController.create({ path })` 按目录
    * 幂等建（已存在就返回原 id），所以这里可以每次都调、不用自己缓存。
    *
    * `workspace.dir` 三个取值：
-   *   · 空 / 未设 → <数据目录>/workspace
+   *   · 空 / 未设 → defaultQQWorkspace()，已有目录优先
    *   · `__default__` → 退回 DSH 默认工作区（老行为）
    *   · 其它 → 就当作目录路径用
    */
@@ -8061,13 +8165,16 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
     const wantName = String(cfg.workspace?.name || '').trim();
 
     if (want !== '__default__') {
-      const dir = want ? String(want) : join(dataDir(), 'workspace');
+      const dir = want ? String(want) : defaultQQWorkspace();
       const wc = ctx.get('workspaceController');
       if (wc?.create) {
+        const managed = !want && isDesktopManaged();
+        if (managed) ensureManagedQQWorkspace();
         try {
-          mkdirSync(dir, { recursive: true });
+          if (!managed) mkdirSync(dir, { recursive: true });
           const r = await wc.create({ path: dir });
           const id = r?.workspace?.workspaceId;
+          if (!id && managed) throw new Error('宿主没有返回工作区 ID');
           if (id) {
             const title = String(r?.workspace?.title || '');
             /**
@@ -8084,6 +8191,9 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
             return id;
           }
         } catch (e) {
+          if (managed) throw Object.assign(new Error('QQ 工作区创建失败，请检查工作区设置。', { cause: e }), {
+            code: 'WORKING_DIRECTORY_UNAVAILABLE',
+          });
           log.warn(`单开工作区失败（${e.message}），退回默认工作区`);
         }
       }
@@ -8102,7 +8212,9 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
     if (live) return live;
     const r = await controller().resolveAgent(sid);
     if (r?.agent) return r.agent;
-    throw new Error(r?.error?.message || '恢复 DSH 会话失败');
+    const failure = new Error(r?.error?.message || '恢复 DSH 会话失败');
+    if (workspaceUnavailable(r?.error)) failure.code = 'WORKING_DIRECTORY_UNAVAILABLE';
+    throw failure;
   }
 
   /** 拿到这个 QQ 会话对应的活 agent（没有就建） */
@@ -8117,6 +8229,38 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
    * 拿不到默认值或宿主不支持就静默跳过——不影响正常流程。
    */
   const modelApplied = new Map();
+  // Ask the mounted route, including its current custom credential reference.
+  // Never resolve headers here or infer credentials from a cached model list.
+  async function deepseekCredential(provider) {
+    try {
+      const auth = ctx.get?.('deepseekAuth');
+      const kind = provider === 'deepseek-official' ? 'api-key' : 'account';
+      if (auth?.routeKind?.(provider) !== kind) return 'unknown';
+      const candidate = auth.candidates({
+        consumer: 'dsh-roost', billing: kind, accepts: [kind], destination: { path: '/v1/messages' },
+      }).find(item => item.kind === kind && !('unresolved' in item));
+      const ready = await candidate?.configured?.();
+      return ready === true ? 'configured' : ready === false ? 'missing' : 'unknown';
+    } catch {
+      return 'unknown';
+    }
+  }
+
+  // DSH may have switched its default after login while an existing QQ
+  // session still points to the unconfigured, built-in API route.
+  async function needsAccountDefault(agent) {
+    try {
+      if (agent.model?.current?.()?.provider !== 'deepseek-official') return false;
+      const global = ctx.get?.('agentDefaultModel')?.currentSelection?.();
+      return global?.provider === 'deepseek-account' && Boolean(global.model)
+        && await deepseekCredential('deepseek-official') === 'missing'
+        && await deepseekCredential('deepseek-account') === 'configured'
+        && ctx.get?.('agentDefaultModel')?.currentSelection?.()?.provider === 'deepseek-account';
+    } catch {
+      return false;
+    }
+  }
+
   /** 选择失败或显式还原为跟随 DSH 的会话，下轮需要再选一次。 */
   const modelPending = new Set();
   function roostSelection(chatId, kind, model = cfg.model) {
@@ -8373,6 +8517,9 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
     const sid = sessions.get(chat.sessionKey, chat.sessionKey === chat.chatId ? chat.aliases : []);
 
     if (sid) {
+      // Restored chats bypass workspaceId(). Check before resolving them so
+      // a missing directory cannot be mistaken for a lost conversation.
+      ensureManagedQQWorkspace();
       let agent;
       try {
         agent = await resolveAgent(sid);
@@ -8391,6 +8538,7 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
           } catch {}
         }
       } catch (e) {
+        if (workspaceUnavailable(e)) throw e;
         agent = null;
         log.warn(`${chat.chatId}：旧会话 ${sid.slice(-8)} 拉不起来了（${e.message}），重建`);
         sessions.remove(chat.sessionKey);
@@ -8398,7 +8546,7 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
       if (agent) {
         // A restored DSH session retains its previous route. Honour explicit
         // Roost choices without overwriting an inherited session on startup.
-        if (modelPending.has(sid) || roostSelection(chat.chatId, chat.kind)) {
+        if (modelPending.has(sid) || roostSelection(chat.chatId, chat.kind) || await needsAccountDefault(agent)) {
           await applyDefaultModel(sid, chat.chatId, chat.kind, agent);
           // A failed change must not send this turn to the previous provider
           // or cause the catch above to remove the conversation.
@@ -9386,7 +9534,7 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
              * 内置允许的两个根：机器人工作区、收到的图片目录。
              * 只在 `restrictPaths: true` 时生效（默认是全盘放开）。
              */
-            roots: [join(dataDir(), 'workspace'), join(dataDir(), 'images')],
+            roots: [defaultQQWorkspace(), join(dataDir(), 'images')],
           });
           if (!allowed.ok) return allowed;
 
@@ -9906,7 +10054,7 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
         agent.ctx.systemPrompt.context({
           name: 'roost-switch-note',
           order: 909,
-          text: () => keywordNote.get(chat.chatId) || switchNote.text(chat.chatId),
+          text: () => keywordNote.get(chatSessionKey(chat)) || switchNote.text(chat.chatId),
         }),
       );
     } catch (e) {
@@ -10631,15 +10779,15 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
         if (cmd) {
           const avail = names.map((n) => n.label).join('、');
           if (cmd.kind === 'list') {
-            keywordNote.set(chat.chatId, `主人想看可用的说话方式。可用：${avail}。简短列出来，别展开。`);
+            keywordNote.set(chatSessionKey(chat), `主人想看可用的说话方式。可用：${avail}。简短列出来，别展开。`);
           } else if (cmd.kind === 'clear') {
-            keywordPick.delete(chat.chatId);
-            keywordNote.set(chat.chatId, '主人刚让你恢复原来的说话方式。回一句确认即可，别复述这条提示。');
+            keywordPick.delete(chatSessionKey(chat));
+            keywordNote.set(chatSessionKey(chat), '主人刚让你恢复原来的说话方式。回一句确认即可，别复述这条提示。');
           } else if (cmd.match) {
-            keywordPick.set(chat.chatId, cmd.match.id);
-            keywordNote.set(chat.chatId, `主人刚换了说话方式（现在是「${cmd.match.label}」）。用这个语气回一句确认：一句话，别复述这条提示，说人话就行。`);
+            keywordPick.set(chatSessionKey(chat), cmd.match.id);
+            keywordNote.set(chatSessionKey(chat), `主人刚换了说话方式（现在是「${cmd.match.label}」）。用这个语气回一句确认：一句话，别复述这条提示，说人话就行。`);
           } else {
-            keywordNote.set(chat.chatId, `主人想换说话方式，但「${clean(cmd.arg)}」不存在。可用：${avail}。简短说明并列出。`);
+            keywordNote.set(chatSessionKey(chat), `主人想换说话方式，但「${clean(cmd.arg)}」不存在。可用：${avail}。简短说明并列出。`);
           }
         }
       }
@@ -11153,14 +11301,7 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
           `处理 ${chat.chatId.slice(0, 8)} 时撞上同一会话的 busy 锁，静默跳过（不回提示）`,
         );
       } else {
-        const friendly =
-          e?.kind === 'timeout'
-            ? '想太久了，先算了。'
-            : e?.kind === 'blocked'
-              ? '我换个地方接着聊——你继续说就行。'
-              : e?.kind === 'upstream'
-                ? '模型服务那边暂时抽风了，等会儿再问我一次。'
-                : `这边出了点问题：${e?.message ?? e}`;
+        const friendly = turnFailureReply(e);
         await postReply(payload, friendly, true, { requestId: `${payload.id}:err` })
           .catch((err) => notePathError('回话', err));
       }
@@ -11182,7 +11323,7 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
       }
       if (sid) speaker.delete(sid);
       /** 切人格提示只活一轮：下一句普通聊天不能再带着它 */
-      keywordNote.delete(chat.chatId);
+      keywordNote.delete(chatSessionKey(chat));
       /** 换人格提示每个会话只消费一次；5 分钟后整体过期 */
       switchNote.consume(chat.chatId);
       /**
@@ -13822,10 +13963,15 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
                * 旧 cfg 配新 revision，否则外部进程改配置后，面板会误用新版本号
                * 提交旧模型选择。
                */
+              const credentials = viaExt === PANEL_MARK ? {
+                'deepseek-official': await deepseekCredential('deepseek-official'),
+                'deepseek-account': await deepseekCredential('deepseek-account'),
+              } : undefined;
               cfg = loadConfig();
               /** 口径集中在 modelStateOf：面板与聊天命令不能各读一套 */
               return send(res, 200, {
                 ok: true,
+                ...(credentials ? { routeCredentials: credentials } : {}),
                 ...modelStateOf(String(arg?.chatId || chatId || ''), String(arg?.kind || '')),
                 revision: configRevision(),
               });
@@ -15950,7 +16096,7 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
         items.sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0));
         const total = items.length;
         return send(res, 200, {
-          ok: true, total, hasMore: offset + limit < total,
+          ok: true, chatId, total, hasMore: offset + limit < total,
           items: items.slice(offset, offset + limit),
         });
       }),
@@ -16708,9 +16854,36 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
        * 只读、只在内存里、不落盘，也不带消息全文（只有前 40 字）。
        * 排障最想看的恰恰是没接的那些，所以 `go:false` 一样要返回。
        */
+      route('/group/response-mode', async (req, res) => {
+        const write = req.method === 'POST';
+        if (!write && req.method !== 'GET') return send(res, 405, { ok: false });
+        const url = new URL(req.url || '/', 'http://localhost');
+        const body = write ? await readBody(req) : null;
+        const chatId = write ? body?.chatId : url.searchParams.get('chatId');
+        if (!knownGroup(chatId)) return send(res, 400, { ok: false, message: '请指定已识别的普通群聊。' });
+        const snapshot = panelConfigSnapshot();
+        if (!write) return send(res, 200, { ok: true, ...modeView(chatId, snapshot) });
+        const restore = body.restore === true;
+        if (typeof body.__revision !== 'string' || !body.__revision ||
+            Object.keys(body).length !== 3 || (!restore && !GROUP_RESPONSE_MODES.includes(body.mode))) {
+          return send(res, 400, { ok: false, message: '仅支持群标识、配置版本和一种模式或恢复指令。' });
+        }
+        const conflict = () => send(res, 409, { ok: false, ...modeView(chatId, panelConfigSnapshot()),
+          message: '配置已由其他窗口修改，请核对最新模式。' });
+        if (body.__revision !== snapshot.revision) return conflict();
+        const next = commitPanelEntry(snapshot, 'responseModes', chatId, restore ? null : body.mode);
+        if (!next) return conflict();
+        cfg = next;
+        return send(res, 200, { ok: true, ...modeView(chatId, { config: cfg, revision: configRevision() }) });
+      }),
       route('/group/decisions', (req, res) => {
         const url = new URL(req.url || '/', 'http://localhost');
         const limit = Number(url.searchParams.get('limit')) || 20;
+        if (url.searchParams.has('chatId')) {
+          const chatId = url.searchParams.get('chatId');
+          if (!knownGroup(chatId)) return send(res, 400, { ok: false, message: '请指定已识别的普通群聊。' });
+          return send(res, 200, { ok: true, chatId, items: roostDecider.recent(limit, chatId) });
+        }
         return send(res, 200, { ok: true, items: roostDecider.recent(limit) });
       }),
 
@@ -20143,6 +20316,7 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
       }),
 
       route('/personas', (req, res) => {
+        cfg = panelConfigSnapshot().config;
         const list = personas.list();
         /**
          * 疑似重复：**同名 + 同字数**。
@@ -20160,6 +20334,7 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
         return send(res, 200, {
           ok: true,
           personas: list,
+          bindingRevision: bindingRevision(cfg.persona),
           current: cfg.persona?.current || 'default',
           byChat: cfg.persona?.byChat || {},
           /**
@@ -20244,6 +20419,7 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
        * 同一套口径（基线取磁盘，不用内存快照）。
        */
       route('/personas/by-sender', async (req, res) => {
+        if (req.method !== 'POST') return send(res, 405, { ok: false });
         const b = await readBody(req);
         const senderId = String(b.senderId ?? '').trim();
         const id = String(b.id ?? '').trim();
@@ -20259,23 +20435,17 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
           return send(res, 404, { ok: false, message: `没有「${id}」这个人格` });
         }
 
-        const next = structuredClone(loadConfig());
-        next.persona = next.persona && typeof next.persona === 'object' ? next.persona : {};
-        next.persona.bySender = next.persona.bySender && typeof next.persona.bySender === 'object'
-          ? { ...next.persona.bySender }
-          : {};
-        if (id) next.persona.bySender[senderId] = id;
-        else delete next.persona.bySender[senderId];
-
-        cfg = saveConfig(next);
+        if (!changeBinding(send, res, b, 'bySender', senderId, id)) return;
         return send(res, 200, {
           ok: true,
           message: id ? '已指定' : '已移除',
+          bindingRevision: bindingRevision(cfg.persona),
           bySender: { ...(cfg.persona?.bySender || {}) },
         });
       }),
 
       route('/personas/use', async (req, res) => {
+        if (req.method !== 'POST') return send(res, 405, { ok: false });
         const b = await readBody(req);
         const id = String(b.id || '').trim();
         const hasChat = Object.prototype.hasOwnProperty.call(b, 'chatId');
@@ -20299,16 +20469,8 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
          * config.json 的话，用旧快照整份写会把他的修改回滚掉。
          */
         const prevCurrent = cfg.persona.current;
-        const next = structuredClone(loadConfig());
-        if (chatId) {
-          /** 面板显式指定优先于聊天指令：清掉内存里的临时选择 */
-          keywordPick.delete(chatId);
-          next.persona.byChat = { ...(next.persona.byChat || {}), [chatId]: id };
-        }
-        else next.persona.current = id;
-        cfg = saveConfig(next);
-
-        /** 换人格后给下一轮一句提示：旧 system 和历史还在，模型容易沿用旧语气 */
+        if (!changeBinding(send, res, b, chatId ? 'byChat' : 'current', chatId, id)) return;
+        if (chatId) keywordPick.delete(chatId);
         const label = hit.label || hit.name || hit.id;
         if (chatId) keywordNote.set(chatId, `说话方式刚换成「${label}」，从这一轮起按新的来，别延续之前的语气。`);
         else if (cfg.persona.current !== prevCurrent) switchNote.set(label);
@@ -20316,7 +20478,7 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
         addLog('info', 'persona', chatId
           ? `群 ${chatId.slice(0, 8)}… 指定人格：${id}`
           : `当前人格：${id}`);
-        return send(res, 200, { ok: true, current: cfg.persona.current, byChat: cfg.persona.byChat });
+        return send(res, 200, { ok: true, bindingRevision: bindingRevision(cfg.persona), current: cfg.persona.current, byChat: cfg.persona.byChat });
       }),
 
       /**
@@ -20335,12 +20497,12 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
           const norm = (w) => ({ id: w.workspaceId || w.id, title: w.title || '', path: w.path || '' });
           const all = list.map(norm);
           const want = String(cfg.workspace?.dir ?? '');
-          const wantPath = want === '__default__' ? '' : resolve(want || join(dataDir(), 'workspace'));
+          const wantPath = want === '__default__' ? '' : resolve(want || defaultQQWorkspace());
           /** __default__ 时回落第一个（DSH 的默认工作区）；路径统一 resolve，尾斜杠也能匹配 */
           const cur = want === '__default__'
             ? (all.find((w) => w.title === 'default-workspace') || all[0] || null)
             : (all.find((w) => resolve(w.path || '') === wantPath) || null);
-          return send(res, 200, { ok: true, current: cur, list: all, configured: cfg.workspace || {} });
+          return send(res, 200, { ok: true, current: cur, list: all, configured: cfg.workspace || {}, targetDirectory: wantPath });
         } catch (e) {
           return send(res, 200, { ok: false, message: e.message, current: null, list: [], configured: cfg.workspace || {} });
         }
@@ -20353,10 +20515,13 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
         try {
           const wc = ctx.get('workspaceController');
           if (typeof wc?.rename !== 'function') return send(res, 501, { ok: false, message: '宿主不支持改工作区名' });
+          const snapshot = panelConfigSnapshot();
           const id = await workspaceId();
           await wc.rename({ workspaceId: id, title });
           /** 记下名字，否则下次 workspaceId() 会按目录名/旧配置改回去 */
-          cfg = patchConfig({ workspace: { name: title } });
+          const next = commitPanelEntry(snapshot, 'workspaceName', null, title);
+          if (!next) return send(res, 409, { ok: false, message: '工作区已改名，但配置刚刚发生变化。请刷新后核对名称。' });
+          cfg = next;
           return send(res, 200, { ok: true, id, title });
         } catch (e) {
           return send(res, 500, { ok: false, message: e.message });
@@ -20365,6 +20530,7 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
 
       /** 取消某个会话的指定，回到跟随全局 */
       route('/personas/unuse', async (req, res) => {
+        if (req.method !== 'POST') return send(res, 405, { ok: false });
         const b = await readBody(req);
         const chatId = String(b.chatId || '').trim();
         if (!chatId) return send(res, 400, { ok: false, message: '缺 chatId' });
@@ -20372,15 +20538,10 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
           return send(res, 400, { ok: false, message: 'chatId 不合法' });
         }
 
-        const next = structuredClone(loadConfig());
+        if (!changeBinding(send, res, b, 'byChat', chatId, '')) return;
         keywordPick.delete(chatId);
-        const map = { ...(next.persona.byChat || {}) };
-        delete map[chatId];
-        next.persona.byChat = map;
-        cfg = saveConfig(next);
-        /** 回退到全局也要给一句提示，否则这一轮还按旧人格说话 */
         keywordNote.set(chatId, '说话方式刚回到全局设定。回一句确认即可。');
-        return send(res, 200, { ok: true, byChat: cfg.persona.byChat });
+        return send(res, 200, { ok: true, bindingRevision: bindingRevision(cfg.persona), byChat: cfg.persona.byChat });
       }),
 
       route('/personas/save', async (req, res) => {

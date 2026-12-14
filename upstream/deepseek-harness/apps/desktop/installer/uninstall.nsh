@@ -28,9 +28,11 @@ Function un.ShowCleanup
 FunctionEnd
 
 Function un.BeginCleanup
-  ${If} ${isUpdated}
-    Return
-  ${EndIf}
+  !ifndef ROOST_DESKTOP_MANUAL_PRODUCT
+    ${If} ${isUpdated}
+      Return
+    ${EndIf}
+  !endif
   InitPluginsDir
   File "/oname=$PLUGINSDIR\window-frame.dll" "${INSTALLER_BUILD_DIR}\window-frame.dll"
   System::Call 'kernel32::GetCurrentProcessId() i.r0'
@@ -90,9 +92,11 @@ Function un.BeginCleanup
 FunctionEnd
 
 Function un.FinishCleanup
-  ${If} ${isUpdated}
-    Return
-  ${EndIf}
+  !ifndef ROOST_DESKTOP_MANUAL_PRODUCT
+    ${If} ${isUpdated}
+      Return
+    ${EndIf}
+  !endif
   System::Call '$PLUGINSDIR\window-frame.dll::UninstallFinish(p $UnSession, w "$INSTDIR", w "${UNINSTALL_FILENAME}") i.r0 ?c'
   StrCpy $UnCleanupResult $0
   !ifdef ROOST_DESKTOP_MANUAL_PRODUCT

@@ -148,14 +148,19 @@ describe('Roost Desktop manual-update packaging', () => {
       win: { forceCodeSigning: false },
       extraMetadata: {
         dshDesktopAppId: ROOST_DESKTOP_PRODUCT.appId,
-        roostDesktop: { productRelease: '0.2.0-beta.2', updateMode: 'manual' },
+        roostDesktop: { productRelease: '0.3.0-beta.1', updateMode: 'manual' },
       },
     })
-    expect(config.artifactName).toBe('roost-desktop-0.2.0-beta.2-${os}-${arch}-unsigned.${ext}')
+    expect(config.artifactName).toBe('roost-desktop-0.3.0-beta.1-${os}-${arch}-unsigned.${ext}')
     expect(config.electronLanguages).toEqual(['zh-CN', 'en-US'])
     expect(config.asarUnpack.join('\n')).not.toMatch(/libreoffice-kit-win32-x64/u)
     expect(config.nsis.include).toMatch(/roost-installer\.nsh$/u)
     expect(config.extraResources).toContainEqual({ from: seedDirectory, to: 'roost-seed' })
+    expect(config.win.icon).toMatch(/roost\.ico$/u)
+    expect(config.nsis.installerIcon).toBe(config.win.icon)
+    expect(config.nsis.uninstallerIcon).toBe(config.win.icon)
+    expect(config.extraResources).toContainEqual({ from: config.win.icon, to: 'tray.ico' })
+    expect(config.extraResources.find(entry => entry.to === 'icon.png')?.from).toMatch(/roost-icon\.png$/u)
     expect(config).not.toHaveProperty('protocols')
     expect(config.extraMetadata).not.toHaveProperty('dshMandatoryUpdatePolicy')
     expect(config.extraMetadata).not.toHaveProperty('dshDesktopUpdateChannel')

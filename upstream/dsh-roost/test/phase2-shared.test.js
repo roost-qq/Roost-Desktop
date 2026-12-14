@@ -771,6 +771,14 @@ test('desktop status reads only status/setup/config and keeps last success as st
   assert.equal(inherited.model.selection, 'inherited');
   assert.equal(inherited.model.credentials, 'unknown');
   assert.equal(inherited.model.tested, 'untested');
+  const missing = reader.shape({
+    config: { model: {} },
+    modelState: { effective: { provider: 'deepseek-official', model: 'deepseek-flash' },
+      routeCredentials: { 'deepseek-official': 'missing', 'deepseek-account': 'configured' } },
+  });
+  assert.equal(missing.model.state, 'unconfigured');
+  assert.equal(missing.model.credentials, 'missing');
+  assert.equal(missing.model.tested, 'untested');
   unsubscribe();
   await reader.read();
   assert.equal(published.length, 2);

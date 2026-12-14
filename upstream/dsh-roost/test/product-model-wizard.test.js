@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { afterEach, test } from 'node:test'
 
+import { inspectWizardStep } from '../client/src/product/wizard-checks.js'
 import { createModelPanel } from '../client/src/product/model-panel.js'
 import { createClientServices } from '../client/src/shared/index.js'
 
@@ -30,7 +31,7 @@ const modelField = () => screen.getByLabelText(/^默认模型/)
 const effortField = () => screen.getByLabelText(/^思考强度/)
 
 // Exercise the real client wire adapter without a provider, API key, or network.
-function fixture({ compact = true, initial = {}, getFailure = false } = {}) {
+function fixture({ compact = true, initial = {}, getFailure = false, global = account } = {}) {
   const listeners = new Set()
   const state = {
     credentialSaved: false,
@@ -66,7 +67,8 @@ function fixture({ compact = true, initial = {}, getFailure = false } = {}) {
         if (state.getFailure) return json({ ok: false, message: '无法读取设置' }, 503)
         return json({
           ok: true, revision: state.revision, kind: '', defaultSel: state.defaultSel,
-          global: account, effective: state.defaultSel.provider ? state.defaultSel : account,
+          global, effective: state.defaultSel.provider ? state.defaultSel : global,
+          routeCredentials: { 'deepseek-official': state.credentialSaved ? 'configured' : 'missing', 'deepseek-account': 'configured' },
           byKindAll: { c2c: {}, group: {} }, byChat: {}, effort: '',
         })
       }
@@ -126,6 +128,50 @@ function fixture({ compact = true, initial = {}, getFailure = false } = {}) {
     },
   }
 }
+
+test('wizard catches inherited official API without a key before writing or testing', async () => {
+  const rig = fixture({ global: official })
+  try {
+    await screen.findByText('请先配置模型凭据')
+    assert.match((await rig.save()).message, /官方 API 缺少 API Key/)
+    assert.equal(rig.calls('model.set').length, 0)
+    assert.equal(screen.getByRole('button', { name: /连通测试当前模型/ }).disabled, true)
+    fireEvent.change(modelField(), { target: { value: accountKey } })
+    assert.equal(screen.queryByText('请先配置模型凭据'), null)
+    assert.deepEqual(await rig.save(), { ok: true })
+    assert.equal(rig.state.defaultSel.provider, account.provider)
+  } finally {
+    rig.dispose()
+  }
+})
+
+test('wizard notices a new credential without rewriting the inherited model', async () => {
+  const rig = fixture({ global: official })
+  try {
+    await screen.findByText('请先配置模型凭据')
+    await rig.closeSettings()
+    assert.equal(screen.queryByText('请先配置模型凭据'), null)
+    assert.deepEqual(await rig.save(), { ok: true })
+    assert.equal(rig.calls('model.set').length, 0)
+  } finally {
+    rig.dispose()
+  }
+})
+
+test('wizard readback independently checks the effective route and tolerates older hosts', async () => {
+  const check = (effective, routeCredentials) => inspectWizardStep({
+    models: { get: async () => ({ kind: 'ok', value: { effective, routeCredentials } }) },
+  }, 'model')
+  const states = { 'deepseek-official': 'missing', 'deepseek-account': 'configured' }
+  const blocked = await check(official, states)
+  assert.equal(blocked.passed, false)
+  assert.match(blocked.message, /API Key/)
+  assert.equal((await check(account, states)).passed, true)
+  assert.equal((await check(official, undefined)).passed, true)
+  assert.equal((await check(official, { 'deepseek-official': 'unknown' })).passed, true)
+  assert.equal((await check(account, { 'deepseek-account': 'missing' })).passed, false)
+  assert.equal((await check({ provider: 'custom', model: 'third-party' }, states)).passed, true)
+})
 
 test('wizard refreshes the official API after same-window settings, then saves and verifies once', async () => {
   const rig = fixture()

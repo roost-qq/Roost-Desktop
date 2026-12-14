@@ -168,7 +168,7 @@ test('滚轮缩放：上下方向正确、边界夹紧，且只用原生 passive
   assert.equal(mod.wheelZoom(2.6, -100), 2.6, '不能越过上限')
   assert.equal(mod.wheelZoom(0.6, 100), 0.6, '不能越过下限')
   assert.equal(mod.wheelZoom(0, -100), 1.1, '非法当前值退回 1 再算')
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   assert.ok(src.includes("addEventListener('wheel', onWheel, { passive: false })"), '必须原生非被动监听，否则拦不住页面滚动')
   assert.ok(!src.includes('onWheel: (ev)'), '不能再挂 React onWheel（会缩放两次，且拦不住滚动）')
 })
@@ -221,9 +221,9 @@ test('星图组件：2D/3D 开关、3D 专属开关、420px 画布、交互都�
   }
   assert.equal(canvas.props.onMouseDown, undefined, '拖拽已改 pointer events，旧的 mouse 分支要撤掉')
   assert.ok(['none', 'pan-y'].includes(canvas.props.style.touchAction), '画布必须声明 touch-action')
-  assert.ok(readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  assert.ok(readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
     .includes("touchAction: is3d ? 'none' : 'pan-y'"), '3D 用 none，2D 保留纵向滚页')
-  assert.ok(readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  assert.ok(readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
     .includes("e2.type === 'pointercancel'"), '浏览器接管的 cancel 不能当成点星')
   assert.equal(canvas.props.onWheel, undefined, '滚轮必须走原生监听')
   /** 3D 专属功能要标明只在 3D，不能在 2D 假装能用 */
@@ -231,7 +231,7 @@ test('星图组件：2D/3D 开关、3D 专属开关、420px 画布、交互都�
 })
 
 test('记忆页挂了星图，人物页不再挂独立关系图', () => {
-  const src = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
   assert.ok(src.includes('h(StarMap, {'), '记忆页没挂星图')
   assert.ok(!src.includes('h(RelGraph, {'), '人物页还挂着独立关系图')
   assert.ok(!src.includes('function RelGraph'), '关系图组件没撤干净')

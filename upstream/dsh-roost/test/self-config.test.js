@@ -15,10 +15,11 @@ import { SELF_CONFIG_METHODS } from '../src/host.js';
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 const HOST = read('../src/host.js');
-const CLIENT = read('../client/client.js');
+const CLIENT = read('../client/src/legacy-client.js');
 const CAPS = read('../src/roost-capabilities.js');
 /** 框架仓是另一个仓库，单独 clone dsh-roost 跑 CI 时不在同级目录 */
-const FRAMEWORK_API = new URL('../../bot/src/api.js', import.meta.url);
+const DESKTOP_API = new URL('../../qq-bot-roost/src/api.js', import.meta.url);
+const FRAMEWORK_API = existsSync(DESKTOP_API) ? DESKTOP_API : new URL('../../bot/src/api.js', import.meta.url);
 
 const EXPECTED = [
   'getMe', 'getGlobalMenu', 'setGlobalMenu',

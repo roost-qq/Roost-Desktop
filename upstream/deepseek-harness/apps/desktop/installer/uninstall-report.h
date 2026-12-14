@@ -225,6 +225,9 @@ inline DWORD Payload(Session& session, LPCWSTR directory, LPCWSTR executable, LP
     uninstall_data::Failures failures;
     do {
         if (wcscmp(entry.cFileName, L".") == 0 || wcscmp(entry.cFileName, L"..") == 0 || _wcsicmp(entry.cFileName, uninstaller) == 0) continue;
+#ifdef ROOST_DESKTOP_MANUAL_PRODUCT
+        if (_wcsicmp(entry.cFileName, L"workspaces") == 0) continue;
+#endif
         uninstall_data::RemoveTree(std::wstring(directory) + L"\\" + entry.cFileName, &failures);
     } while (FindNextFileW(search, &entry));
     error = GetLastError();
@@ -283,7 +286,14 @@ extern "C" __declspec(dllexport) int __cdecl UninstallFinish(uninstall_report::S
     session->pinned.values.clear();
     if (!RemoveDirectoryW((std::wstring(L"\\\\?\\") + directory).c_str())) {
         const DWORD error = GetLastError();
-        if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND) uninstall_report::Add(*session, L"Remove installation directory", directory, error);
+#ifdef ROOST_DESKTOP_MANUAL_PRODUCT
+        const bool retained = error == ERROR_DIR_NOT_EMPTY
+            && GetFileAttributesW((std::wstring(directory) + L"\\workspaces").c_str()) != INVALID_FILE_ATTRIBUTES;
+        if (!retained)
+#endif
+        {
+            if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND) uninstall_report::Add(*session, L"Remove installation directory", directory, error);
+        }
     }
     session->text += L"\r\nPayload removal completed. Failed or unverified items are listed above.\r\n";
     if (session->issues || GetFileAttributesW(session->path.c_str()) != INVALID_FILE_ATTRIBUTES) extract_report::WriteUtf8(session->path.c_str(), session->text);

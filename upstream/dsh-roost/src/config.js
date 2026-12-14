@@ -8,6 +8,7 @@
 
 import { readFileSync, writeFileSync, chmodSync, mkdirSync, existsSync, renameSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { writeJsonAtomic } from './atomic.js';
 import { dirname, join } from 'node:path';
 import { homedir } from 'node:os';
 /**
@@ -442,13 +443,13 @@ export const DEFAULTS = {
   /**
    * QQ 会话挂到哪个 DSH 工作区。
    *
-   * 默认给机器人单开一个工作区（`<数据目录>/workspace`），
+   * 默认给机器人单开一个工作区（桌面版新装优先用 `workspaces/Roost-QQ`，旧版用 `<数据目录>/workspace`），
    * 不跟你的日常会话挤在同一个默认工作区里——否则机器人一开，
    * 满屏都是「QQ · xxx」的会话，还容易点到。
    * 想改回默认工作区，把 dir 设成 `__default__`。
    */
   workspace: {
-    /** 工作区目录。留空 = <数据目录>/workspace；`__default__` = 用 DSH 默认工作区 */
+    /** 工作区目录。留空 = 使用自动选择的机器人工作区；`__default__` = 用 DSH 默认工作区 */
     dir: '',
     /** 工作区名字。留空 = 跟随目录名（DSH 默认）；填了就按这个名字建/改 */
     name: '',
@@ -992,7 +993,7 @@ export const DEFAULTS = {
    * 等价于"主人想让发哪些文件"。再套一层白名单只会挡住他自己的正当操作。
    *
    * `restrictPaths` 留给需要收紧的场景（比如把机器人借给别人用）：
-   * 打开后只允许 `<数据目录>/workspace`、`<数据目录>/images` 和 `extraRoots`。
+   * 打开后只允许默认机器人工作区、`<数据目录>/images` 和 `extraRoots`。
    */
   sendFile: {
     /** true = 只允许白名单目录；false（默认）= 全盘可发 */
@@ -1860,6 +1861,40 @@ export function readRawConfig() {
      */
     return null;
   }
+}
+
+// Narrow panel operations preserve the exact on-disk fields, including keys
+// unknown to this build. Never replace an unreadable document with defaults.
+export function panelConfigSnapshot() {
+  const revision = configRevision();
+  const raw = revision === ABSENT_CONFIG_REVISION ? {} : readRawConfig();
+  if (!raw) throw new Error('配置无法读取，已停止保存');
+  return { revision, raw, config: loadConfig() };
+}
+
+export function commitPanelEntry(snapshot, field, key, value) {
+  const section = field === 'workspaceName' ? 'workspace' : field === 'responseModes' ? 'group' : 'persona';
+  if (!['responseModes', 'bySender', 'byChat', 'current', 'workspaceName'].includes(field)) throw new Error('不支持的设置');
+  const map = (obj, name) => {
+    if (!Object.hasOwn(obj, name)) obj[name] = {};
+    const item = obj[name];
+    if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error('配置格式异常，已停止保存');
+    return item;
+  };
+  const object = map(snapshot.raw, section);
+  if (field === 'workspaceName') object.name = value;
+  else if (field === 'current') object.current = value;
+  else {
+    const entries = map(object, field);
+    if (value) entries[key] = value;
+    else delete entries[key];
+    if (field === 'responseModes' && value && Object.keys(entries).length > 500) {
+      throw new Error('群响应模式已达到 500 项上限，请先恢复其他群的默认设置。');
+    }
+  }
+  if (configRevision() !== snapshot.revision) return null;
+  writeJsonAtomic(FILE(), snapshot.raw, { mode: 0o600 });
+  return loadConfig();
 }
 
 /**

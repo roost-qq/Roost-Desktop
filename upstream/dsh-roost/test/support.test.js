@@ -235,7 +235,7 @@ test('大小文案与打开命令', () => {
 /* ---------------- 接线纪律 ---------------- */
 
 const HOST = readFileSync(new URL('../src/host.js', import.meta.url), 'utf8');
-const CLIENT = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8');
+const CLIENT = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8');
 
 test('五条路由必须经 regSupport 注册，并收进 supportOffs 注销', () => {
   for (const p of ['/support/info', '/support/faq', '/support/log-tail', '/support/open', '/support/bundle']) {
@@ -508,7 +508,7 @@ test('看网页日志：框架没在跑时必须拒绝并指路，不能给出�
   assert.ok(/if \(!fw\.running\)/.test(web),
     '框架没在跑时必须拒：打开是一片「无法访问」，用户会以为插件坏了');
   assert.ok(web.includes('首次接入'), '拒绝时要指到能解决它的那一页');
-  assert.ok(web.includes('frameworkWebUrl(fw.webui)'), '地址要由 webui 拼，不能自己写死端口');
+  assert.ok(web.includes('frameworkWebUrl(setup.externalWebuiUrl())'), '必须使用框架提供的外部面板地址，不能写死端口或转发内嵌会话');
 });
 
 test('诊断包文件名只取一次 —— 取两次跨秒时撞名判断会失效', () => {

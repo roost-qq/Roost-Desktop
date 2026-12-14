@@ -14,7 +14,8 @@ import {
   writeFileSync,
   writeSync,
 } from 'node:fs'
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
+import { randomUUID } from 'node:crypto'
 import {
   DESKTOP_HOST_PACKAGE,
   desktopCorePackageOverrides,
@@ -140,6 +141,27 @@ const ROOST_PROFILE_WORKSPACE_PATCHES = `# Roost Desktop workspace profile v1: k
     documentsDirectory: !!js dshHomePath('workspaces')
 `
 
+/** Probe only the dedicated workspace subtree. Never move settings or credentials here. */
+export function installationWorkspaces(installation: string): string | undefined {
+  try {
+    const base = realpathSync.native(installation)
+    if (base.toLowerCase() !== resolve(installation).toLowerCase()) return undefined
+    const root = join(base, 'workspaces')
+    mkdirSync(root, { recursive: true })
+    for (const path of [root, join(root, 'deepseek-harness'), join(root, 'deepseek-harness', 'default-workspace'), join(root, 'Roost-QQ')]) {
+      const stat = lstatSync(path, { throwIfNoEntry: false })
+      if (stat === undefined) continue
+      if (!stat.isDirectory() || stat.isSymbolicLink() || realpathSync.native(path).toLowerCase() !== path.toLowerCase()) return undefined
+      const probe = join(path, '.roost-write-' + randomUUID())
+      closeSync(openSync(probe, 'wx', 0o600))
+      unlinkSync(probe)
+    }
+    return root
+  } catch {
+    return undefined
+  }
+}
+
 interface RoostProfileMigration {
   readonly marker: string
   readonly backupSuffix: string
@@ -232,7 +254,7 @@ function validateRoostPatchBase(patchPath: string, source: string): void {
  * @param projectDir - Desktop profile directory.
  * @returns Whether at least one migration was added.
  */
-export function applyRoostProfileDefaults(projectDir: string): boolean {
+export function applyRoostProfileDefaults(projectDir: string, workspaceRoot?: string): boolean {
   const patchPath = join(projectDir, 'cordis.patch.yml')
   let applied = false
   for (const migration of ROOST_PROFILE_MIGRATIONS) {
@@ -259,7 +281,11 @@ export function applyRoostProfileDefaults(projectDir: string): boolean {
     }
     const backup = `${patchPath}${migration.backupSuffix}`
     if (!existsSync(backup)) writeDurableAtomic(backup, source)
-    writeDurableAtomic(patchPath, appendRoostProfilePatches(source, migration.patches), (temporaryPath) => {
+    const patches = migration.marker === ROOST_PROFILE_WORKSPACE_MIGRATION && workspaceRoot !== undefined
+      ? '# Roost Desktop workspace profile v1: first use under the installation directory.\n'
+        + '- id: workspace-controller\n  config:\n    documentsDirectory: ' + JSON.stringify(workspaceRoot) + '\n'
+      : migration.patches
+    writeDurableAtomic(patchPath, appendRoostProfilePatches(source, patches), (temporaryPath) => {
       loadOptionalPatches('desktop-product: roost', temporaryPath)
     })
 
@@ -305,7 +331,7 @@ export class DesktopProjectManager {
       migrateProfileSettings(this.paths.profile)
       createPluginProfile(this.paths.profile,
         runtime.sharedPackages.some(shared => shared.name === ROOST_BUNDLE) ? [ROOST_BUNDLE] : [])
-      if (isRoost) applyRoostProfileDefaults(this.paths.profile)
+      if (isRoost) applyRoostProfileDefaults(this.paths.profile, process.env.ROOST_DESKTOP_WORKSPACE_ROOT)
       removeLinkProjections(this.paths.profile)
     })
   }

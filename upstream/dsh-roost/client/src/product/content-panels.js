@@ -48,14 +48,33 @@ function cleanPage(page) {
 
 function scopedChatId(route, scopeContext) {
   const routeScope = route?.scope
-  if (routeScope && typeof routeScope === 'object' && routeScope.kind !== 'global') {
-    return String(routeScope.id || '').trim()
+  if (routeScope && typeof routeScope === 'object') {
+    return routeScope.kind === 'global' ? '' : String(routeScope.id || '').trim()
   }
   try {
     const current = scopeContext?.get?.()
     if (current && current.kind !== 'global') return String(current.id || '').trim()
   } catch {}
   return ''
+}
+
+function chatLabels(chats) {
+  const kinds = { group: '群聊', c2c: '私聊', guild: '频道', dm: '频道私信' }
+  const labels = new Map()
+  const counts = new Map()
+  for (const chat of chats) {
+    const id = String(chat.chatId || '')
+    if (!id) continue
+    const presetKind = { 'roost-social': 'group', 'roost-private': 'c2c' }[chat.preset]
+    const kind = id.startsWith('guild:') ? 'guild' : id.startsWith('dm:') ? 'dm' : chat.kind || presetKind
+    const label = `${kinds[kind] || '会话'} · ${chat.title || id}`
+    labels.set(id, label)
+    counts.set(label, (counts.get(label) || 0) + 1)
+  }
+  for (const [id, label] of labels) {
+    if (counts.get(label) > 1) labels.set(id, `${label}（${id}）`)
+  }
+  return labels
 }
 
 export function contentPageOf(route = {}) {
@@ -146,11 +165,11 @@ export function memoryEditorFingerprint(editor) {
   })
 }
 
-export function memoryDetailRows(item) {
+export function memoryDetailRows(item, chatLabel = '当前会话') {
   if (!item || typeof item !== 'object') return []
   const rows = [
     ['类型', item.kind === 'fact' ? '事实' : item.kind === 'journal' ? '日记' : String(item.kind || '未知')],
-    ['范围', item.scope === 'global' ? '全局' : item.scope === 'chat' ? '当前会话' : '由服务端确定'],
+    ['范围', item.scope === 'global' ? '全局' : item.scope === 'chat' ? chatLabel : '未提供'],
     ['ID', String(item.id || '')],
     ['时间', item.at ? formatterDate(item.at) : ''],
   ]
@@ -181,6 +200,7 @@ export async function readContentChats(api, options = {}) {
 }
 
 export async function readPersona(api, id, options = {}) {
+  // /personas/read returns the document and its own revision.
   return api.personas.read(id, {
     key: 'product-content:persona-read',
     ...options,
@@ -199,10 +219,12 @@ export async function savePersonaDocument(api, id, raw, revision = '', options =
 }
 
 export async function bindPersona(api, id, chatId = '', options = {}) {
+  // /personas/use treats an omitted target as a global binding.
   const personaId = String(id || '').trim()
   const target = String(chatId || '').trim()
   return api.personas.use(
-    target ? { id: personaId, chatId: target } : { id: personaId },
+    { id: personaId, ...(target ? { chatId: target } : {}),
+      ...(options.bindingRevision !== undefined ? { bindingRevision: options.bindingRevision } : {}) },
     {
       key: 'product-content:persona-bind',
       write: true,
@@ -212,7 +234,8 @@ export async function bindPersona(api, id, chatId = '', options = {}) {
 }
 
 export async function unbindPersona(api, chatId, options = {}) {
-  return api.personas.unuse({ chatId: String(chatId || '') }, {
+  return api.personas.unuse({ chatId: String(chatId || ''),
+    ...(options.bindingRevision !== undefined ? { bindingRevision: options.bindingRevision } : {}) }, {
     key: 'product-content:persona-unbind',
     write: true,
     ...options,
@@ -239,6 +262,7 @@ export async function savePersonaScope(api, body, revision = '', options = {}) {
 }
 
 export async function browseMemory(api, query, options = {}) {
+  // /memory/browse includes global facts alongside the selected chat's entries.
   return api.memory.browse(normalizeMemoryBrowseQuery(query), {
     key: 'product-content:memory-browse',
     ...options,
@@ -320,7 +344,7 @@ export function createContentPanels(React, uiDeps = {}) {
   const ui = uiDeps.Page ? uiDeps : createUi(React)
   const {
     Page,
-    Section,
+    AdvancedSettings,
     Status,
     Button,
     Field,
@@ -347,33 +371,30 @@ export function createContentPanels(React, uiDeps = {}) {
         }, '继续编辑')))
   }
 
-  function LegacySurface({ page, route, navigate, legacy, title, description }) {
+  function LegacySurface({ page, route, navigate, legacy, title, description, memoryScope }) {
     const tab = contentLegacyTabForPage(page, route?.tab)
     const LegacyPage = legacy?.LegacyPage
-    return h(Section, {
-      index: '02',
-      title,
-      description,
+    const advancedTab = { profile: '个人资料', mood: '心情', people: '人物管理' }[tab]
+    return h(AdvancedSettings, {
+      key: tab + ':' + (route?.subHint || ''),
+      expanded: Boolean(advancedTab || route?.subHint),
+      title: advancedTab || title,
+      description: advancedTab ? '' : description,
     },
       LegacyPage
-        ? h('div', {
-            className: 'rpp-surface',
-            style: {
-              padding: '2px 10px 12px',
-              minWidth: 0,
-            },
-          }, h(LegacyPage, {
+        ? h(LegacyPage, {
+            key: memoryScope?.chatId || tab, memoryScope,
             tab,
             subHint: route?.subHint || null,
             embedded: true,
             navigate,
             title: '',
-          }))
+          })
         : h(Notice, { tone: 'warn', title: '完整单页暂不可用' },
-            '当前运行环境没有提供旧版业务单页；原生高频入口仍会使用真实服务。'))
+            '请刷新后重试。'))
   }
 
-  function ContentTabs({ page, navigate, section = 'persona-memory' }) {
+  function ContentTabs({ page, navigate, chatId, routeScope, section = 'persona-memory' }) {
     return h(Tabs, {
       label: '人设与记忆页内导航',
       value: page,
@@ -381,10 +402,14 @@ export function createContentPanels(React, uiDeps = {}) {
         id,
         label: CONTENT_PAGE_LABELS[id],
       })),
-      onChange: (nextPage) => navigate?.({
+      onChange: (nextPage) => nextPage !== page && navigate?.({
         section,
         page: nextPage,
+        subHint: null,
         tab: CONTENT_LEGACY_DEFAULTS[nextPage],
+        scope: chatId
+          ? (routeScope?.id === chatId ? routeScope : { kind: 'chat', id: chatId })
+          : { kind: 'global', id: '' },
       }),
     })
   }
@@ -423,7 +448,11 @@ export function createContentPanels(React, uiDeps = {}) {
     })
     const [search, setSearch] = React.useState('')
     const [selectedId, setSelectedId] = React.useState('')
-    const [bindChatId, setBindChatId] = React.useState(() => scopedChatId(route, services?.scopeContext))
+    const routedChatId = scopedChatId(route, services?.scopeContext)
+    const [bindChatId, setBindChatId] = React.useState(routedChatId)
+    const bindingTarget = React.useRef(bindChatId)
+    bindingTarget.current = bindChatId
+    React.useEffect(() => { setBindChatId(routedChatId) }, [routedChatId])
     const [busy, setBusy] = React.useState('')
     const [actionState, setActionState] = React.useState(null)
     const [pendingPersona, setPendingPersona] = React.useState('')
@@ -454,7 +483,7 @@ export function createContentPanels(React, uiDeps = {}) {
       const generation = ++docGeneration.current
       setSelectedId(nextId)
       const loadingState = {
-        ...docRef.current,
+        ...(docRef.current.id === nextId ? docRef.current : { draft: '', baseline: '', revision: '', value: null }),
         status: 'loading',
         id: nextId,
         outcome: null,
@@ -522,7 +551,8 @@ export function createContentPanels(React, uiDeps = {}) {
           })
           const current = String(value.current || '')
           const first = Array.isArray(value.personas) ? value.personas[0]?.id : ''
-          setSelectedId((selected) => selected || current || String(first || ''))
+          const bound = value.byChat?.[bindingTarget.current]
+          setSelectedId((selected) => selected || bound || current || String(first || ''))
         } else {
           setListState((previous) => ({
             ...previous,
@@ -599,7 +629,7 @@ export function createContentPanels(React, uiDeps = {}) {
       if (!canSaveRevisionedResource(current)) {
         return {
           kind: 'refused',
-          message: '宿主尚未提供人格资源 revision，原生保存已锁定；请在完整旧版单页保存，避免覆盖另一客户端的修改',
+          message: '未能确认文档版本。草稿已保留，请刷新后重试。',
         }
       }
       const capturedId = current.id
@@ -645,7 +675,7 @@ export function createContentPanels(React, uiDeps = {}) {
       if (!canSaveRevisionedResource(scopeState.value)) {
         return {
           kind: 'refused',
-          message: '宿主尚未提供作用范围资源 revision，原生保存已锁定；请在完整旧版单页保存',
+          message: '未能确认归属策略的版本。请刷新后重试。',
         }
       }
       setBusy('scope')
@@ -789,13 +819,14 @@ export function createContentPanels(React, uiDeps = {}) {
       await loadDocument(next)
     }, [dirtyForms, loadDocument, pendingPersona])
 
+    const bindingRevision = listState.value?.bindingRevision || ''
     const bindSelected = React.useCallback(async () => {
       if (!api || !docRef.current.id) return
       const generation = ++bindGeneration.current
       setBusy('bind')
       setActionState({ tone: 'info', message: '正在保存人格绑定' })
       try {
-        const result = await bindPersona(api, docRef.current.id, bindChatId)
+        const result = await bindPersona(api, docRef.current.id, bindChatId, { bindingRevision })
         if (!mounted.current || generation !== bindGeneration.current) return
         if (outcomeOf(result).kind === 'ok') {
           setActionState({
@@ -804,7 +835,8 @@ export function createContentPanels(React, uiDeps = {}) {
           })
           await loadList()
         } else {
-          setActionState({ tone: 'bad', message: messageOf(result, '人格绑定没有保存') })
+          if (outcomeOf(result).kind === 'conflict') await loadList()
+          setActionState({ tone: 'bad', message: messageOf(result, '人格绑定没有保存') + ' 当前选择和正文草稿已保留。' })
         }
       } catch (error) {
         if (!mounted.current || generation !== bindGeneration.current) return
@@ -812,20 +844,21 @@ export function createContentPanels(React, uiDeps = {}) {
       } finally {
         if (mounted.current && generation === bindGeneration.current) setBusy('')
       }
-    }, [api, bindChatId, loadList])
+    }, [api, bindChatId, bindingRevision, loadList])
 
     const unbindSelected = React.useCallback(async () => {
       if (!api || !bindChatId) return
       const generation = ++bindGeneration.current
       setBusy('unbind')
       try {
-        const result = await unbindPersona(api, bindChatId)
+        const result = await unbindPersona(api, bindChatId, { bindingRevision })
         if (!mounted.current || generation !== bindGeneration.current) return
         if (outcomeOf(result).kind === 'ok') {
           setActionState({ tone: 'good', message: '已取消该会话的人格绑定' })
           await loadList()
         } else {
-          setActionState({ tone: 'bad', message: messageOf(result, '会话人格绑定没有取消') })
+          if (outcomeOf(result).kind === 'conflict') await loadList()
+          setActionState({ tone: 'bad', message: messageOf(result, '会话人格绑定没有取消') + ' 当前选择和正文草稿已保留。' })
         }
       } catch (error) {
         if (!mounted.current || generation !== bindGeneration.current) return
@@ -833,13 +866,19 @@ export function createContentPanels(React, uiDeps = {}) {
       } finally {
         if (mounted.current && generation === bindGeneration.current) setBusy('')
       }
-    }, [api, bindChatId, loadList])
+    }, [api, bindChatId, bindingRevision, loadList])
 
     const personas = filterPersonas(listState.value?.personas, search)
     const chats = Array.isArray(listState.value?.chats) ? listState.value.chats : []
+    const labels = chatLabels(chats)
     const current = listState.value?.byChat || {}
     const boundPersonaIds = new Set(Object.values(current).map(String))
-    const selectedName = docState.value?.name || docState.value?.label || selectedId || '未选择'
+    const personaNames = new Map((listState.value?.personas || []).map(
+      (persona) => [persona.id, persona.name || persona.label || persona.id],
+    ))
+    const globalName = personaNames.get(listState.value?.current) || listState.value?.globalName || listState.value?.current
+    const boundName = personaNames.get(current[bindChatId]) || current[bindChatId]
+    const selectedName = personaNames.get(selectedId) || selectedId || '未选择'
     const documentStatus = docState.status === 'ready'
       ? { tone: documentDirty ? 'warn' : 'good', label: documentDirty ? '有未保存修改' : '已读取' }
       : docState.status === 'loading'
@@ -858,30 +897,38 @@ export function createContentPanels(React, uiDeps = {}) {
 
     return h(Page, {
       title: '人设与记忆',
-      description: '原生入口负责人设搜索、正文编辑和会话绑定；完整旧版单页继续承接仓库同步、分节生成与低频治理。',
       actions: h('div', { className: 'rpp-row' },
-        h(Status, { tone: scopeTone }, `作用范围：${scopeState.status === 'ready' ? (scopeDraft.enabled ? '已启用隔离' : '沿用原共享方式') : '状态未知'}`),
-        h(Status, { tone: documentStatus.tone }, documentStatus.label)),
+        h(Status, { tone: listTone }, bindChatId
+          ? `绑定目标 · ${labels.get(bindChatId) || bindChatId}`
+          : globalName ? `全局默认 · ${globalName}` : '全局默认待确认')),
     },
-      h(ContentTabs, { page: 'persona', navigate }),
-      h(Section, {
-        index: '01',
-        title: '人设文档、选择与作用范围',
-        description: '列表、搜索、正文预览和保存调用真实人格接口；作用范围分为“人格文档编辑”和“会话绑定”两件事。',
-        actions: h(Button, {
-          onClick: () => {
-            void loadList()
-            void loadDocument(docRef.current.id)
-          },
-          busy: busy === 'refresh',
-        }, '刷新'),
-      },
+      h('div', { className: 'rpp-content-workspace' },
+        h('div', { className: 'rpp-row-between' },
+          h(ContentTabs, { page: 'persona', navigate, chatId: bindChatId, routeScope: route?.scope }),
+          h('div', { className: 'rpp-row' },
+            bindChatId ? h(Button, {
+              icon: 'permissions',
+              disabled: busy === 'bind' || busy === 'unbind',
+              onClick: () => navigate({
+                section: 'permissions', page: 'group', tab: 'groupchat', subHint: null,
+                scope: route?.scope?.id === bindChatId ? route.scope : { kind: 'chat', id: bindChatId },
+              }),
+            }, '查看会话权限') : null,
+            h(Button, {
+              icon: 'refresh',
+              disabled: Boolean(busy) || docState.status === 'loading',
+              title: documentDirty ? '只刷新人设列表，保留正文草稿' : '刷新人设列表和正文',
+              onClick: () => {
+                void loadList()
+                if (!documentDirty) void loadDocument(docRef.current.id)
+              },
+            }, '刷新'))),
         actionState
           ? h(Notice, { tone: actionState.tone }, actionState.message)
           : null,
         docState.status === 'ready' && !canSaveRevisionedResource(docState)
-          ? h(Notice, { tone: 'warn', title: '原生保存已安全锁定' },
-              '当前宿主没有返回人格文件 revision。草稿可继续编辑，但保存按钮会保持禁用；请使用下方完整旧版单页，直到服务端提供资源级并发校验。')
+          ? h(Notice, { tone: 'warn', title: '暂时无法保存正文' },
+              '未能确认文档版本。可以继续编辑草稿，或使用下方的人格仓库。')
           : null,
         pendingPersona
           ? h(DirtyChoice, {
@@ -889,44 +936,24 @@ export function createContentPanels(React, uiDeps = {}) {
               onAction: resolvePendingPersona,
             })
           : null,
-        h('div', {
-          className: 'rpp-grid',
-          style: {
-            gridTemplateColumns: 'minmax(220px, 0.8fr) minmax(0, 1.8fr)',
-            alignItems: 'start',
-          },
-        },
-          h('div', { className: 'rpp-card rpp-surface', style: { minWidth: 0 } },
-            h(Field, { label: '搜索人格' },
-              h('input', {
-                type: 'search',
-                value: search,
-                placeholder: '名称、ID 或标签',
-                onChange: (event) => setSearch(event.target.value),
-                style: { width: '100%', boxSizing: 'border-box' },
-              })),
-            h('div', { className: 'rpp-row-between', style: { margin: '10px 0 8px' } },
-              h(Status, { tone: listTone }, listState.status === 'ready' ? `${personas.length} 个人格` : '人格清单状态未知'),
-              h(Button, {
-                variant: 'quiet',
-                onClick: loadList,
-              }, '重读')),
+        h('div', { className: 'rpp-split' },
+          h('aside', { className: 'rpp-card rpp-surface rpp-persona-picker' },
+            h('div', { className: 'rpp-row-between' },
+              h('h3', null, '人设列表'),
+              h(Status, { tone: listTone }, listState.status === 'ready' ? `${personas.length} 个` : listState.status === 'loading' ? '读取中' : '待刷新')),
+            h('input', {
+              type: 'search', className: 'rpp-input', 'aria-label': '搜索人格',
+              value: search, placeholder: '搜索名称、ID 或标签',
+              onChange: (event) => setSearch(event.target.value),
+            }),
             personas.length
-              ? h('div', { className: 'rpp-list', role: 'list' },
+              ? h('div', { className: 'rpp-content-options', role: 'group', 'aria-label': '选择人设' },
                   personas.map((persona) => h('button', {
                     key: persona.id,
                     type: 'button',
-                    role: 'listitem',
                     className: 'rpp-list-row',
                     'aria-current': persona.id === selectedId ? 'true' : undefined,
                     onClick: () => void requestDocument(persona.id),
-                    style: {
-                      width: '100%',
-                      textAlign: 'left',
-                      border: persona.id === selectedId
-                        ? '1px solid var(--rpp-accent)'
-                        : '1px solid transparent',
-                    },
                   },
                     h('span', { className: 'rpp-list-row-main' },
                       h('span', { className: 'rpp-list-row-title' }, persona.name || persona.label || persona.id),
@@ -934,25 +961,67 @@ export function createContentPanels(React, uiDeps = {}) {
                         [
                           persona.id,
                           Number(persona.chars) ? `${persona.chars} 字` : '',
-                          boundPersonaIds.has(String(persona.id)) ? '有会话绑定' : '',
+                          persona.id === listState.value?.current ? '全局默认' : '',
+                          bindChatId && current[bindChatId] === persona.id ? '当前会话使用'
+                            : boundPersonaIds.has(String(persona.id)) ? '已绑定会话' : '',
                         ].filter(Boolean).join(' · '))))))
               : h(Empty, { title: listState.status === 'loading' ? '正在读取人格清单' : '没有匹配的人格' },
                   listState.outcome ? messageOf(listState.outcome) : null)),
           h('div', { className: 'rpp-stack', style: { minWidth: 0 } },
+            h('div', { className: 'rpp-card rpp-surface rpp-binding' },
+              h('div', { className: 'rpp-row-between' },
+                h('h3', null, '人设绑定'),
+                h(Status, { tone: listTone },
+                  listState.status !== 'ready' ? '绑定待确认'
+                    : bindChatId && boundName ? `已绑定 · ${boundName}`
+                    : bindChatId ? `跟随全局 · ${globalName || '未知'}`
+                    : `全局默认 · ${globalName || '未知'}`)),
+              h('p', { className: 'rpp-note' }, '这里显示默认人设。临时选择优先，其次是成员专属、会话绑定和全局默认。'),
+              /^(guild|dm):/.test(bindChatId) ? h('p', { className: 'rpp-note' },
+                bindChatId.startsWith('dm:') ? '频道私信按发送者绑定。' :
+                  bindChatId.includes(':ch:') ? '仅绑定这个子频道。' : '整个频道共享这一绑定。',
+                '解除后，旧版按发送地址保存的绑定仍可生效。') : null,
+              h(Field, { label: '应用到', hint: bindChatId ? '只修改所选会话的绑定。' : '跟随全局默认的会话将使用所选人设。' },
+                h('select', {
+                  className: 'rpp-select',
+                  value: bindChatId,
+                  disabled: busy === 'bind' || busy === 'unbind',
+                  onChange: (event) => {
+                    setBindChatId(selectValue(event))
+                    setActionState(null)
+                  },
+                },
+                  h('option', { value: '' }, '全局默认'),
+                  bindChatId && !labels.has(bindChatId) ? h('option', { value: bindChatId }, bindChatId) : null,
+                  Array.from(labels, ([id, label]) => h('option', { key: id, value: id }, label)))),
+              h('div', { className: 'rpp-row' },
+                h(Button, {
+                  variant: 'primary',
+                  busy: busy === 'bind',
+                  disabled: !docState.id || docState.status !== 'ready' || busy === 'unbind'
+                    || docState.id === (bindChatId ? current[bindChatId] : listState.value?.current),
+                  onClick: bindSelected,
+                }, bindChatId ? `绑定「${selectedName}」` : `将「${selectedName}」设为全局默认`),
+                bindChatId ? h(Button, {
+                  disabled: busy === 'bind' || (listState.status === 'ready' && !boundName),
+                  busy: busy === 'unbind',
+                  onClick: unbindSelected,
+                }, '恢复跟随全局') : null)),
             h('div', { className: 'rpp-card rpp-surface' },
               h('div', { className: 'rpp-row-between', style: { marginBottom: 10 } },
                 h('div', null,
-                  h('div', { className: 'rpp-card-title' }, `${selectedName} · 人格文档`),
+                  h('h3', null, `${selectedName} · 人格文档`),
                   h('div', { className: 'rpp-note' },
-                    '这里修改的是人格正文，不会改变会话绑定。来源：/personas/read 与 /personas/save。')),
+                    '保存后，使用这个人设的会话都会采用新正文。')),
                 h(Status, { tone: documentStatus.tone }, documentStatus.label)),
               docState.status === 'error'
                 ? h(Notice, { tone: 'bad', title: '人格正文读取失败' }, messageOf(docState.outcome, '请重试'))
                 : h(Field, {
                     label: '人格正文',
-                    hint: docState.value ? `读取：${formatterDate(docState.outcome?.checkedAt || Date.now())}` : '',
+                    hint: docState.value ? `${docState.draft.length} 字符` : '',
                   },
                     h('textarea', {
+                      className: 'rpp-textarea rpp-persona-text',
                       value: docState.draft,
                       onChange: (event) => {
                         if (docRef.current.status !== 'ready' || !docRef.current.id) return
@@ -966,14 +1035,6 @@ export function createContentPanels(React, uiDeps = {}) {
                       },
                       spellCheck: false,
                       disabled: docState.status !== 'ready' || busy === 'document',
-                      style: {
-                        width: '100%',
-                        minHeight: 260,
-                        boxSizing: 'border-box',
-                        resize: 'vertical',
-                        fontFamily: 'Consolas, "Cascadia Mono", monospace',
-                        lineHeight: 1.55,
-                      },
                     })),
               h('div', { className: 'rpp-row', style: { marginTop: 10 } },
                 h(Button, {
@@ -988,42 +1049,15 @@ export function createContentPanels(React, uiDeps = {}) {
                   onClick: () => setDocState((previous) => ({ ...previous, draft: previous.baseline })),
                 }, '还原正文'))),
             h('div', { className: 'rpp-card rpp-surface' },
-              h('div', { className: 'rpp-card-title' }, '会话人格绑定'),
-              h('p', { className: 'rpp-note', style: { marginTop: 0 } },
-                '选择“全局”会改当前人格；选择具体会话只给该会话绑定，不会改写人格正文。'),
-              h(Field, { label: '绑定目标', hint: '来源：/chats；确定后调用 /personas/use。' },
-                h('select', {
-                  value: bindChatId,
-                  onChange: (event) => setBindChatId(selectValue(event)),
-                  style: { width: '100%' },
-                },
-                  h('option', { value: '' }, `全局当前人格（${listState.value?.globalName || listState.value?.current || '未知'}）`),
-                  chats.map((chat) => h('option', {
-                    key: chat.chatId,
-                    value: chat.chatId,
-                  }, `${chat.title || chat.chatId} · ${chat.kind || chat.relation || '会话'}${current[chat.chatId] ? ` · 已绑定 ${current[chat.chatId]}` : ''}`)))),
-              h('div', { className: 'rpp-row', style: { marginTop: 10 } },
-                h(Button, {
-                  variant: 'primary',
-                  busy: busy === 'bind',
-                  disabled: !docState.id,
-                  onClick: bindSelected,
-                }, bindChatId ? '绑定到所选会话' : '设为全局人格'),
-                h(Button, {
-                  disabled: !bindChatId || busy === 'unbind',
-                  busy: busy === 'unbind',
-                  onClick: unbindSelected,
-                }, '取消该会话绑定'))),
-            h('div', { className: 'rpp-card rpp-surface' },
               h('div', { className: 'rpp-row-between', style: { marginBottom: 9 } },
-                h('div', { className: 'rpp-card-title' }, '人格记忆作用范围'),
+                h('h3', null, '人格记忆作用范围'),
                 h(Status, { tone: scopeTone },
                   scopeState.status === 'ready' ? (scopeDraft.enabled ? '已启用' : '沿用原共享方式') : '未读取')),
               h(Notice, { tone: 'info', title: '只保存归属策略' },
-                scopeState.value?.note || '这里保存人格隔离策略；不会搬动或删除旧记忆。'),
+                scopeState.value?.note || '这里保存人格隔离策略，不会搬动或删除旧记忆。'),
               scopeState.status === 'ready' && !canSaveRevisionedResource(scopeState.value)
                 ? h(Notice, { tone: 'warn', title: '作用范围保存已锁定' },
-                    '当前宿主未返回作用范围与 byChat 账本的资源 revision，避免用旧的全量快照覆盖未知变更。请先使用完整旧版单页。')
+                    '未能确认当前归属策略。请刷新，或在下方的人格仓库中查看。')
                 : null,
               h('div', { className: 'rpp-grid', style: { marginTop: 10 } },
                 h(Field, { label: '启用人格隔离' },
@@ -1039,8 +1073,9 @@ export function createContentPanels(React, uiDeps = {}) {
                       setScopeDraft(nextScope)
                     },
                   })),
-                h(Field, { label: '旧记忆归属策略', hint: '策略列表由 /persona/scope 返回。' },
+                h(Field, { label: '旧记忆归属策略' },
                   h('select', {
+                    className: 'rpp-select',
                     value: scopeDraft.policy,
                     onChange: (event) => {
                       const nextScope = {
@@ -1050,15 +1085,15 @@ export function createContentPanels(React, uiDeps = {}) {
                       scopeDraftRef.current = nextScope
                       setScopeDraft(nextScope)
                     },
-                    style: { width: '100%' },
                   },
                     h('option', { value: '' }, '请选择策略'),
                     (scopeState.value?.policies || []).map((policy) => h('option', {
                       key: policy.id,
                       value: policy.id,
                     }, policy.label || policy.id)))),
-                h(Field, { label: '归属到哪个人格', hint: '策略为“归某一个人格”时由服务端再次校验。' },
+                h(Field, { label: '归属到哪个人格', hint: '选择归单个人格时生效。' },
                   h('select', {
+                    className: 'rpp-select',
                     value: scopeDraft.owner,
                     onChange: (event) => {
                       const nextScope = {
@@ -1068,7 +1103,6 @@ export function createContentPanels(React, uiDeps = {}) {
                       scopeDraftRef.current = nextScope
                       setScopeDraft(nextScope)
                     },
-                    style: { width: '100%' },
                   },
                     h('option', { value: '' }, '不指定'),
                     (scopeState.value?.personas || listState.value?.personas || []).map((persona) => h('option', {
@@ -1097,8 +1131,8 @@ export function createContentPanels(React, uiDeps = {}) {
         route,
         navigate,
         legacy,
-        title: '完整旧版人设与人格仓库单页',
-        description: '继续提供导入仓库、安装/恢复、分节润色、治理与低频操作；内容来自真实旧版业务组件。',
+        title: '人格仓库与高级管理',
+        description: '导入、恢复或分节润色人设。',
       }))
   }
 
@@ -1126,6 +1160,8 @@ export function createContentPanels(React, uiDeps = {}) {
     const [busy, setBusy] = React.useState('')
     const [actionState, setActionState] = React.useState(null)
     const [reloadToken, setReloadToken] = React.useState(0)
+    const [advancedDirty, setAdvancedDirty] = React.useState(false)
+    const saving = React.useRef(false)
     const summaryGeneration = React.useRef(0)
     const browseGeneration = React.useRef(0)
     const editorGeneration = React.useRef(0)
@@ -1159,7 +1195,7 @@ export function createContentPanels(React, uiDeps = {}) {
         const result = await readMemoryScopes(api, chatId)
         if (!mounted.current || generation !== summaryGeneration.current) return
         const value = payloadOf(result)
-        if (outcomeOf(result).kind === 'ok' && value) {
+        if (outcomeOf(result).kind === 'ok' && value && (!chatId || !value.chatId || value.chatId === chatId)) {
           setSummaryState({ status: 'ready', value, outcome: outcomeOf(result) })
           if (!chatId && value.chatId) setChatId(String(value.chatId))
         } else {
@@ -1196,7 +1232,9 @@ export function createContentPanels(React, uiDeps = {}) {
         const result = await browseMemory(api, snapshot)
         if (!mounted.current || !isCurrentGeneration(generation, browseGeneration.current)) return
         const value = payloadOf(result)
-        if (outcomeOf(result).kind === 'ok' && value) {
+        if (outcomeOf(result).kind === 'ok' && value && (!chatId || !value.chatId || value.chatId === chatId)) {
+          setSelectedItem(previous => previous && value.items?.find(item =>
+            item.id === previous.id && item.scope === previous.scope && item.kind === previous.kind) || null)
           setBrowseState({ status: 'ready', value, outcome: outcomeOf(result) })
         } else {
           setBrowseState((previous) => ({
@@ -1236,11 +1274,12 @@ export function createContentPanels(React, uiDeps = {}) {
     }, [loadBrowse, reloadToken])
 
     const openEditor = React.useCallback((mode, item = null) => {
+      if (saving.current) return
       const isFact = item?.kind === 'fact'
       if (mode === 'edit' && item && !isFact) {
         setActionState({
           tone: 'info',
-          message: '日记是历史原文，原生入口只读；作废等低频操作请在下方完整旧版单页处理。',
+          message: '日记原文只读。可在下方高级管理中作废记录。',
         })
         return
       }
@@ -1334,6 +1373,7 @@ export function createContentPanels(React, uiDeps = {}) {
     }, [api, chatId])
 
     const discardEditor = React.useCallback(async () => {
+      if (saving.current) return
       editorGeneration.current += 1
       editorRef.current = null
       setEditor(null)
@@ -1342,6 +1382,7 @@ export function createContentPanels(React, uiDeps = {}) {
     discardEditorRef.current = discardEditor
 
     const saveEditor = React.useCallback(async () => {
+      if (saving.current) return { kind: 'refused', message: '正在保存记忆，请稍候' }
       const current = editorRef.current
       if (!current?.mode) return outcomeOf({ ok: true, value: { saved: false } })
       if (!String(current.text || '').trim()) {
@@ -1350,18 +1391,27 @@ export function createContentPanels(React, uiDeps = {}) {
         return refused
       }
       if (!api) return { kind: 'unavailable', message: '服务尚未就绪' }
+      if (current.scope === 'chat' && current.chatId && current.chatId !== chatId) {
+        return { kind: 'refused', message: '会话已改变，请重新打开记忆。' }
+      }
+      if (current.scope === 'chat' && !current.chatId && !chatId) {
+        const message = '请选择会话，或将归属范围设为全局记忆。'
+        setActionState({ tone: 'warn', message })
+        return { kind: 'refused', message }
+      }
       if (current.mode === 'edit' && (
         current.status !== 'ready' || !canSaveRevisionedResource(current)
       )) {
         const refused = {
           kind: 'refused',
-          message: '尚未读取这条事实的独立 revision；为防止覆盖别处修改，草稿保留且保存已锁定',
+          message: '未能确认这条事实的版本。草稿已保留，请重新打开记录。',
         }
         setActionState({ tone: 'bad', message: refused.message })
         return refused
       }
       const generation = ++editorGeneration.current
       const captured = JSON.parse(JSON.stringify(current))
+      saving.current = true
       setBusy('editor')
       try {
         const common = {
@@ -1435,6 +1485,7 @@ export function createContentPanels(React, uiDeps = {}) {
         setActionState({ tone: 'bad', message: '保存结果未确认，记忆草稿仍保留' })
         return result
       } finally {
+        saving.current = false
         if (mounted.current && generation === editorGeneration.current) setBusy('')
       }
     }, [api, chatId])
@@ -1447,7 +1498,7 @@ export function createContentPanels(React, uiDeps = {}) {
         label: '记忆编辑',
         isDirty: () => {
           const current = editorRef.current
-          return Boolean(current?.mode)
+          return saving.current || Boolean(current?.mode)
             && memoryEditorFingerprint(current) !== memoryEditorFingerprint(current?.baseline)
         },
         save: () => saveEditorRef.current?.(),
@@ -1469,10 +1520,26 @@ export function createContentPanels(React, uiDeps = {}) {
     }, [editor?.mode, editorDirty])
 
     const performAction = React.useCallback(async (action) => {
-      if (!action) return
+      if (!action || saving.current) return
+      if (action.type === 'scope' && advancedDirty) return
+      if (action.type !== 'scope') {
+        const same = action.type === 'page' ? Number(action.offset) === offset
+          : String(action.query || '').trim() === appliedQuery && offset === 0
+        if (same) { setReloadToken(value => value + 1); return }
+        browseGeneration.current += 1
+        editorGeneration.current += 1
+        editorRef.current = null
+        setEditor(null)
+        setSelectedItem(null)
+        setBrowseState({ status: 'loading', value: null, outcome: null })
+      }
       if (action.type === 'scope') {
         summaryGeneration.current += 1
         browseGeneration.current += 1
+        editorGeneration.current += 1
+        setBrowseState({ status: 'loading', value: null, outcome: null })
+        setActionState(null)
+        setBusy('')
         setChatId(String(action.chatId || ''))
         setOffset(0)
         setSelectedItem(null)
@@ -1484,15 +1551,19 @@ export function createContentPanels(React, uiDeps = {}) {
       } else if (action.type === 'page') {
         setOffset(Math.max(0, Number(action.offset) || 0))
       }
-    }, [])
+    }, [advancedDirty, appliedQuery, offset])
 
     const requestAction = React.useCallback((action) => {
+      if (saving.current || (action.type === 'scope' && advancedDirty)) {
+        setActionState({ tone: 'warn', message: '请先完成记忆保存或放弃高级管理草稿。' })
+        return
+      }
       if (editorDirty) {
         setPendingAction(action)
         return
       }
       void performAction(action)
-    }, [editorDirty, performAction])
+    }, [advancedDirty, editorDirty, performAction])
 
     const resolvePendingAction = React.useCallback(async (choice) => {
       const action = pendingAction
@@ -1528,9 +1599,12 @@ export function createContentPanels(React, uiDeps = {}) {
     }, [dirtyForms, pendingAction, performAction])
 
     const chats = Array.isArray(summaryState.value?.chats) ? summaryState.value.chats : []
+    const labels = chatLabels(chats)
     const browseValue = browseState.value
-    const items = Array.isArray(browseValue?.items) ? browseValue.items : []
-    const scene = summaryState.value?.scene || null
+    const items = browseState.status === 'ready' && Array.isArray(browseValue?.items) ? browseValue.items : []
+    const scene = summaryState.value?.scene
+    const activeChatLabel = labels.get(chatId) || (scene?.chatId === chatId && scene.name) || chatId || '最近会话'
+    const editorChatLabel = labels.get(editor?.chatId) || editor?.chatId || activeChatLabel
     const total = Number(browseValue?.total) || 0
     const browseRange = browseState.status !== 'ready'
       ? '未读取'
@@ -1557,25 +1631,22 @@ export function createContentPanels(React, uiDeps = {}) {
 
     return h(Page, {
       title: '人设与记忆',
-      description: '原生入口按真实会话浏览、搜索和编辑记忆事实；日记原文保持只读，复杂清理与治理继续使用完整旧版单页。',
       actions: h('div', { className: 'rpp-row' },
         h(Status, { tone: summaryTone },
-          `记忆范围：${scene?.name || chatId || '尚未确定'}`),
+          `浏览范围 · ${activeChatLabel}`),
         h(Status, { tone: browseTone },
           editorDirty ? '草稿未保存' : browseState.status === 'ready' ? `${total} 条结果` : '结果状态未知')),
     },
-      h(ContentTabs, { page: 'memory', navigate }),
-      h(Section, {
-        index: '01',
-        title: '会话范围、搜索与记忆内容',
-        description: '范围清单来自 /memory?view=scopes，搜索和分页来自 /memory/browse；迟到响应不会覆盖当前范围。',
-        actions: h(Button, {
-          onClick: () => {
-            void loadSummary()
-            void loadBrowse()
-          },
-        }, '刷新'),
-      },
+      h('div', { className: 'rpp-content-workspace' },
+        h('div', { className: 'rpp-row-between' },
+          h(ContentTabs, { page: 'memory', navigate, chatId, routeScope: route?.scope }),
+          h(Button, {
+            icon: 'refresh',
+            onClick: () => {
+              void loadSummary()
+              void loadBrowse()
+            },
+          }, '刷新')),
         actionState
           ? h(Notice, { tone: actionState.tone }, actionState.message)
           : null,
@@ -1587,26 +1658,23 @@ export function createContentPanels(React, uiDeps = {}) {
             })
           : null,
         h('div', { className: 'rpp-card rpp-surface' },
-          h('div', { className: 'rpp-grid', style: { alignItems: 'end' } },
+          h('div', { className: 'rpp-grid', style: { alignItems: 'start' } },
             h(Field, {
-              label: '记忆范围',
-              hint: summaryState.outcome
-                ? `来源：/memory?view=scopes · 检查：${formatterDate(summaryState.outcome.checkedAt || Date.now())}`
-                : '来源：/memory?view=scopes',
+              label: '浏览哪个会话',
+              hint: '同时列出全局事实和所选会话的记录。',
             },
               h('select', {
+                className: 'rpp-select',
                 value: chatId,
+                disabled: advancedDirty || Boolean(busy),
                 onChange: (event) => requestAction({
                   type: 'scope',
                   chatId: selectValue(event),
                 }),
-                style: { width: '100%' },
               },
-                h('option', { value: '' }, '服务端当前/最近会话'),
-                chats.map((chat) => h('option', {
-                  key: chat.chatId,
-                  value: chat.chatId,
-                }, `${chat.title || chat.chatId} · ${chat.kind || chat.relation || '会话'}`)))),
+                h('option', { value: '' }, '最近会话'),
+                chatId && !labels.has(chatId) ? h('option', { value: chatId }, activeChatLabel) : null,
+                Array.from(labels, ([id, label]) => h('option', { key: id, value: id }, label)))),
             h(Field, { label: '搜索事实与日记' },
               h('form', {
                 className: 'rpp-row',
@@ -1616,6 +1684,7 @@ export function createContentPanels(React, uiDeps = {}) {
                 },
               },
                 h('input', {
+                  className: 'rpp-input',
                   type: 'search',
                   value: queryInput,
                   placeholder: '关键词',
@@ -1636,28 +1705,24 @@ export function createContentPanels(React, uiDeps = {}) {
             : null),
         h('div', {
           className: 'rpp-grid',
-          style: {
-            gridTemplateColumns: 'minmax(260px, 1fr) minmax(0, 1.2fr)',
-            alignItems: 'start',
-          },
+          style: { alignItems: 'start' },
         },
           h('div', { className: 'rpp-card rpp-surface' },
             h('div', { className: 'rpp-row-between', style: { marginBottom: 9 } },
-              h('div', { className: 'rpp-card-title' }, '浏览结果'),
+              h('h3', null, '浏览结果'),
               h(Status, { tone: browseTone },
                 browseRange)),
             items.length
-              ? h('div', { className: 'rpp-list', role: 'list' },
+              ? h('div', { className: 'rpp-content-options', role: 'group', 'aria-label': '选择记忆' },
                   items.map((item) => h('button', {
                     key: `${item.kind}:${item.id}:${item.scope || ''}`,
                     type: 'button',
-                    role: 'listitem',
                     className: 'rpp-list-row',
+                    'aria-current': selectedItem === item ? 'true' : undefined,
                     onClick: () => {
                       setSelectedItem(item)
                       setActionState(null)
                     },
-                    style: { width: '100%', textAlign: 'left' },
                   },
                     h('span', { className: 'rpp-list-row-main' },
                       h('span', { className: 'rpp-list-row-title' }, item.text || '(空内容)'),
@@ -1699,15 +1764,14 @@ export function createContentPanels(React, uiDeps = {}) {
               selectedItem
                 ? h(React.Fragment, null,
                     h('p', { style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, selectedItem.text),
-                    h(KeyValue, { rows: memoryDetailRows(selectedItem) }),
+                    h(KeyValue, { rows: memoryDetailRows(selectedItem, activeChatLabel) }),
                     h('div', { className: 'rpp-row', style: { marginTop: 10 } },
                       h(Button, {
                         variant: 'primary',
                         disabled: selectedItem.kind !== 'fact',
                         onClick: () => openEditor('edit', selectedItem),
                       }, selectedItem.kind === 'fact' ? '编辑这条事实' : '日记原文只读')))
-                : h(Empty, { title: '从左侧选择一条事实或日记' },
-                    '事实可编辑；日记是历史原文，原生入口不篡改。')),
+                : h(Empty, { title: '选择一条事实或日记查看详情' })),
             editor?.mode
               ? h('form', {
                   className: 'rpp-card rpp-surface',
@@ -1729,19 +1793,21 @@ export function createContentPanels(React, uiDeps = {}) {
                       ? '版本读取失败'
                       : editor.status === 'loading'
                         ? '正在读取最新版本'
-                        : editorDirty ? '有未保存修改' : '已载入最新版本')),
+                        : editorDirty ? '有未保存修改' : editor.mode === 'add' ? '待填写' : '已载入最新版本')),
                   editor.status !== 'ready'
                     ? h(Notice, {
                         tone: editor.status === 'error' ? 'bad' : 'info',
-                        title: editor.status === 'error' ? '保存已锁定' : '正在保护并发修改',
+                        title: editor.status === 'error' ? '暂时无法保存' : '正在读取记忆',
                       },
                       editor.status === 'error'
-                        ? '没有取得这条事实的 revision；关闭后重试，当前内容不会被静默写入。'
-                        : '正在从 /memory/fact 读取资源 revision，读取完成前正文不可编辑。')
+                        ? '未能确认最新内容。请关闭后重新打开这条记录。'
+                        : '读到最新内容后即可编辑。')
                     : h('div', { className: 'rpp-note' },
-                        `来源：/memory/fact · 检查：${formatterDate(editor.outcome?.checkedAt || Date.now())}`),
+                        editor.scope === 'global' ? '保存到全局记忆，各会话共用。'
+                          : editor.chatId || chatId ? `保存到：${editorChatLabel}` : '请选择会话，或将归属范围设为全局记忆。'),
                   h(Field, { label: '记忆正文' },
                     h('textarea', {
+                      className: 'rpp-textarea',
                       value: editor.text,
                       onChange: (event) => {
                         if (!editorReady || busy === 'editor') return
@@ -1751,16 +1817,11 @@ export function createContentPanels(React, uiDeps = {}) {
                         }))
                       },
                       disabled: !editorReady || busy === 'editor',
-                      style: {
-                        width: '100%',
-                        minHeight: 126,
-                        boxSizing: 'border-box',
-                        resize: 'vertical',
-                      },
                     })),
                   h('div', { className: 'rpp-grid', style: { marginTop: 9 } },
                     h(Field, { label: '归属范围' },
                       h('select', {
+                        className: 'rpp-select',
                         value: editor.scope,
                         onChange: (event) => {
                           if (!editorReady || busy === 'editor') return
@@ -1770,12 +1831,12 @@ export function createContentPanels(React, uiDeps = {}) {
                           }))
                         },
                         disabled: !editorReady || busy === 'editor',
-                        style: { width: '100%' },
                       },
-                        h('option', { value: 'chat' }, '当前会话'),
+                        h('option', { value: 'chat', disabled: !editor.chatId && !chatId }, editor.chatId || chatId ? editorChatLabel : '待选择会话'),
                         h('option', { value: 'global' }, '全局记忆'))),
-                    h(Field, { label: '记忆档', hint: '服务端接受 short / long / core。' },
+                    h(Field, { label: '记忆档' },
                       h('select', {
+                        className: 'rpp-select',
                         value: editor.tier,
                         onChange: (event) => {
                           if (!editorReady || busy === 'editor') return
@@ -1785,14 +1846,14 @@ export function createContentPanels(React, uiDeps = {}) {
                           }))
                         },
                         disabled: !editorReady || busy === 'editor',
-                        style: { width: '100%' },
                       },
                         MEMORY_TIERS.map((tier) => h('option', {
                           key: tier.id,
                           value: tier.id,
                         }, tier.label)))),
-                    h(Field, { label: '重要度（可选）', hint: '来源字段：importance / pin。' },
+                    h(Field, { label: '重要度（可选）' },
                       h('input', {
+                        className: 'rpp-input',
                         type: 'number',
                         value: editor.importance,
                         onChange: (event) => {
@@ -1803,22 +1864,18 @@ export function createContentPanels(React, uiDeps = {}) {
                           }))
                         },
                         disabled: !editorReady || busy === 'editor',
-                        style: { width: '100%', boxSizing: 'border-box' },
                       }))),
                   h('div', { className: 'rpp-row', style: { marginTop: 10 } },
                     h(Button, {
                       type: 'submit',
                       variant: 'primary',
                       busy: busy === 'editor',
-                      disabled: !editorReady || !editorDirty,
+                      disabled: !editorReady || !editorDirty || (editor.scope === 'chat' && !editor.chatId && !chatId),
                     }, editor.mode === 'edit' ? '保存修改' : '添加记忆'),
                     h(Button, {
                       variant: 'quiet',
-                      onClick: () => {
-                        editorGeneration.current += 1
-                        editorRef.current = null
-                        setEditor(null)
-                      },
+                      disabled: busy === 'editor',
+                      onClick: discardEditor,
                     }, '放弃草稿')))
               : null)),
       ),
@@ -1827,8 +1884,13 @@ export function createContentPanels(React, uiDeps = {}) {
         route,
         navigate,
         legacy,
-        title: '完整旧版记忆单页',
-        description: '继续提供记忆星图、批量整理、复习、归档、继承与按人遗忘；所有操作由原业务组件调用真实服务。',
+        memoryScope: {
+          chatId, dirtyForms, locked: editorDirty || Boolean(busy),
+          choose: id => requestAction({ type: 'scope', chatId: id }),
+          onDirtyChange: setAdvancedDirty,
+        },
+        title: '记忆高级管理',
+        description: '查看记忆星图，批量整理、复习或归档记忆。',
       }))
   }
 

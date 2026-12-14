@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url'
 import { describe, expect, it, vi } from 'vitest'
 import { boot, composeEntries, loadOptionalPatches, loadOverlayPatches, renderConfigDump } from '@deepseek-ai/dsh-app-boot'
 import type { EntryOptions } from '@deepseek-ai/cordis-plugin-loader'
-import { applyRoostProfileDefaults } from '../src/project-manager.ts'
+import { applyRoostProfileDefaults, installationWorkspaces } from '../src/project-manager.ts'
 import {
   bootstrapDesktopProduct,
   desktopAboutVersion,
@@ -583,6 +583,27 @@ describe('Roost profile defaults and migration', () => {
     }
   })
 
+  it('probes the installation, quotes a new workspace path and keeps previously recorded profiles', () => {
+    const base = mkdtempSync(join(tmpdir(), 'Roost # 工作区-'))
+    try {
+      const root = installationWorkspaces(base)
+      expect(root).toBe(join(base, 'workspaces'))
+      expect(readdirSync(root!)).toEqual([])
+      const profile = join(base, 'profile')
+      mkdirSync(profile)
+      applyRoostProfileDefaults(profile, root)
+      const patch = join(profile, 'cordis.patch.yml')
+      const config = loadOptionalPatches('desktop-product: roost', patch)?.find(row => row.id === 'workspace-controller')
+      expect(config?.config).toEqual({ documentsDirectory: root })
+      const content = readFileSync(patch, 'utf8')
+      expect(applyRoostProfileDefaults(profile, join(base, 'another'))).toBe(false)
+      expect(readFileSync(patch, 'utf8')).toBe(content)
+      writeFileSync(join(root!, 'Roost-QQ'), 'occupied')
+      expect(installationWorkspaces(base)).toBeUndefined()
+      expect(readFileSync(join(root!, 'Roost-QQ'), 'utf8')).toBe('occupied')
+    } finally { rmSync(base, { recursive: true, force: true }) }
+  })
+
   it('preserves an explicit workspace-controller config while recording the skipped default', () => {
     const profile = temporaryProfile()
     try {
@@ -615,13 +636,15 @@ describe('Roost profile defaults and migration', () => {
     }
   })
 
-  it('loads the managed workspace root and drives WorkspaceController through the real Loader', async () => {
+  it.each([false, true])('loads the managed workspace through the real Loader (installation=%s)', async (installed) => {
     const profile = mkdtempSync(join(process.cwd(), '.roost-product-workspace-loader-'))
     try {
       const dshHome = join(profile, 'E-drive', 'dsh-home')
       vi.stubEnv('DSH_HOME', dshHome)
       writeFileSync(join(profile, 'cordis.patch.yml'), '[]\n')
-      expect(applyRoostProfileDefaults(profile)).toBe(true)
+      const workspaceRoot = installed ? installationWorkspaces(profile) : undefined
+      if (installed) expect(workspaceRoot).toBe(join(profile, 'workspaces'))
+      expect(applyRoostProfileDefaults(profile, workspaceRoot)).toBe(true)
 
       const patches = loadOptionalPatches('roost-product-test', join(profile, 'cordis.patch.yml'))
       if (patches === undefined) throw new Error('test profile patches were not loaded')
@@ -634,7 +657,7 @@ describe('Roost profile defaults and migration', () => {
       const configured = composeEntries([controllerBase, patches])
         .find(entry => entry.id === 'workspace-controller')
       expect(configured?.config).toEqual({
-        documentsDirectory: { __jsExpr: "dshHomePath('workspaces')" },
+        documentsDirectory: workspaceRoot ?? { __jsExpr: "dshHomePath('workspaces')" },
       })
 
       const basePath = join(profile, 'base.yml')
@@ -670,7 +693,7 @@ describe('Roost profile defaults and migration', () => {
         })
         await ctx.workspaceController.initializeDefault(new AbortController().signal)
 
-        const expected = join(dshHome, 'workspaces', 'deepseek-harness', 'default-workspace')
+        const expected = join(workspaceRoot ?? join(dshHome, 'workspaces'), 'deepseek-harness', 'default-workspace')
         expect(resolvedDirectory).toBe(expected)
         expect(existsSync(expected)).toBe(true)
       } finally {

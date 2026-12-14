@@ -11,6 +11,9 @@ Var dshDirectoryDestination
 Var dshRestoreError
 Var dshDirectoryLogDirectory
 Var dshRecoveryStopped
+!ifdef ROOST_DESKTOP_MANUAL_PRODUCT
+  Var roostWorkspaceMoved
+!endif
 
 ; MoveFileEx preserves the destination and exposes the Windows error before rollback changes it.
 ; Open files inside a directory can make its rename return access denied (5).
@@ -110,6 +113,9 @@ Var dshRecoveryStopped
   StrCpy $dshDirectoryError 0
   StrCpy $dshRestoreError 0
   StrCpy $dshRecoveryStopped ""
+  !ifdef ROOST_DESKTOP_MANUAL_PRODUCT
+    StrCpy $roostWorkspaceMoved ""
+  !endif
   ClearErrors
   CreateDirectory $dshNewDirectory
   ${If} ${Errors}
@@ -147,6 +153,17 @@ FunctionEnd
 ; Only directories created or renamed by this installer are removed during rollback.
 Function dshRollbackDirectories
   SetOutPath $PLUGINSDIR
+  !ifdef ROOST_DESKTOP_MANUAL_PRODUCT
+    ${If} $roostWorkspaceMoved == "1"
+      !insertmacro dshDirectoryOperation "$dshFinalDirectory\workspaces" "$dshOldDirectory\workspaces" $dshRestoreError "restore-workspaces"
+      ${If} $dshRestoreError != 0
+        ; Both trees must survive a failed restoration.
+        StrCpy $dshRecoveryStopped "1"
+        Return
+      ${EndIf}
+      StrCpy $roostWorkspaceMoved ""
+    ${EndIf}
+  !endif
   ${If} $dshNewMoved == "1"
     RMDir /r "\\?\$dshFinalDirectory"
     StrCpy $dshNewMoved ""
@@ -208,6 +225,30 @@ Function dshPromoteDirectories
     Return
   ${EndIf}
   StrCpy $dshNewMoved "1"
+  !ifdef ROOST_DESKTOP_MANUAL_PRODUCT
+    ${If} $dshOldMoved == "1"
+      StrCpy $dshDirectorySource "$dshOldDirectory\workspaces"
+      StrCpy $dshDirectoryDestination "$dshFinalDirectory\workspaces"
+      System::Call 'kernel32::GetFileAttributesW(w "$dshDirectorySource") i.r0 ?e'
+      Pop $dshDirectoryError
+      ${If} $0 != -1
+        ; A same-volume rename never merges with or replaces a destination.
+        !insertmacro dshDirectoryOperation "$dshDirectorySource" "$dshDirectoryDestination" $dshDirectoryError "preserve-workspaces"
+        ${If} $dshDirectoryError == 0
+          StrCpy $roostWorkspaceMoved "1"
+        ${EndIf}
+      ${ElseIf} $dshDirectoryError == 2
+      ${OrIf} $dshDirectoryError == 3
+        StrCpy $dshDirectoryError 0
+      ${EndIf}
+      ${If} $dshDirectoryError != 0
+        Call dshRollbackDirectories
+        !insertmacro dshReportDirectoryFailure
+        SetErrors
+        Return
+      ${EndIf}
+    ${EndIf}
+  !endif
   SetOutPath $dshFinalDirectory
   !ifmacrodef InstallerPublishStage
     !insertmacro InstallerPublishStage 3
@@ -216,6 +257,9 @@ Function dshPromoteDirectories
 FunctionEnd
 
 !macro dshFinishDirectories
+  !ifdef ROOST_DESKTOP_MANUAL_PRODUCT
+    StrCpy $roostWorkspaceMoved ""
+  !endif
   StrCpy $dshNewMoved ""
   ${If} $dshOldMoved == "1"
     RMDir /r "\\?\$dshOldDirectory"

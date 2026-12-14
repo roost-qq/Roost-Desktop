@@ -1,3 +1,4 @@
+import { modelCredentialIssue } from '../../../src/desktop-status.js'
 import { createUi, messageOf, outcomeOf, payloadOf } from './ui.js'
 
 function keyOf(selection) {
@@ -526,6 +527,8 @@ export function createModelPanel(React, uiDeps = {}) {
     const effective = keyOf(info?.effective) ? info.effective : defaultBaseline || info?.global || null
     const inheritedSelection = keyOf(info?.global) ? info.global : !defaultBaseline ? effective : null
     const draftTarget = currentSelection || inheritedSelection
+    const draftIssue = modelCredentialIssue(info, draftTarget)
+    const effectiveIssue = modelCredentialIssue(info, effective)
     const effectiveKey = keyOf(effective)
     const effectiveCapability = catalog.list.find((item) => keyOf(item) === effectiveKey) || null
     const modelRevision = String(info?.revision || '')
@@ -665,6 +668,11 @@ export function createModelPanel(React, uiDeps = {}) {
           baselineSelection: defaultBaseline,
           effortEdited: effortDirty,
         })
+      const issue = modelCredentialIssue(info, selection)
+      if (issue) {
+        setError(issue)
+        return null
+      }
       if (row) {
         const rowKey = keyOf(selection)
         if (!rowKey) {
@@ -890,6 +898,11 @@ export function createModelPanel(React, uiDeps = {}) {
         return Promise.resolve(null)
       }
       const selection = splitKey(kindValue)
+      const issue = modelCredentialIssue(info, selection)
+      if (issue) {
+        setError(issue)
+        return Promise.resolve(null)
+      }
       const savedScope = kindScope
       return perform(
         'kind',
@@ -920,6 +933,11 @@ export function createModelPanel(React, uiDeps = {}) {
       }
       const savedChatId = chatId
       const body = chatModelSetBody(chats, savedChatId, chatValue)
+      const issue = modelCredentialIssue(info, body)
+      if (issue) {
+        setError(issue)
+        return Promise.resolve(null)
+      }
       return perform(
         'chat',
         () => api.models.setVersioned(body, modelRevision, {
@@ -957,6 +975,11 @@ export function createModelPanel(React, uiDeps = {}) {
         || (keyOf(draftTarget) ? draftTarget : null)
       if (!target) {
         setError('没有可测试的模型')
+        return
+      }
+      const issue = modelCredentialIssue(info, target)
+      if (issue) {
+        setError(issue)
         return
       }
       const testedEffort = String(effortOverride || displayEffort || '')
@@ -1160,6 +1183,7 @@ export function createModelPanel(React, uiDeps = {}) {
       if (!keyOf(draftTarget)) {
         return { ok: false, message: '请先配置供应商并选择模型，或暂时跳过这一步。' }
       }
+      if (draftIssue) return { ok: false, message: draftIssue }
       if (!defaultDirty) return { ok: true }
       const saved = await saveDefault()
       return saved
@@ -1317,8 +1341,8 @@ export function createModelPanel(React, uiDeps = {}) {
           h('div', { className: 'rpp-divider' }),
           h('div', { className: 'rpp-row' },
             h(Status, {
-              tone: effectiveKey ? 'good' : 'warn',
-            }, effectiveKey ? '有可解析的生效模型' : '尚无生效模型'),
+              tone: effectiveKey && !effectiveIssue ? 'good' : 'warn',
+            }, effectiveIssue ? '模型凭据未配置' : effectiveKey ? '有可解析的生效模型' : '尚无生效模型'),
             effectiveCapability
               ? h(Status, { tone: 'info' }, effortHint(effectiveCapability))
               : h(Status, { tone: 'unknown' }, '能力信息暂未读取'))) : null,
@@ -1330,6 +1354,9 @@ export function createModelPanel(React, uiDeps = {}) {
           : '仅保存 Roost 选择。关闭 DSH 供应商设置后会自动更新目录。',
       },
         h('div', { className: 'rpp-surface rpp-card rpp-stack' },
+          draftIssue
+            ? h(Notice, { tone: 'warn', title: '请先配置模型凭据' }, draftIssue)
+            : null,
           catalog.error
             ? h(Notice, { tone: 'warn', title: '模型目录暂不可用' }, catalog.error)
             : null,
@@ -1381,6 +1408,7 @@ export function createModelPanel(React, uiDeps = {}) {
               busy: busy === 'default',
               disabled: modelWritesBlocked
                 || Boolean(busy)
+                || Boolean(currentSelection && draftIssue)
                 || !defaultDirty
                 || Boolean(rowDefaultBusyKey)
                 || Boolean(pendingDefaultRow),
@@ -1393,7 +1421,7 @@ export function createModelPanel(React, uiDeps = {}) {
             }, globalEffortDirty ? '保存全局思考强度' : '全局思考强度未修改') : null,
             h(Button, {
               busy: busy === 'test' && testingFingerprint === currentTargetFingerprint,
-              disabled: Boolean(busy) || !keyOf(draftTarget) || loadBusy,
+              disabled: Boolean(busy) || Boolean(draftIssue) || !keyOf(draftTarget) || loadBusy,
               title: '会真实请求模型，可能消耗少量额度；只验证连通，不验证思考强度',
               onClick: () => testSelection(null, effortValue || inheritedEffort),
             }, '连通测试当前模型（可能计费）')),
