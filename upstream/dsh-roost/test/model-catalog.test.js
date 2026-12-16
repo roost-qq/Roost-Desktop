@@ -15,7 +15,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-import { createModelCatalog, pingModel } from '../src/model-catalog.js';
+import { createModelCatalog, modelTestFailure, pingModel } from '../src/model-catalog.js';
 
 /** 假宿主：按 provider 名单吐模型，能力按 `provider::model` 查表 */
 function fakeLlm({ providers = ['p1'], models = {}, infos = {}, fail = [] } = {}) {
@@ -208,6 +208,71 @@ test('测速：流里报错要抛出来，参数缺失 / 宿主没 stream 也不
 
   await assert.rejects(() => pingModel(() => ({}), { provider: 'p1', model: 'm1' }), /llm\.stream/);
   await assert.rejects(() => pingModel(() => failing, { provider: '', model: 'm1' }), /provider/);
+});
+
+test('测速保留结构化错误信息，403 与凭证失效分开处理', async () => {
+  const requestId = '01111111-2222-4333-8444-555555555555';
+  const failure = { code: 'AUTH', status: 403, requestId, message: 'private-provider-message' };
+  const llm = { async *stream() { yield { type: 'finish', reason: { kind: 'error', failure } }; } };
+  await assert.rejects(pingModel(() => llm, { provider: 'deepseek-official', model: 'test' }), error => {
+    assert.equal(error.code, 'AUTH');
+    assert.equal(error.status, 403);
+    assert.equal(error.requestId, requestId);
+    const result = modelTestFailure(error, 'deepseek-official');
+    assert.equal(result.code, 'MODEL_FORBIDDEN');
+    assert.equal(result.requestId, requestId);
+    assert.match(result.message, /有权/);
+    assert.doesNotMatch(result.message, /private-provider-message|密钥无效/);
+    return true;
+  });
+});
+
+test('模型测试只返回受控错误码和建议，不透传供应商原文与不安全请求编号', () => {
+  const sample = 'https://invalid.example/secret mock-secret';
+  for (const [fields, code] of [
+    [{ code: 'AUTH' }, 'MODEL_AUTH'],
+    [{ code: 'INVALID_CREDENTIAL' }, 'MODEL_AUTH'],
+    [{ code: 'ACCOUNT_TOKEN_INVALID' }, 'MODEL_AUTH'],
+    [{ code: 'ACCOUNT_SIGN_IN_REQUIRED' }, 'MISSING_CREDENTIAL'],
+    [{ code: 'MISSING_CREDENTIAL' }, 'MISSING_CREDENTIAL'],
+    [{ status: 401 }, 'MODEL_AUTH'],
+    [{ status: 403 }, 'MODEL_FORBIDDEN'],
+    [{ status: 402 }, 'MODEL_QUOTA'],
+    [{ code: 'QUOTA' }, 'MODEL_QUOTA'],
+    [{ code: 'ACCOUNT_QUOTA' }, 'MODEL_QUOTA'],
+    [{ status: 429 }, 'MODEL_RATE_LIMIT'],
+    [{ code: 'RATE_LIMIT' }, 'MODEL_RATE_LIMIT'],
+    [{ status: 503 }, 'MODEL_UNAVAILABLE'],
+    [{ code: 'TRANSPORT' }, 'MODEL_UNAVAILABLE'],
+    [{ code: 'TIMEOUT' }, 'MODEL_UNAVAILABLE'],
+    [{ code: 'MOCK_UNKNOWN_CODE' }, 'MODEL_TEST_FAILED'],
+  ]) {
+    const result = modelTestFailure({ failure: { ...fields, message: sample, requestId: sample } }, 'custom');
+    assert.deepEqual(Object.keys(result).sort(), ['code', 'message', 'ok']);
+    assert.equal(result.ok, false);
+    assert.equal(result.code, code);
+    assert.doesNotMatch(JSON.stringify(result), /invalid\.example|mock-secret|MOCK_UNKNOWN_CODE/);
+  }
+  assert.match(modelTestFailure({ code: 'AUTH' }, 'deepseek-account').message, /重新登录/);
+  assert.match(modelTestFailure({ code: 'AUTH' }, 'deepseek-official').message, /更新 API Key/);
+  assert.doesNotMatch(modelTestFailure({ code: 'AUTH' }, 'custom').message, /DeepSeek/);
+});
+
+test('旧版纯文本鉴权错误仅提取标准 UUID，取消的流不能报告连通', async () => {
+  const id = '01111111-2222-4333-8444-555555555555';
+  const text = 'Authentication Fails, Your api key: mock-secret is invalid (request_id: ' + id + ')';
+  const result = modelTestFailure(new Error(text), 'deepseek-official');
+  assert.equal(result.code, 'MODEL_AUTH');
+  assert.equal(result.requestId, id);
+  assert.doesNotMatch(result.message, /mock-secret|Authentication/);
+  for (const requestId of ['sk-mock-secret', id + '/path', id + '\nX-Test: bad', 'https://invalid.example/' + id]) {
+    assert.equal(modelTestFailure({ message: text, requestId }).requestId, undefined);
+    assert.equal(modelTestFailure(new Error(text.replace(id, requestId))).requestId, undefined);
+  }
+  const llm = { async *stream() {
+    yield { type: 'finish', reason: { kind: 'aborted', failure: { code: 'ABORTED' } } };
+  } };
+  await assert.rejects(pingModel(() => llm, { provider: 'custom', model: 'test' }), { code: 'ABORTED' });
 });
 
 test('接线：quick 有 model.list / model.ping，且按聊天改不会被当成改全部', () => {

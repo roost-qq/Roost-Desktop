@@ -56,6 +56,41 @@ export function isDesktopSessionRequest(headers) {
 
 const pendingSessions = new WeakMap();
 
+/**
+ * A saved local port can now belong to another Roost installation. Only the
+ * owned child's authenticated panel can tell us which host port was bound.
+ * Keep the resolved address in memory, never overwrite the saved pairing.
+ */
+export function createDesktopHostTarget(setup, config) {
+  let target = null;
+  let revision = 0;
+  const local = () => {
+    try {
+      const url = new URL(config().url);
+      return url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
+    } catch { return false; }
+  };
+  const current = () => {
+    if (!local()) return config().url || '';
+    if (!target || target.generation !== setup.desktopChildGeneration()) return '';
+    return target.url;
+  };
+  async function discover() {
+    const request = ++revision;
+    target = null;
+    const generation = setup.desktopChildGeneration();
+    if (generation == null || !config().enabled || !config().token) return false;
+    const host = await setup.api('/api/host', { signal: AbortSignal.timeout(3500) });
+    const port = host?.state?.port;
+    if (request !== revision || generation !== setup.desktopChildGeneration()
+      || !host?.cfg?.enabled || !host.cfg.tokenSet || host.state?.state !== 'running'
+      || !Number.isInteger(port) || port <= 0 || port > 65535) return false;
+    target = { generation, url: 'http://127.0.0.1:' + port };
+    return true;
+  }
+  return { local, current, discover };
+}
+
 /** Request the current short-lived session and bound port on the owned Roost child pipe. */
 export function readDesktopPanelSession(child) {
   if (!child?.connected) return Promise.reject(new Error('受管面板的进程通道不可用'));

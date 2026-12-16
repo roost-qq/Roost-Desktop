@@ -157,6 +157,8 @@ export function createModelCatalog({ getLlm = () => null, log = () => {}, now = 
   };
 }
 
+export { modelFailureCode, modelTestFailure } from './desktop-status.js';
+
 /**
  * 测速：真问一次模型，看它回一句话要多久。
  *
@@ -170,7 +172,9 @@ export function createModelCatalog({ getLlm = () => null, log = () => {}, now = 
  */
 export async function pingModel(getLlm, { provider, model } = {}) {
   const llm = getLlm();
-  if (!llm || typeof llm.stream !== 'function') throw new Error('宿主没有暴露 llm.stream，测不了速');
+  if (!llm || typeof llm.stream !== 'function') {
+    throw Object.assign(new Error('宿主没有暴露 llm.stream，测不了速'), { code: 'NO_ADAPTER' });
+  }
   const p = String(provider || '').trim();
   const m = String(model || '').trim();
   if (!p || !m) throw new Error('要 provider 和 model');
@@ -194,10 +198,12 @@ export async function pingModel(getLlm, { provider, model } = {}) {
   for await (const chunk of stream) {
     if (!chunk) continue;
     if (chunk.type === 'text-delta') out += String(chunk.text ?? '');
-    if (chunk.type === 'finish' && chunk.reason && chunk.reason.kind === 'error') {
+    if (chunk.type === 'finish' && ['error', 'aborted'].includes(chunk.reason?.kind)) {
       const f = chunk.reason.failure || {};
       const error = new Error(`模型报错：${f.message || f.code || '未知'}`);
       if (f.code) error.code = f.code;
+      if (f.status) error.status = f.status;
+      if (f.requestId) error.requestId = f.requestId;
       throw error;
     }
   }

@@ -46,8 +46,10 @@ function isLegacyRoost(e) {
  * @param {(patch:object)=>void} o.setCfg
  * @param {(m:string)=>void} [o.log]
  * @param {() => Promise<object>} [o.ensureWs] 顺带确保 ws 可选依赖（失败不阻塞）
+ * @param {() => string} [o.directUrl] 当前进程确认的直连地址
+ * @param {() => boolean} [o.subscribed] 本客户端是否已收到本次连接的欢迎帧
  */
-export function createPairing({ setup, cfgOf, setCfg, log = () => {}, ensureWs = null }) {
+export function createPairing({ setup, cfgOf, setCfg, log = () => {}, ensureWs = null, directUrl, subscribed }) {
   const selfCfg = () => cfgOf()?.roostHost ?? {};
   const channelCfg = () => cfgOf()?.channel ?? {};
 
@@ -107,6 +109,7 @@ export function createPairing({ setup, cfgOf, setCfg, log = () => {}, ensureWs =
     }
 
     const self = selfCfg();
+    const active = subscribed?.();
     const roost = {
       installed: Boolean(detect?.installed),
       running: Boolean(detect?.running),
@@ -132,8 +135,11 @@ export function createPairing({ setup, cfgOf, setCfg, log = () => {}, ensureWs =
       step = 'no-panel'; text = `连不上 Roost 面板：${hostError}`;
     } else if (host && !host.enabled) {
       step = 'no-host'; text = '外接协议没开，点下面一键开启';
-    } else if (!String(self.url || '').trim() || !String(self.token || '').trim()) {
+    } else if (!self.enabled || !String(self.url || '').trim() || !String(self.token || '').trim()) {
       step = 'no-self'; text = 'Roost 那边开了，但这边还没配对，点下面一键配对';
+    } else if (active === false) {
+      step = 'not-subscribed';
+      text = '已保存配对，但桌面端尚未接通消息。请稍后重试，仍未连接时重新配对。';
     }
 
     return {
@@ -145,7 +151,8 @@ export function createPairing({ setup, cfgOf, setCfg, log = () => {}, ensureWs =
       legacy,
       self: {
         enabled: Boolean(self.enabled),
-        url: String(self.url ?? ''),
+        url: String(directUrl ? directUrl() : self.url ?? ''),
+        ...(active === undefined ? {} : { subscribed: active }),
         tokenSet: Boolean(self.token),
         channel: 'roost',
       },
@@ -316,14 +323,16 @@ export function createPairing({ setup, cfgOf, setCfg, log = () => {}, ensureWs =
    * 老版本框架没有这个端点 → `stream = null`，如实返回「自检不了」，不假装通过。
    */
   async function test() {
-    const url = String(selfCfg().url ?? '').trim().replace(/\/+$/, '');
+    const url = String(directUrl ? directUrl() : selfCfg().url ?? '').trim().replace(/\/+$/, '');
     const token = String(selfCfg().token ?? '').trim();
+    if (!url && directUrl && selfCfg().url) throw new Error('尚未接通当前 Roost 的消息服务。请确认服务已启动，稍后重试。');
     if (!url) throw new Error('还没配对（缺地址）');
     const t0 = Date.now();
     let res;
     try {
       res = await fetch(`${url}/rpc`, {
         method: 'POST',
+        redirect: 'error',
         headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
         body: JSON.stringify({ id: 'pair-test', method: 'system.ping', params: {} }),
         signal: AbortSignal.timeout(5000),
@@ -350,7 +359,7 @@ export function createPairing({ setup, cfgOf, setCfg, log = () => {}, ensureWs =
       const hj = await hr.json().catch(() => null);
       if (hj && typeof hj === 'object' && 'connections' in hj) {
         const n = Number(hj.connections) || 0;
-        stream = { ok: n > 0, connections: n };
+        stream = { ok: n > 0 && (!subscribed || (subscribed() && (!directUrl || directUrl() === url))), connections: n };
       }
     } catch {
       /* 老版本没有 /health，或者刚好在重启：保持 null */

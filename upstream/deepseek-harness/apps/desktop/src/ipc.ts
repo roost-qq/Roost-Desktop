@@ -10,6 +10,9 @@ import type { DesktopFileDrag } from '@deepseek-ai/dsh-util-file-drag'
 import type { SharedTextureClientExport } from '@deepseek-ai/dsh-shared-texture/types'
 import type { DesktopProductMetadata } from './desktop-product-metadata.ts'
 
+/** Only the product's own startup entry can be switched. Windows may disable it independently. */
+export type LoginItemState = 'on' | 'off' | 'blocked' | 'conflict' | 'unsupported'
+
 /** IPC channel names kept private to the desktop application bundle. */
 export const DESKTOP_IPC = {
   fileSave: 'dsh-desktop:file-save',
@@ -35,6 +38,8 @@ export const DESKTOP_IPC = {
   fileDragRelease: 'dsh-desktop:file-drag-release',
   deviceInfo: 'dsh-desktop:device-info',
   productMetadata: 'dsh-desktop:product-metadata',
+  loginItemGet: 'roost-desktop:login-item-get',
+  loginItemSet: 'roost-desktop:login-item-set',
   rendererLeaveRequest: 'dsh-desktop:renderer-leave-request',
   rendererLeaveResponse: 'dsh-desktop:renderer-leave-response',
   localeBootstrap: 'dsh-desktop:locale-bootstrap',
@@ -128,6 +133,11 @@ export interface DshDesktopProductApi {
   deviceInfo(): Promise<string>
   /** Serialization-safe product identity; no paths, credentials, or lifecycle controls. */
   productMetadata(): Promise<DesktopProductMetadata>
+  /** Per-user login startup. Both methods return the state read back from Windows. */
+  readonly loginItem: {
+    get(): Promise<LoginItemState>
+    set(enabled: boolean): Promise<LoginItemState>
+  }
   /** Dirty-state gate for a true quit; hides and renderer closes never emit it. */
   readonly rendererLeave: DshDesktopRendererLeaveApi
   /**

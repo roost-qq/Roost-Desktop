@@ -14,11 +14,54 @@ import { loadConfig, saveConfig } from '../src/config.js';
 import { readDesktopComponentUpdates } from '../src/desktop-component-updates.js';
 import {
   applyDesktopManagedConfig,
+  createDesktopHostTarget,
   DESKTOP_PARENT_ORIGIN_ENV,
   desktopManagedRoostHome,
   isDesktopManaged,
 } from '../src/desktop-managed.js';
 import { createSetup } from '../src/setup.js';
+
+test('managed local host never calls a previous port and follows the owned child across restarts', async () => {
+  let generation = null;
+  let state = { state: 'running', port: 6808 };
+  let tokenSet = true;
+  const calls = [];
+  const config = { url: 'http://127.0.0.1:6807', enabled: true, token: 'test-only' };
+  const target = createDesktopHostTarget({
+    desktopChildGeneration: () => generation,
+    api: async path => {
+      calls.push(path);
+      return { cfg: { enabled: true, tokenSet }, state };
+    },
+  }, () => config);
+  assert.equal(target.local(), true);
+  assert.equal(target.current(), '');
+  assert.equal(await target.discover(), false);
+  assert.equal(calls.length, 0);
+  generation = 1;
+  assert.equal(await target.discover(), true);
+  assert.equal(target.current(), 'http://127.0.0.1:6808');
+  assert.deepEqual(calls, ['/api/host']);
+  generation = 2;
+  assert.equal(target.current(), '');
+  const oldResponse = target.discover();
+  generation = 3;
+  assert.equal(await oldResponse, false);
+  for (state of [{ state: 'starting', port: 6808 }, { state: 'running', port: 0 }, { state: 'running', port: 65536 }]) {
+    assert.equal(await target.discover(), false);
+    assert.equal(target.current(), '');
+  }
+  state = { state: 'running', port: 6812 };
+  tokenSet = false;
+  assert.equal(await target.discover(), false);
+  tokenSet = true;
+  assert.equal(await target.discover(), true);
+  assert.equal(target.current(), 'http://127.0.0.1:6812');
+  assert.equal(config.url, 'http://127.0.0.1:6807');
+  config.url = 'https://remote.example';
+  assert.equal(target.local(), false);
+  assert.equal(target.current(), config.url);
+});
 
 const MANAGED_KEYS = [
   'ROOST_DESKTOP_MANAGED',

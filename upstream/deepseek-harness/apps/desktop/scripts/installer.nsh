@@ -43,6 +43,10 @@ ManifestDPIAware true
     Quit
   ${EndIf}
   !insertmacro setInstallModePerUser
+  !ifdef ROOST_DESKTOP_MANUAL_PRODUCT
+    ReadRegStr $RoostPreviousDirectory HKCU "${INSTALL_REGISTRY_KEY}" InstallLocation
+    ClearErrors
+  !endif
   StrCpy $hasPerMachineInstallation 0
   StrCpy $hasPerUserInstallation 1
   StrCpy $InstallerPath $INSTDIR
@@ -261,6 +265,18 @@ ManifestDPIAware true
   ${EndIf}
   ; Standard uninstall-entry metadata read by inventory tools; the upstream template records it only under its private key.
   WriteRegStr SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" InstallLocation "$INSTDIR"
+  !ifdef ROOST_DESKTOP_MANUAL_PRODUCT
+    ; Retarget only the replaced installation. Preserve Windows' StartupApproved state.
+    ${If} $RoostPreviousDirectory != ""
+    ${AndIf} $RoostPreviousDirectory != $INSTDIR
+      Push $1
+      ReadRegStr $1 HKCU "${ROOST_LOGIN_KEY}" "${ROOST_LOGIN_NAME}"
+      ${If} $1 == '"$RoostPreviousDirectory\${APP_EXECUTABLE_FILENAME}" ${ROOST_LOGIN_FLAG}'
+        WriteRegStr HKCU "${ROOST_LOGIN_KEY}" "${ROOST_LOGIN_NAME}" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" ${ROOST_LOGIN_FLAG}'
+      ${EndIf}
+      Pop $1
+    ${EndIf}
+  !endif
   ${If} $0 == 1
     SetErrors
   ${Else}

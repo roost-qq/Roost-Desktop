@@ -159,7 +159,7 @@ async function installHappyDom() {
   }
 }
 
-async function flushUntil(assertion, label, attempts = 80) {
+async function flushUntil(assertion, label, attempts = 80, tick = fn => fn()) {
   let lastError
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     try {
@@ -167,7 +167,7 @@ async function flushUntil(assertion, label, attempts = 80) {
       return
     } catch (error) {
       lastError = error
-      await new Promise((resolvePromise) => setTimeout(resolvePromise, 5))
+      await tick(() => new Promise((resolvePromise) => setTimeout(resolvePromise, 5)))
     }
   }
   throw new Error(`timed out waiting for ${label}`, { cause: lastError })
@@ -253,11 +253,14 @@ test('built client mounts real compact and standalone QQ registration controls',
     await React.act(async () => {
       await flushUntil(
         () => {
-          assert.match(standaloneContainer.textContent, /真实账号注册/)
+          assert.match(standaloneContainer.textContent, /接入 QQ 机器人/)
           assert.match(standaloneContainer.textContent, /接入方式/)
-          assert.match(standaloneContainer.textContent, /QQ 扫码登录/)
-          assert.match(standaloneContainer.textContent, /开始扫码注册/)
-          assert.match(standaloneContainer.textContent, /来源：\/registrations/)
+          assert.match(standaloneContainer.textContent, /手机 QQ 扫码/)
+          assert.match(standaloneContainer.textContent, /生成二维码/)
+          assert.match(standaloneContainer.textContent, /无需输入个人 QQ 密码/)
+          assert.doesNotMatch(standaloneContainer.textContent, /\/registrations|\/setup\/|手动填写凭证/)
+          assert.ok(requests.some(item => item.path === '/roost/api/registrations'))
+          assert.ok(requests.every(item => item.method === 'GET'))
         },
         'standalone QQ registration controls',
       )
@@ -281,7 +284,7 @@ test('built client mounts real compact and standalone QQ registration controls',
     })
 
     assert.match(container.textContent, /环境确认/)
-    assert.doesNotMatch(container.textContent, /开始扫码注册/)
+    assert.doesNotMatch(container.textContent, /生成二维码/)
 
     await React.act(async () => {
       onboarding.resolve(jsonResponse(200, {
@@ -308,18 +311,14 @@ test('built client mounts real compact and standalone QQ registration controls',
       }))
       await Promise.resolve()
     })
-    await React.act(async () => {
-      await flushUntil(
-        () => {
-          assert.match(container.textContent, /QQ 账号/)
-          assert.match(container.textContent, /接入方式/)
-          assert.match(container.textContent, /QQ 扫码登录/)
-          assert.match(container.textContent, /开始扫码注册/)
-          assert.match(container.textContent, /检测账号在线/)
-        },
-        'QQ registration controls',
-      )
-    })
+    // Let React commit the account inspection before mounting the registration form.
+    await flushUntil(() => {
+      assert.match(container.textContent, /QQ 账号/)
+      assert.match(container.textContent, /接入方式/)
+      assert.match(container.textContent, /QQ 扫码登录/)
+      assert.match(container.textContent, /生成二维码/)
+      assert.match(container.textContent, /自动保存凭证并检查机器人是否在线/)
+    }, 'QQ registration controls', 80, React.act)
 
     const registrations = requests.filter((request) => request.path === '/roost/api/registrations')
     assert.equal(registrations.length, 1)

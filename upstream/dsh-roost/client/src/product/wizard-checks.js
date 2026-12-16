@@ -1,6 +1,28 @@
 import { modelCredentialIssue } from '../../../src/desktop-status.js'
 import { payloadOf } from './ui.js'
 
+// Older hosts reported "ready" as soon as settings were saved, even when
+// another client was the only one receiving events. Keep that state neutral.
+export function directLinkState(pair) {
+  const enabled = pair?.self?.enabled === true
+  const configured = pair?.self?.tokenSet === true
+  const canTest = enabled && configured && ['ready', 'not-subscribed'].includes(pair?.step)
+  const subscribed = !canTest || pair.step === 'not-subscribed' ? false
+    : typeof pair.self.subscribed === 'boolean' ? pair.self.subscribed : null
+  return { enabled, configured, canTest, subscribed }
+}
+
+export async function testDirectLink(api, options) {
+  const result = payloadOf(await api.post('/roost/pair/test', {}, { ...options, write: false }))
+  if (result?.ok !== true || result.stale || result.stream?.ok !== true) {
+    return {
+      passed: false,
+      message: '直连自测未通过。无法确认本机正在接收 QQ 消息，请检查 Roost 服务，必要时点「重新配对」再试。',
+    }
+  }
+  return { passed: true }
+}
+
 // Only these projections are fingerprinted. Never keep raw account/config
 // responses, error bodies, endpoint URLs or credentials in onboarding data.
 export async function inspectWizardStep(api, step, { verify = false, signal } = {}) {
@@ -54,19 +76,16 @@ export async function inspectWizardStep(api, step, { verify = false, signal } = 
     }
     case 'directLink': {
       const pair = await read('/roost/pair')
-      const target = {
-        step: pair.step, enabled: pair.self?.enabled === true, configured: pair.self?.tokenSet === true,
-      }
-      if (pair.step !== 'ready' || !target.enabled || !target.configured) {
+      const { enabled, configured, canTest, subscribed } = directLinkState(pair)
+      const target = { step: pair.step, enabled, configured, subscribed }
+      if (!canTest) {
         return { target, passed: false, message: '请先建立并启用直连配对。' }
       }
-      if (verify) {
-        const result = payloadOf(await api.post('/roost/pair/test', {}, { ...options('pair-test'), write: false }))
-        if (result?.ok !== true || result.stream?.ok === false) {
-          return { target, passed: false, message: '直连自测未通过，请确认服务和事件连接后重试。' }
-        }
-      }
-      return { target, passed: true }
+      if (!verify) return { target, passed: subscribed === true }
+      // The local subscriber may have completed its handshake since the GET.
+      const check = await testDirectLink(api, options('pair-test'))
+      if (check.passed && subscribed === false) return { target: { ...target, step: 'ready', subscribed: true }, ...check }
+      return { target, ...check }
     }
     case 'permissions': {
       const { config } = await read('/config')

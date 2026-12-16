@@ -2,71 +2,28 @@ import { createUi, messageOf, outcomeOf, payloadOf } from './ui.js'
 import { glyph } from './artwork.js'
 import { inspectWizardStep } from './wizard-checks.js'
 import { createUpdateNotice } from './update-notice.js'
-import { createConnectionPanels } from './connection-panels.js'
+import { createConnectionPanels, createQqService } from './connection-panels.js'
 import { createModelPanel } from './model-panel.js'
 
 export const WIZARD_STEPS = Object.freeze([
-  Object.freeze({ id: 'environment', label: '环境确认', summary: '读取桌面服务、安装与运行状态' }),
-  Object.freeze({ id: 'model', label: '模型', summary: '配置 DSH 供应商、Roost 选择和思考强度' }),
-  Object.freeze({ id: 'qq', label: 'QQ 账号', summary: '扫码或录入机器人凭证并确认在线状态' }),
-  Object.freeze({ id: 'directLink', label: '直连与主人', summary: '建立直连，可稍后绑定主人' }),
-  Object.freeze({ id: 'permissions', label: '响应与权限', summary: '确认响应、主动发言、工具与发送授权' }),
-  Object.freeze({ id: 'completion', label: '完成确认', summary: '复核保存、检测与跳过状态' }),
+  Object.freeze({ id: 'environment', label: '环境确认', summary: '检查本机安装' }),
+  Object.freeze({ id: 'model', label: '模型', summary: '选择回复使用的模型' }),
+  Object.freeze({ id: 'qq', label: 'QQ 账号', summary: '接入 QQ 官方机器人' }),
+  Object.freeze({ id: 'directLink', label: '直连与主人', summary: '收消息需要直连，主人可选' }),
+  Object.freeze({ id: 'permissions', label: '响应与权限', summary: '确认机器人可以做什么' }),
+  Object.freeze({ id: 'completion', label: '完成确认', summary: '检查结果与待办' }),
 ])
 
 const STEP_IDS = new Set(WIZARD_STEPS.map((step) => step.id))
 const WIZARD_CHECK_SOURCES = Object.freeze({
   environment: '桌面服务与账号状态',
-  model: 'Roost 与 DSH 模型设置',
+  model: '模型配置检查',
   qq: 'QQ 账号在线状态',
-  directLink: '直连协议自测',
+  directLink: '本机消息订阅检查',
   permissions: 'Roost 响应与权限配置',
   completion: '向导完成摘要',
 })
 const SENSITIVE_TARGET_KEY = /token|secret|password|passphrase|credential|authorization|cookie|private[_-]?key|openid|raw|content/i
-const WIZARD_QQ_SETUP_KEYS = Object.freeze({
-  read: 'wizard:qq-gate:setup-read',
-  start: 'wizard:qq-gate:setup-start',
-})
-const WIZARD_QQ_START_TIMEOUT_MS = 30_000
-const WIZARD_QQ_READBACK_ATTEMPTS = 6
-const WIZARD_QQ_READBACK_DELAY_MS = 250
-const WIZARD_QQ_INFLIGHT = new WeakMap()
-
-function qqStartState(api) {
-  if (!api || (typeof api !== 'object' && typeof api !== 'function')) return null
-  let state = WIZARD_QQ_INFLIGHT.get(api)
-  if (!state) {
-    state = { inFlight: null }
-    WIZARD_QQ_INFLIGHT.set(api, state)
-  }
-  return state
-}
-
-function qqSetupState(result) {
-  const outcome = outcomeOf(result)
-  if (outcome.kind !== 'ok') {
-    return {
-      kind: outcome.kind === 'cancelled' ? 'cancelled' : 'unavailable',
-      message: messageOf(result, '无法读取 Roost 服务状态'),
-      outcome,
-    }
-  }
-  const value = payloadOf(result)
-  if (!value || typeof value !== 'object') {
-    return { kind: 'unknown', message: '没有读到可识别的 Roost 服务状态', outcome }
-  }
-  if (value.running === true) return { kind: 'running', value, outcome }
-  if (value.installed === false) return { kind: 'uninstalled', value, outcome }
-  if (value.running === false) return { kind: 'stopped', value, outcome }
-  return {
-    kind: 'unknown',
-    message: '没有读到明确的服务运行状态',
-    value,
-    outcome,
-  }
-}
-
 function stableTargetValue(value, depth = 0) {
   if (value === null || value === undefined) return null
   if (depth > 4) return null
@@ -729,7 +686,7 @@ export function createHomePages(React, uiDeps = {}) {
       phase: 'checking',
       tone: 'info',
       title: '正在确认 Roost 服务',
-      message: '确认服务已运行后才显示注册控件；这里不会自动扫码或写入凭证。',
+      message: '服务就绪后会自动检查 QQ 账号。',
     })
     const generation = React.useRef(0)
     const retrying = React.useRef(false)
@@ -745,84 +702,7 @@ export function createHomePages(React, uiDeps = {}) {
       notifyReady(false)
     }, [notifyReady])
 
-    const readSetup = React.useCallback(async () => {
-      if (typeof api?.get !== 'function') {
-        return {
-          kind: 'unavailable',
-          message: '暂时无法读取 Roost 服务状态',
-          code: 'api_unavailable',
-          retryable: true,
-        }
-      }
-      try {
-        return await api.get('/setup', {
-          key: WIZARD_QQ_SETUP_KEYS.read,
-          timeoutMs: 10_000,
-        })
-      } catch (error) {
-        return {
-          kind: 'unavailable',
-          message: `读取 Roost 服务状态失败：${String(error?.message || error)}`,
-          code: 'request_failed',
-          retryable: true,
-        }
-      }
-    }, [api])
-
-    const startSetup = React.useCallback(async () => {
-      if (typeof api?.post !== 'function') {
-        return {
-          kind: 'unavailable',
-          message: '暂时无法启动 Roost',
-          code: 'api_unavailable',
-          retryable: true,
-        }
-      }
-      const shared = qqStartState(api)
-      if (shared?.inFlight) return shared.inFlight
-      let inFlight
-      inFlight = (async () => {
-        try {
-          return await api.post('/setup/start', {}, {
-            write: true,
-            key: WIZARD_QQ_SETUP_KEYS.start,
-            timeoutMs: WIZARD_QQ_START_TIMEOUT_MS,
-          })
-        } catch (error) {
-          return {
-            kind: 'unavailable',
-            message: `启动 Roost 失败：${String(error?.message || error)}`,
-            code: 'request_failed',
-            mayHaveCommitted: true,
-            retryable: false,
-          }
-        }
-      })().finally(() => {
-        if (shared?.inFlight === inFlight) shared.inFlight = null
-      })
-      if (shared) shared.inFlight = inFlight
-      return inFlight
-    }, [api])
-
-    const waitForRunning = React.useCallback(async (current) => {
-      let last = null
-      for (let attempt = 0; attempt < WIZARD_QQ_READBACK_ATTEMPTS; attempt += 1) {
-        if (attempt > 0) {
-          await new Promise((resolve) => setTimeout(resolve, WIZARD_QQ_READBACK_DELAY_MS))
-        }
-        if (current !== generation.current) return { kind: 'cancelled' }
-        const result = await readSetup()
-        if (current !== generation.current) return { kind: 'cancelled' }
-        last = qqSetupState(result)
-        if (['running', 'uninstalled', 'unknown', 'cancelled'].includes(last.kind)) {
-          return last
-        }
-      }
-      return last || {
-        kind: 'unknown',
-        message: '再次确认后仍没有得到明确结果',
-      }
-    }, [readSetup])
+    const service = React.useMemo(() => createQqService(api, 'wizard:qq-gate'), [api])
 
     const runGate = React.useCallback(async () => {
       const current = ++generation.current
@@ -831,18 +711,17 @@ export function createHomePages(React, uiDeps = {}) {
         phase: 'checking',
         tone: 'info',
         title: '正在确认 Roost 服务',
-        message: '确认服务已运行后才显示注册控件；这里不会自动扫码或写入凭证。',
+        message: '服务就绪后会自动检查 QQ 账号。',
       })
       try {
-        const initial = qqSetupState(await readSetup())
+        const initial = await service.read()
         if (current !== generation.current || initial.kind === 'cancelled') return
         if (initial.kind === 'running') {
           notifyReady(true)
           setState({
             phase: 'ready',
-            tone: 'info',
+            tone: 'good',
             title: 'Roost 已运行',
-            message: '可以继续注册。服务正在运行不代表 QQ 账号在线，后续仍需单独检测。',
           })
           return
         }
@@ -869,11 +748,9 @@ export function createHomePages(React, uiDeps = {}) {
           phase: 'starting',
           tone: 'info',
           title: '正在自动启动 Roost',
-          message: '正在启动 Roost，等待服务准备就绪。启动后仍会再次确认状态。',
+          message: '服务就绪后会自动检查 QQ 账号。',
         })
-        const started = await startSetup()
-        if (current !== generation.current) return
-        const readback = await waitForRunning(current)
+        const { started, readback } = await service.startAndCheck(() => current !== generation.current)
         if (current !== generation.current || readback.kind === 'cancelled') return
         if (readback.kind === 'running') {
           notifyReady(true)
@@ -884,8 +761,8 @@ export function createHomePages(React, uiDeps = {}) {
             tone: outcome.kind === 'ok' ? 'good' : 'warn',
             title: outcome.kind === 'ok' ? 'Roost 已自动启动' : 'Roost 已运行，可以继续注册',
             message: startMessage
-              ? `启动结果提示：${startMessage}。再次确认后服务已经可用；现有账号离线不代表本次启动失败，仍需继续扫码接入。`
-              : '再次确认后 Roost 已经可用。服务就绪不代表 QQ 账号在线，仍要完成扫码并单独检测。',
+              ? `启动结果提示：${startMessage}。服务已恢复，账号离线不代表本次启动失败。`
+              : '',
           })
           return
         }
@@ -912,15 +789,16 @@ export function createHomePages(React, uiDeps = {}) {
           message: `${String(error?.message || error)}。请重新检查，不会自动重复启动。`,
         })
       }
-    }, [notifyReady, readSetup, startSetup, waitForRunning])
+    }, [notifyReady, service])
 
     React.useEffect(() => {
       void runGate()
       return () => {
         generation.current += 1
-        requestScope?.cancel?.(WIZARD_QQ_SETUP_KEYS.read)
+        requestScope?.cancel?.(service.readKey)
       }
-    }, [requestScope, runGate])
+    }, [requestScope, runGate, service])
+
 
     const retry = () => {
       if (retrying.current) return
@@ -931,10 +809,9 @@ export function createHomePages(React, uiDeps = {}) {
     }
 
     return h('div', { className: 'rpp-stack', 'data-wizard-qq-gate': state.phase },
-      h(Notice, {
-        tone: state.tone,
-        title: state.title,
-      }, state.message),
+      state.phase === 'ready' && !state.message
+        ? h('div', null, h(Status, { tone: state.tone }, state.title))
+        : h(Notice, { tone: state.tone, title: state.title }, state.message),
       state.phase === 'ready'
         ? children
         : state.phase === 'failed'
@@ -955,7 +832,9 @@ export function createHomePages(React, uiDeps = {}) {
     const [discard, setDiscard] = React.useState(null)
     const [qqGateReady, setQqGateReady] = React.useState(false)
     const [formBusy, setFormBusy] = React.useState(false)
+    const [modelRejected, setModelRejected] = React.useState(false)
     const [manualDraft, setManualDraft] = React.useState(false)
+    const [replaceQq, setReplaceQq] = React.useState(false)
     const [observed, setObserved] = React.useState({})
     const [review, setReview] = React.useState(null)
     const inspection = React.useRef(null)
@@ -1036,7 +915,9 @@ export function createHomePages(React, uiDeps = {}) {
       setProgress(normalizeWizardProgress(data))
       if (next.currentStep !== stepId) {
         setFormBusy(false)
+        setModelRejected(false)
         setManualDraft(false)
+        setReplaceQq(false)
         setQqGateReady(false)
         setReview(null)
       }
@@ -1172,24 +1053,37 @@ export function createHomePages(React, uiDeps = {}) {
       const record = progress.steps[entry.id]
       const fingerprint = record.check?.targetFingerprint
       const changed = fingerprint && observed[entry.id] && observed[entry.id] !== fingerprint
+      if (entry.id === 'model' && modelRejected) return { ...entry, tone: 'bad', status: '待处理' }
       if (record.skipped) return { ...entry, tone: 'stale', status: '已跳过' }
       if (changed) return { ...entry, tone: 'stale', status: '需复查' }
       if (record.check?.status === 'failed') return { ...entry, tone: 'bad', status: '待处理' }
-      if (record.check?.status === 'passed' && record.saved) return { ...entry, tone: 'good', status: '已通过' }
-      return { ...entry, tone: record.saved ? 'info' : 'unknown', status: record.saved ? '已保存' : '未完成' }
+      if (record.check?.status === 'passed' && record.saved) {
+        return { ...entry, tone: 'good', status: entry.id === 'model' ? '已配置' : '已通过', verified: true }
+      }
+      return { ...entry, tone: record.saved ? 'info' : 'unknown', status: record.saved ? '已保存' : '待设置' }
     })
     const currentReview = review?.stepId === stepId ? review : null
+    const directLinkIndex = WIZARD_STEPS.findIndex(step => step.id === 'directLink')
+    const linkVerified = stepRows[directLinkIndex].verified === true
     const checkLabel = currentReview?.unavailable ? '暂时无法读取当前状态'
       : stepRows[currentIndex].status === '需复查' ? '设置已变更，继续时会重新检查'
-        : item.check?.status === 'passed' ? '检测通过'
+        : item.check?.status === 'passed' ? (stepId === 'model' ? '配置已检查' : '检测通过')
           : item.check?.status === 'failed' ? '检测未通过' : ''
-    const description = {
-      environment: '自动检查本机安装状态，不启动服务。',
-      model: '选好模型后点下一步。只有主动测试才会请求模型并可能消耗额度。',
-      qq: '自动检测账号在线状态。真实收发需要在 QQ 会话中验证。',
-      directLink: '下一步只自测直连。默认跳过主人绑定，稍后可在连接页设置。',
-      permissions: '确认沿用当前规则，或先打开权限页修改。向导不会自动授权。',
-      completion: '查看各步结果，点击左侧步骤即可返回修改。',
+    const [title, description] = {
+      environment: ['检查 Roost 安装', '向导会自动检查本机内核和版本，接入 QQ 时再启动服务。'],
+      model: ['选择回复模型', '首次使用请先设置供应商。点「下一步」保存选择，只检查本机配置。'],
+      qq: ['接入 QQ 机器人', '用手机 QQ 扫码，或填写机器人的 AppID 和 AppSecret。无需个人 QQ 密码。'],
+      directLink: ['连接机器人与桌面端', '桌面端需要直连才能收到 QQ 消息。无需绑定主人，点「下一步」即可自动检查直连。'],
+      permissions: ['确认响应与权限', '向导会沿用当前规则。你可以先调整哪些消息需要回复、允许使用哪些工具。'],
+      completion: ['核对设置', '选择任意一项可返回修改。已跳过的步骤也可以稍后补齐。'],
+    }[stepId]
+    const changeModelTest = React.useCallback(testing => {
+      setFormBusy(testing)
+      if (testing) setError('')
+    }, [])
+    const qqOnline = currentReview?.passed && !replaceQq && !manualDraft && !formBusy
+    const handleStep = index => {
+      if (index !== currentIndex) void run('visit', index)
     }
     const buttonLabel = complete ? '完成并返回工作台'
       : stepId === 'qq' && manualDraft ? '保存凭证并继续'
@@ -1197,25 +1091,28 @@ export function createHomePages(React, uiDeps = {}) {
 
     return h(Page, {
       title: '配置向导',
-      description: '每步自动保存并检查。退出后可从上次进度继续。',
+      description: '点「下一步」自动保存并检查，退出后可继续上次的进度。',
       actions: h(Button, {
         disabled: Boolean(busy || formBusy),
         onClick: () => navigate?.({ section: 'home', page: 'dashboard' }),
       }, '返回工作台'),
     },
-      h('div', { className: 'rpp-split' },
+      h('div', { className: 'rpp-split rpp-wizard', 'data-wizard-step': stepId },
         h('div', { className: 'rpp-sticky rpp-stack' },
+          h('div', { className: 'rpp-wizard-progress' },
+            h('div', { className: 'rpp-row-between' },
+              h('strong', null, '配置步骤'),
+              h('span', null, '第 ' + (currentIndex + 1) + ' 步，共 ' + WIZARD_STEPS.length + ' 步')),
+            h(Meter, { current: currentIndex, total: WIZARD_STEPS.length })),
           h(StepList, {
             steps: stepRows, current: currentIndex, disabled: locked || blocked,
-            onSelect: index => run('visit', index),
-          }),
-          h(Meter, { current: currentIndex, total: WIZARD_STEPS.length })),
-        h('div', { className: 'rpp-stack' },
+            onSelect: handleStep,
+          })),
+        h('div', { className: 'rpp-wizard-content rpp-surface rpp-stack' },
           h(Section, {
-            index: String(currentIndex + 1).padStart(2, '0'),
-            title: step.label, description: description[stepId],
+            title, description,
           },
-            h('div', { className: 'rpp-surface rpp-card rpp-stack' },
+            h('div', { className: 'rpp-stack' },
               loadState === 'loading' ? h('div', { role: 'status' }, '正在读取进度…') : null,
               loadState === 'error' && !revision ? null : h('div', {
                 className: 'rpp-stack', inert: busy || blocked || loadState !== 'ready' ? true : undefined,
@@ -1229,20 +1126,35 @@ export function createHomePages(React, uiDeps = {}) {
                 }),
                 stepId === 'model' && h(models.ModelSelectionPanel, {
                   services, api: services.api, requestScope: services.requestScope,
-                  compact: true, wizardSaveRef: modelSaveRef,
+                  compact: true, wizardSaveRef: modelSaveRef, onTestingChange: changeModelTest,
+                  onRejectionChange: setModelRejected,
                 }),
                 stepId === 'qq' && h(WizardQqGate, {
                   api: services.api, requestScope: services.requestScope, onReadyChange: setQqGateReady,
                 },
-                  currentReview?.passed && h(Notice, { tone: 'good', title: '已有账号在线' }, '可以直接点下一步，无需重新注册。'),
+                  !currentReview ? h('div', { role: 'status' }, '正在检查机器人是否在线…')
+                  : qqOnline ? h('div', { className: 'rpp-stack' },
+                    h(Notice, { tone: 'good', title: '已有账号在线' }, '可以直接点「下一步」配置直连，无需重新注册。'),
+                    h('div', null, h(Button, { variant: 'quiet', onClick: () => setReplaceQq(true) }, '更换机器人凭证')))
+                  : h(React.Fragment, null,
+                  replaceQq && h(Notice, { tone: 'warn', title: '正在更换机器人' },
+                    '扫码确认或手动保存会替换默认机器人的凭证，连接将短暂中断。'),
                   h(connections.RegistrationFlow, {
                     api: services.api, requestScope: services.requestScope, dirtyForms: services.dirtyForms,
                     compact: true, wizardSaveRef: credentialsRef, onDraftChange: setManualDraft,
+                    onCancel: replaceQq ? () => setReplaceQq(false) : null,
                     onBusyChange: setFormBusy, onSaved: () => run('registered'),
-                  })),
+                  }))),
                 stepId === 'directLink' && h(connections.PairOwnerPanel, {
                   api: services.api, requestScope: services.requestScope, dirtyForms: services.dirtyForms,
                   compact: true, onBusyChange: setFormBusy,
+                  verificationFailed: item.check?.status === 'failed',
+                  onPairSaved: () => {
+                    inspection.current?.abort()
+                    setReview(null)
+                    setError('')
+                    setProgress(previous => updateWizardProgress(previous, 'directLink', 'reopened'))
+                  },
                   onManage: () => navigate?.({ section: 'connections', page: 'management', tab: 'bot-self' }),
                 }),
                 stepId === 'permissions' && h(React.Fragment, null,
@@ -1252,13 +1164,19 @@ export function createHomePages(React, uiDeps = {}) {
                         ['权限规则', Object.keys(currentReview.target.permissions).length + ' 项'],
                       ] })
                     : h('div', { className: 'rpp-note' }, currentReview?.unavailable ? '暂时无法读取当前规则' : '正在读取响应规则…'),
-                  h(Button, { onClick: () => navigate?.({ section: 'permissions', page: 'response', tab: 'awake' }) }, '打开响应与权限单页')),
+                  h('div', null, h(Button, { icon: 'settings', onClick: () => navigate?.({ section: 'permissions', page: 'response', tab: 'awake' }) }, '调整响应与权限'))),
                 complete && h(React.Fragment, null,
-                  h(KeyValue, { rows: stepRows.slice(0, -1).map(row => [row.label,
-                    row.status === '待处理' && progress.steps[row.id]?.saved ? '已保存，检测未通过' : row.status]) }),
-                  h(Notice, { tone: 'info', title: '完成向导不等于全功能验收' },
-                    '跳过的步骤可稍后补齐。模型调用和 QQ 收发需要单独验证。'))),
-              !complete && (item.saved || checkLabel) ? h('div', { className: 'rpp-row' },
+                  h('div', { className: 'rpp-wizard-summary' }, stepRows.slice(0, -1).map((row, index) =>
+                    h('button', { key: row.id, type: 'button', disabled: locked || blocked, onClick: () => handleStep(index) },
+                      h('span', null, row.label), h(Status, { tone: row.tone }, row.status), glyph(h, 'next')))),
+                  linkVerified
+                    ? h(Notice, { tone: 'info', title: '最后，发一条 QQ 消息试试' },
+                      '「已配置」只表示模型设置已保存。请在 QQ 中私聊机器人，确认它能收到消息并正常回复。')
+                    : h(Notice, { tone: 'warn', title: '还没有验证直连' },
+                      h('div', { className: 'rpp-stack' },
+                        h('span', null, '即使机器人已在线，直连未接通时，QQ 消息也不会进入桌面会话。主人可以稍后绑定。'),
+                        h('div', null, h(Button, { disabled: locked || blocked, onClick: () => handleStep(directLinkIndex) }, '返回检查直连')))))),
+              !complete && !modelRejected && (item.saved || checkLabel) ? h('div', { className: 'rpp-row' },
                 item.saved && h(Status, { tone: 'good' }, '保存：已完成'),
                 checkLabel && h(Status, { tone: stepRows[currentIndex].tone }, checkLabel),
                 item.check?.checkedAt > 0 && h('span', { className: 'rpp-note' },
@@ -1271,13 +1189,14 @@ export function createHomePages(React, uiDeps = {}) {
             h('div', { className: 'rpp-row' },
               h(Button, { onClick: () => setDiscard(null) }, '继续编辑'),
               h(Button, { variant: 'danger', onClick: () => run(discard.action, discard.index, true) }, '放弃修改并继续'))),
-          h('div', { className: 'rpp-row-between' },
+          h('div', { className: 'rpp-row-between rpp-wizard-actions' },
             h(Button, { disabled: locked || blocked || currentIndex === 0, onClick: () => run('visit', currentIndex - 1) }, '上一步'),
             h('div', { className: 'rpp-actions' },
-              !complete && h(Button, { disabled: locked || blocked, variant: 'quiet', onClick: () => run('skip') }, '暂时跳过'),
+              !complete && h(Button, { disabled: locked || blocked, variant: 'quiet', onClick: () => run('skip') },
+                stepId === 'directLink' ? '暂时跳过直连' : '暂时跳过'),
               h(Button, {
-                variant: 'primary', busy: Boolean(busy),
-                disabled: locked || blocked || (stepId === 'qq' && !qqGateReady),
+                variant: 'primary', busy: Boolean(busy), trailingIcon: 'arrow',
+                disabled: locked || blocked || modelRejected || (stepId === 'qq' && (!qqGateReady || !currentReview)),
                 onClick: () => run('next'),
               }, busy || buttonLabel))))))
   }

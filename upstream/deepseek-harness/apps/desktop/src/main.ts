@@ -89,6 +89,7 @@ import {
 import { materializeRoostSeed } from './roost-seed.ts'
 import { prepareDesktopKernel, resolveKernelProxies, type KernelBoot } from './desktop-kernel.js'
 import { desktopProductMetadata } from './roost/desktop-metadata.ts'
+import { createLoginItem, isLoginLaunch } from './roost/login-item.ts'
 import { DesktopRendererLeaveCoordinator, isDesktopRendererLeaveResponse } from './roost/renderer-leave.ts'
 
 let focusPrimaryWindow = (): void => {}
@@ -433,7 +434,7 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
   return window
 }
 
-async function main(desktopProduct: DesktopProduct, kernel?: KernelBoot): Promise<void> {
+async function main(desktopProduct: DesktopProduct, launch: { toTray: boolean }, kernel?: KernelBoot): Promise<void> {
   let confirmKernel = kernel?.confirm
   const desktopSettings = await readDesktopSettings(app.getPath('userData'))
   void pruneCrashReports(app.getPath('logs'))
@@ -799,6 +800,17 @@ async function main(desktopProduct: DesktopProduct, kernel?: KernelBoot): Promis
 
   const manifest: unknown = JSON.parse(await readFile(join(app.getAppPath(), 'package.json'), 'utf8'))
   const isRoost = desktopProduct.kind === 'roost'
+  const loginItem = isRoost && app.isPackaged && process.platform === 'win32'
+    ? createLoginItem(app, process.execPath) : undefined
+  ipcMain.handle(DESKTOP_IPC.loginItemGet, (event) => {
+    assertProductSender(event)
+    return loginItem?.read() ?? 'unsupported'
+  })
+  ipcMain.handle(DESKTOP_IPC.loginItemSet, (event, enabled: unknown) => {
+    const owner = assertProductSender(event)
+    if (typeof enabled !== 'boolean' || !owner.isFocused()) throw new Error('Rejected login item change')
+    return loginItem?.set(enabled) ?? 'unsupported'
+  })
   if (isRoost) {
     ipcMain.handle(MANDATORY_IPC.status, (event) => {
       assertProductSender(event)
@@ -1570,8 +1582,10 @@ async function main(desktopProduct: DesktopProduct, kernel?: KernelBoot): Promis
     await navigateMain(applicationUrl)
     if (isQuitting() || recovery.active || window.isDestroyed()) return
     if (process.platform === 'win32') window.setBackgroundColor(chromeFallbackFill())
-    if (activate) window.show()
-    else window.showInactive()
+    if (!launch.toTray || tray === undefined) {
+      if (activate) window.show()
+      else window.showInactive()
+    }
     closeRoostStartup()
     const wasInWorkspace = enteredWorkspace
     enteredWorkspace = true
@@ -1676,6 +1690,7 @@ async function main(desktopProduct: DesktopProduct, kernel?: KernelBoot): Promis
   }
   focusPrimaryWindow = () => {
     if (quitting) return
+    launch.toTray = false
     if (isMandatory()) { mandatoryUI?.focus(); return }
     const window = welcomeWindow ?? mainWindow
     if (window === undefined || window.isDestroyed()) {
@@ -1904,13 +1919,22 @@ try {
 
 const product = desktopProduct
 if (product !== undefined) {
-  const ownsDesktopInstance = claimDesktopSingleInstance(app, () => { focusPrimaryWindow() })
+  const packagedRoost = product.kind === 'roost' && app.isPackaged && process.platform === 'win32'
+  const launch = { toTray: isLoginLaunch(packagedRoost, process.argv) }
+  const ownsDesktopInstance = claimDesktopSingleInstance(app, (argv) => {
+    if (isLoginLaunch(packagedRoost, argv)) return
+    // Remember manual launches even while the kernel is starting and the window does not exist yet.
+    launch.toTray = false
+    focusPrimaryWindow()
+  })
   if (ownsDesktopInstance) {
     void app.whenReady().then(async () => {
       let kernel: KernelBoot | undefined
       if (product.kind === 'roost') {
         if (app.isPackaged) {
-          try { openRoostStartup() } catch { closeRoostStartup() }
+          if (!launch.toTray) {
+            try { openRoostStartup() } catch { closeRoostStartup() }
+          }
           const workspaces = installationWorkspaces(dirname(process.execPath))
           if (workspaces !== undefined) process.env.ROOST_DESKTOP_WORKSPACE_ROOT = workspaces
           else console.warn('Roost Desktop: installation workspace unavailable, using the profile default')
@@ -1921,7 +1945,7 @@ if (product !== undefined) {
         kernel = await prepareDesktopKernel(product.paths.roostHome, seedDirectory, materializeRoostSeed, globalThis.fetch, safeStorage)
         if (kernel.root !== undefined) process.env.ROOST_DESKTOP_KERNEL_ROOT = kernel.root
       }
-      try { await main(product, kernel) }
+      try { await main(product, launch, kernel) }
       finally { closeRoostStartup() }
     }).catch(async (error: unknown) => {
       const message = error instanceof Error ? error.message : String(error)

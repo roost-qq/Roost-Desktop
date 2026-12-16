@@ -148,10 +148,10 @@ describe('Roost Desktop manual-update packaging', () => {
       win: { forceCodeSigning: false },
       extraMetadata: {
         dshDesktopAppId: ROOST_DESKTOP_PRODUCT.appId,
-        roostDesktop: { productRelease: '0.3.0-beta.1', updateMode: 'manual' },
+        roostDesktop: { productRelease: '0.3.0-beta.2', updateMode: 'manual' },
       },
     })
-    expect(config.artifactName).toBe('roost-desktop-0.3.0-beta.1-${os}-${arch}-unsigned.${ext}')
+    expect(config.artifactName).toBe('roost-desktop-0.3.0-beta.2-${os}-${arch}-unsigned.${ext}')
     expect(config.electronLanguages).toEqual(['zh-CN', 'en-US'])
     expect(config.asarUnpack.join('\n')).not.toMatch(/libreoffice-kit-win32-x64/u)
     expect(config.nsis.include).toMatch(/roost-installer\.nsh$/u)
@@ -203,6 +203,13 @@ describe('Roost Desktop manual-update packaging', () => {
     const wrapper = await readFile(new URL('../scripts/roost-installer.nsh', import.meta.url), 'utf8')
     const uninstaller = await readFile(new URL('../installer/uninstall.nsh', import.meta.url), 'utf8')
     expect(wrapper).toContain('!define ROOST_DESKTOP_MANUAL_PRODUCT 1')
+    expect(wrapper).toContain('!define ROOST_LOGIN_NAME "com.roost.desktop"')
+    expect(wrapper).toContain('!define ROOST_LOGIN_FLAG "--roost-login"')
+    const installer = await readFile(new URL('../scripts/installer.nsh', import.meta.url), 'utf8')
+    expect(installer).toContain('ReadRegStr $RoostPreviousDirectory HKCU "${INSTALL_REGISTRY_KEY}" InstallLocation')
+    expect(installer).toContain('"$RoostPreviousDirectory\\${APP_EXECUTABLE_FILENAME}" ${ROOST_LOGIN_FLAG}')
+    expect(installer).toContain('WriteRegStr HKCU "${ROOST_LOGIN_KEY}" "${ROOST_LOGIN_NAME}"')
+    expect(installer).not.toContain('WriteRegBin HKCU')
     expect(wrapper).toContain('!include "${__FILEDIR__}\\installer.nsh"')
     expect(uninstaller).toMatch(/Function un\.CleanData\s+!ifdef ROOST_DESKTOP_MANUAL_PRODUCT\s+Return\s+!endif/u)
     const cleanRegistration = uninstaller.slice(
@@ -211,6 +218,10 @@ describe('Roost Desktop manual-update packaging', () => {
     )
     const ownershipRead = cleanRegistration.indexOf('ReadRegStr $0 SHELL_CONTEXT "${INSTALL_REGISTRY_KEY}" InstallLocation')
     const roostReturn = cleanRegistration.indexOf('!ifdef ROOST_DESKTOP_MANUAL_PRODUCT')
+    expect(cleanRegistration).toContain('"$INSTDIR\\${APP_EXECUTABLE_FILENAME}" ${ROOST_LOGIN_FLAG}')
+    const removeStartup = cleanRegistration.indexOf('DeleteRegValue HKCU "${ROOST_LOGIN_KEY}" "${ROOST_LOGIN_NAME}"')
+    expect(removeStartup).toBeGreaterThan(roostReturn)
+    expect(cleanRegistration.indexOf('${If} ${isUpdated}')).toBeLessThan(ownershipRead)
     expect(ownershipRead).toBeLessThan(roostReturn)
     expect(cleanRegistration.lastIndexOf('StrCpy $UnDirectoryOnly 1', roostReturn)).toBeGreaterThan(ownershipRead)
     expect(roostReturn)

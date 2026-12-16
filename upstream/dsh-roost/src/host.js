@@ -51,7 +51,7 @@ import { createSetup } from './setup.js';
 import { createDesktopOnboarding } from './desktop-onboarding.js';
 import { readDesktopComponentUpdates } from './desktop-component-updates.js';
 import { KERNEL, createKernelUpdater } from './desktop-kernel.js';
-import { isDesktopManaged, isDesktopSessionRequest } from './desktop-managed.js';
+import { createDesktopHostTarget, isDesktopManaged, isDesktopSessionRequest } from './desktop-managed.js';
 import { checkUrlSync } from './ssrf.js';
 import { shouldRegisterQqTools } from './qq-tools.js';
 import { createMemory, W_EXPLICIT } from './memory.js';
@@ -106,7 +106,7 @@ import { createExtAct } from './ext-act.js';
 import { createExtPatch } from './ext-patch.js';
 import { createExtMarket, marketGuardOpts } from './ext-market.js';
 import { pickModelFor, pickReasoningEffort, pickEffortFor } from './model-pick.js';
-import { createModelCatalog, pingModel } from './model-catalog.js';
+import { createModelCatalog, modelFailureCode, modelTestFailure, pingModel } from './model-catalog.js';
 import { searchWithShortContext, recallRow } from './recall.js';
 import { projectRecallPreview } from './recall-preview.js';
 import { vectorStatus } from './vector-status.js';
@@ -541,11 +541,15 @@ function workspaceUnavailable(error) {
 
 /** Public reply text only. Keep credential diagnostics out of QQ and panel chat. */
 export function turnFailureReply(error) {
-  const code = error?.code || error?.reason?.error?.code;
-  if (code === 'MISSING_CREDENTIAL' || code === 'INVALID_CREDENTIAL') {
+  if (workspaceUnavailable(error)) return '工作区暂时不可用，请在桌面端检查工作区目录和写入权限。';
+  const code = modelFailureCode(error);
+  if (code === 'MISSING_CREDENTIAL' || code === 'MODEL_AUTH') {
     return '模型凭据缺失或无效，请在桌面端的模型设置中检查登录或 API Key。';
   }
-  if (workspaceUnavailable(error)) return '工作区暂时不可用，请在桌面端检查工作区目录和写入权限。';
+  if (code === 'MODEL_FORBIDDEN') return '模型访问受限，请在桌面端检查模型使用权限。';
+  if (code === 'MODEL_QUOTA') return '模型可用额度不足，请检查供应商的余额或用量限制。';
+  if (code === 'MODEL_RATE_LIMIT') return '模型请求过于频繁，请稍后再试。';
+  if (code === 'MODEL_UNAVAILABLE') return '暂时无法连接模型服务，请稍后再试。';
   if (error?.kind === 'timeout') return '想太久了，先算了。';
   if (error?.kind === 'blocked') return '我换个地方接着聊——你继续说就行。';
   if (error?.kind === 'upstream') return '模型服务那边暂时抽风了，等会儿再问我一次。';
@@ -2154,8 +2158,13 @@ export function apply(ctx) {
     return await wsDeps.installToRoost({ api: setup.api, roostDir: await roostDirOf() });
   }
 
+  const desktopTarget = isDesktopManaged()
+    ? createDesktopHostTarget(setup, () => cfg.roostHost ?? {}) : null;
+  const directUrl = () => desktopTarget ? desktopTarget.current() : cfg.roostHost?.url || '';
   const pairing = createPairing({
     setup,
+    directUrl,
+    subscribed: () => Boolean(roostRef?.subscribed && directUrl()),
     cfgOf: () => cfg,
     setCfg: applyCfg,
     log: (m) => log.info(m),
@@ -5390,7 +5399,8 @@ export function apply(ctx) {
     caps.refresh().catch((e) => caps.noteError(e));
   };
   const roost = createRoostHost({
-    baseUrl: () => cfg.roostHost?.url || '',
+    baseUrl: directUrl,
+    waitPollMs: desktopTarget ? 1000 : 15000,
     token: () => cfg.roostHost?.token || '',
     onMessage: (evt) => {
       /** 只入队，绝不在事件流里 await */
@@ -5469,6 +5479,7 @@ export function apply(ctx) {
        *
        * 6807 真没起来时才退回面板探活，保留「框架没启动就 waiting」的原语义。
        */
+      if (desktopTarget?.local()) return desktopTarget.discover();
       if (await protocolAlive({ url: cfg.roostHost?.url })) return true;
       try {
         return await setup.isRunning();
@@ -12993,7 +13004,12 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
            * 直连状态：消息进不进得来全看它，面板必须一眼可见。
            * 移除 ai-chat 后只有一个通道，`current` 恒为 roost。
            */
-          roost: safe('roost', () => roost.status(), null),
+          roost: safe('roost', () => {
+            const status = roost.status();
+            status.subscribed = Boolean(roost.subscribed && directUrl());
+            if (!status.subscribed && status.state === 'online') status.state = 'connecting';
+            return status;
+          }, null),
           channel: {
             current: 'roost',
             active: safe('channel.active', () => channels.active()?.name || '', ''),
@@ -13989,12 +14005,14 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
             case 'model.ping': {
               const provider = String(arg?.provider || '').trim();
               const model = String(arg?.model || '').trim();
-              if (!provider || !model) return send(res, 400, { ok: false, message: '要 provider 和 model' });
+              if (!provider || !model) return send(res, 400, {
+                ok: false, code: 'MODEL_TEST_FAILED', message: '请先选择供应商和模型。',
+              });
               try {
                 const r = await pingModel(() => ctx.get?.('llm'), { provider, model });
                 return send(res, 200, { ok: true, ms: r.ms, text: r.text });
               } catch (e) {
-                return send(res, 200, { ok: false, message: e?.message ?? String(e) });
+                return send(res, 200, modelTestFailure(e, provider));
               }
             }
             case 'model.set': {
@@ -17996,17 +18014,9 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
         return send(res, 200, await setup.createBot(b));
       }),
 
-      // 扫码建机器人：转发给框架（协议/密钥/二维码都在那边，这里不重实现）
-      /**
-       * 扫码改走**注册表**（C4）。
-       *
-       * 行为完全不变（`createQrRegistration` 内部就是包着 `setup.qrStart/qrPoll`），
-       * 变化在于：以后加别的接入方式，这两条路由不用再动一次。
-       * 上一轮的教训是"抽象写好了但没人调"（`journal.clearChat` 成了死函数），
-       * 所以这里直接把唯一实现接上，不留空壳。
-       */
+      // 手动接入可以是界面默认选项，但显式扫码的两个请求必须使用同一个扫码实现。
       route('/setup/qr/start', async (req, res) => {
-        const impl = registrations.active();
+        const impl = registrations.get('qr');
         if (!impl) return send(res, 500, { ok: false, message: '没有可用的注册方式' });
         const r = await impl.start();
         return send(res, r.ok ? 200 : 502, r);
@@ -18014,7 +18024,7 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
 
       route('/setup/qr/poll', async (req, res) => {
         const body = await readBody(req);
-        const impl = registrations.active();
+        const impl = registrations.get('qr');
         if (!impl) return send(res, 500, { ok: false, message: '没有可用的注册方式' });
         const r = await impl.poll(String(body.taskId ?? '').trim());
         return send(res, r.status === 'error' ? 502 : 200, r);

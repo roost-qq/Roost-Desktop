@@ -173,6 +173,12 @@ Function un.CleanRegistration
     ${EndIf}
   ${EndIf}
   !ifdef ROOST_DESKTOP_MANUAL_PRODUCT
+    ReadRegStr $0 HKCU "${ROOST_LOGIN_KEY}" "${ROOST_LOGIN_NAME}"
+    ${If} $0 == '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" ${ROOST_LOGIN_FLAG}'
+      DeleteRegValue HKCU "${ROOST_LOGIN_KEY}" "${ROOST_LOGIN_NAME}"
+      DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "${ROOST_LOGIN_NAME}"
+    ${EndIf}
+    ClearErrors
     ; The upstream uninstaller owns its shortcuts and install record; shared DSH registration cleanup is excluded.
     Return
   !endif

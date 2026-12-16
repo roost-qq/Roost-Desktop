@@ -116,6 +116,8 @@ export class HostBridge {
         this.error = '';
         this.port = 0;
         this.version = '';
+        // The sequence belongs to this bridge, not to the bot ID or port.
+        this.instanceId = crypto.randomUUID();
         this.seq = 0;
         this.buffer = [];
         this.lastEventAt = 0;
@@ -461,6 +463,7 @@ export class HostBridge {
             welcome: {
                 protocol: HOST_PROTOCOL,
                 app: 'roost-host',
+                instanceId: this.instanceId,
                 version: this.version,
                 bot: {
                     id: this.runtime.id,

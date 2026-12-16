@@ -807,6 +807,18 @@ test('路由：/registrations 列出两种接入方式', async () => {
   off?.();
 });
 
+test('路由：默认手动接入时，扫码仍走框架，离线时不能返回虚假的 manual 任务', async () => {
+  const { call, off } = await bootHost({ setup: { registration: 'manual' } });
+  try {
+    assert.equal((await call('/registrations')).json.current, 'manual');
+    const start = await call('/setup/qr/start', { method: 'POST', body: {} });
+    assert.equal(start.status, 502);
+    assert.equal(start.json.taskId, undefined);
+    const poll = await call('/setup/qr/poll', { method: 'POST', body: { taskId: 'test' } });
+    assert.equal(poll.json.status, 'error');
+  } finally { off?.(); }
+});
+
 /* ---------------- 第 3 批：注入拆两段 ---------------- */
 
 const NOW = Date.now();
@@ -2934,6 +2946,46 @@ test('旧私聊在原会话按 Roost 选择切换模型，选择失败时不使�
   }
 });
 
+test('路由：模型连通测试按所选供应商调用一次，认证错误不泄露到页面或 QQ', async () => {
+  const requestId = '01111111-2222-4333-8444-555555555555';
+  const message = 'Authentication Fails, Your api key: mock-secret is invalid (request_id: ' + requestId + ')';
+  const target = { provider: 'deepseek-official', model: 'deepseek-flash' };
+  const failure = { code: 'AUTH', status: 401, message, requestId };
+  const calls = [];
+  const llm = { async *stream({ provider, model }) {
+    calls.push({ provider, model });
+    yield { type: 'finish', reason: { kind: 'error', failure } };
+  } };
+  const { call, off } = await bootHost({}, { ctx: { get: key => key === 'llm' ? llm : null } });
+  try {
+    const response = await modelOp(call, 'model.ping', target);
+    assert.equal(response.status, 200);
+    assert.equal(response.json.ok, false);
+    assert.equal(response.json.code, 'MODEL_AUTH');
+    assert.equal(response.json.requestId, requestId);
+    assert.match(response.json.message, /DeepSeek 官方 API/);
+    assert.doesNotMatch(JSON.stringify(response.json), /mock-secret|Authentication Fails/);
+    assert.deepEqual(calls, [target]);
+    const { turnFailureReply } = await import('../src/host.js');
+    for (const error of [
+      { code: 'AUTH', message: 'mock-secret' },
+      { reason: { kind: 'error', error: failure }, message: 'raw private details' },
+      { message },
+      { reason: { error: { ...failure, status: 403 } }, message },
+    ]) {
+      const reply = turnFailureReply(error);
+      assert.match(reply, /模型凭据|模型访问受限/);
+      assert.doesNotMatch(reply, /mock-secret|Authentication|request_id|private|01111111/);
+    }
+    for (const [status, hint] of [[402, /额度/], [429, /频繁/], [503, /连接模型服务/]]) {
+      const reply = turnFailureReply({ reason: { error: { status } }, message: 'mock-secret' });
+      assert.match(reply, hint);
+      assert.doesNotMatch(reply, /mock-secret/);
+    }
+    assert.match(turnFailureReply({ message: 'working-directory: permission denied' }), /工作区/);
+  } finally { off?.(); }
+});
+
 test('路由：宿主没有 ctx.llm 时清单给一句人话，不是 500', async () => {
   const { call, off } = await bootHost();
   const r = await modelOp(call, 'model.list', {});
@@ -2944,10 +2996,12 @@ test('路由：宿主没有 ctx.llm 时清单给一句人话，不是 500', asyn
 
   const p = await modelOp(call, 'model.ping', { provider: 'p1', model: 'm1' });
   assert.equal(p.json.ok, false);
+  assert.equal(p.json.code, 'MODEL_UNAVAILABLE');
   assert.ok(String(p.json.message).length > 0, '测速失败也要有原因');
 
   const bad = await modelOp(call, 'model.ping', {});
   assert.equal(bad.status, 400, '缺 provider/model 直接 400');
+  assert.equal(bad.json.code, 'MODEL_TEST_FAILED');
   off?.();
 });
 

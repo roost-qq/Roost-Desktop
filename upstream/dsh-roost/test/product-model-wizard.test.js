@@ -29,10 +29,12 @@ const officialKey = 'deepseek-official::deepseek-flash'
 const accountKey = 'deepseek-account::deepseek-flash'
 const modelField = () => screen.getByLabelText(/^默认模型/)
 const effortField = () => screen.getByLabelText(/^思考强度/)
+const testButton = () => screen.getByRole('button', { name: '测试连接' })
 
 // Exercise the real client wire adapter without a provider, API key, or network.
 function fixture({ compact = true, initial = {}, getFailure = false, global = account } = {}) {
   const listeners = new Set()
+  const requestedTests = []
   const state = {
     credentialSaved: false,
     defaultSel: initial,
@@ -79,6 +81,12 @@ function fixture({ compact = true, initial = {}, getFailure = false, global = ac
         }
         return json({ ok: true, list, at: state.calls.length, cached: !body.arg.refresh })
       }
+      if (body.op === 'model.ping') {
+        const index = state.calls.filter(call => call.op === 'model.ping').length - 1
+        const reply = requestedTests[index]
+        assert.ok(reply, 'model tests require an explicit click')
+        return json(reply)
+      }
       if (body.op === 'model.set') {
         if (state.mode === 'conflict') return json({ ok: false, message: '另一处更新' }, 409)
         if (state.mode === 'uncertain') return json({ ok: false, message: '写入结果未知' }, 503)
@@ -104,6 +112,12 @@ function fixture({ compact = true, initial = {}, getFailure = false, global = ac
     view,
     listeners,
     calls: op => state.calls.filter(call => call.op === op),
+    async testConnection(reply) {
+      assert.equal(testButton().disabled, false)
+      requestedTests.push(reply)
+      await act(async () => { fireEvent.click(testButton()) })
+      assert.equal(state.calls.filter(call => call.op === 'model.ping').length, requestedTests.length)
+    },
     async closeSettings() {
       state.credentialSaved = true
       await act(async () => {
@@ -124,7 +138,8 @@ function fixture({ compact = true, initial = {}, getFailure = false, global = ac
       service.dispose()
       assert.equal(listeners.size, 0)
       assert.equal(wizardSaveRef.current, null)
-      assert.equal(state.calls.some(call => call.op === 'model.ping'), false)
+      const pings = state.calls.filter(call => call.op === 'model.ping')
+      assert.equal(pings.length, requestedTests.length, 'no automatic tests or retries')
     },
   }
 }
@@ -135,7 +150,7 @@ test('wizard catches inherited official API without a key before writing or test
     await screen.findByText('请先配置模型凭据')
     assert.match((await rig.save()).message, /官方 API 缺少 API Key/)
     assert.equal(rig.calls('model.set').length, 0)
-    assert.equal(screen.getByRole('button', { name: /连通测试当前模型/ }).disabled, true)
+    assert.equal(testButton().disabled, true)
     fireEvent.change(modelField(), { target: { value: accountKey } })
     assert.equal(screen.queryByText('请先配置模型凭据'), null)
     assert.deepEqual(await rig.save(), { ok: true })
@@ -153,6 +168,96 @@ test('wizard notices a new credential without rewriting the inherited model', as
     assert.equal(screen.queryByText('请先配置模型凭据'), null)
     assert.deepEqual(await rig.save(), { ok: true })
     assert.equal(rig.calls('model.set').length, 0)
+  } finally {
+    rig.dispose()
+  }
+})
+
+test('wizard classifies legacy API key failures, keeps the rejection across effort changes, and allows account selection', async () => {
+  const rig = fixture()
+  const requestId = '1a325bea-8042-4a69-a3e7-52e365b1055a'
+  try {
+    await waitFor(() => assert.equal(modelField().disabled, false))
+    await rig.closeSettings()
+    fireEvent.change(modelField(), { target: { value: officialKey } })
+    assert.ok(screen.getByText('已检测到密钥'))
+    assert.equal(rig.calls('model.ping').length, 0)
+    await rig.testConnection({
+      ok: false,
+      message: 'Authentication Fails, Your api key: fixture-private is invalid (request_id: ' + requestId + ')',
+    })
+    assert.deepEqual(rig.calls('model.ping')[0].arg, official)
+    assert.ok(screen.getByText('身份验证失败'))
+    assert.ok(screen.getByText(/DeepSeek 官方 API 拒绝了当前密钥/))
+    assert.ok(screen.getByText('请求编号 ' + requestId))
+    assert.doesNotMatch(rig.view.container.innerHTML, /fixture-private|Authentication Fails|is invalid|\[redacted\]/i)
+    assert.equal((await rig.save()).ok, false)
+    fireEvent.change(effortField(), { target: { value: 'high' } })
+    assert.equal(effortField().value, 'high')
+    assert.ok(screen.getByText('身份验证失败'))
+    assert.match((await rig.save()).message, /供应商验证失败/)
+    assert.equal(rig.calls('model.set').length, 0)
+    assert.equal(rig.calls('model.ping').length, 1)
+    fireEvent.change(modelField(), { target: { value: accountKey } })
+    assert.equal(screen.queryByText('身份验证失败'), null)
+    assert.deepEqual(await rig.save(), { ok: true })
+    assert.deepEqual(rig.calls('model.set').map(call => call.arg.default), [account])
+    assert.equal(rig.calls('model.ping').length, 1)
+  } finally {
+    rig.dispose()
+  }
+})
+
+test('wizard refreshes credentials after MODEL_AUTH without billing until the user explicitly retests', async () => {
+  const rig = fixture()
+  const requestId = '2d63ec36-a910-4cff-b242-4e5111d3e945'
+  try {
+    await waitFor(() => assert.equal(modelField().disabled, false))
+    await rig.closeSettings()
+    fireEvent.change(modelField(), { target: { value: officialKey } })
+    await rig.testConnection({
+      ok: false, code: 'MODEL_AUTH', requestId, message: 'Untrusted provider detail fixture-private',
+    })
+    assert.ok(screen.getByText(/DeepSeek 官方 API 拒绝了当前密钥/))
+    assert.ok(screen.getByText('请求编号 ' + requestId))
+    assert.doesNotMatch(rig.view.container.innerHTML, /Untrusted provider|fixture-private/)
+    assert.equal((await rig.save()).ok, false)
+    fireEvent.click(screen.getByRole('button', { name: '更新供应商凭据' }))
+    assert.deepEqual(rig.state.opened, ['models'])
+    await rig.closeSettings()
+    assert.deepEqual(rig.calls('model.list').map(call => call.arg.refresh), [false, true, true])
+    assert.equal(rig.calls('model.get').length, 3)
+    assert.equal(modelField().value, officialKey)
+    assert.equal(screen.queryByText('身份验证失败'), null)
+    assert.ok(screen.getByText('上次验证未通过'))
+    assert.equal((await rig.save()).ok, false, 'closing settings is not a successful authentication')
+    assert.equal(screen.queryByText(/连接成功/), null)
+    assert.equal(rig.calls('model.ping').length, 1)
+    assert.equal(rig.calls('model.set').length, 0)
+    await rig.testConnection({ ok: true, ms: 42, text: 'untrusted-model-output' })
+    assert.ok(screen.getByText(/连接成功.*42 ms/))
+    assert.doesNotMatch(rig.view.container.innerHTML, /untrusted-model-output|身份验证失败|请求编号/)
+    assert.deepEqual(await rig.save(), { ok: true })
+    assert.deepEqual(rig.calls('model.set').map(call => call.arg.default), [official])
+    assert.deepEqual(rig.calls('model.ping').map(call => call.arg), [official, official])
+  } finally {
+    rig.dispose()
+  }
+})
+
+test('wizard requests a new login for account authentication and hides unsafe request identifiers', async () => {
+  const rig = fixture({ initial: account })
+  try {
+    await waitFor(() => assert.equal(modelField().value, accountKey))
+    await rig.testConnection({
+      ok: false, code: 'MODEL_AUTH', requestId: 'fixture-private', message: 'Authentication Fails',
+    })
+    assert.deepEqual(rig.calls('model.ping')[0].arg, account)
+    assert.ok(screen.getByText(/DeepSeek 账号验证失败。请重新登录/))
+    assert.doesNotMatch(rig.view.container.innerHTML, /更新 API Key|拒绝了当前密钥|Authentication Fails|fixture-private|请求编号/)
+    assert.equal((await rig.save()).ok, false, 'an unchanged but rejected account cannot advance')
+    assert.equal(rig.calls('model.set').length, 0)
+    assert.equal(rig.calls('model.ping').length, 1)
   } finally {
     rig.dispose()
   }

@@ -171,6 +171,8 @@ export function createRoostHost({
   let attempt = 0;
   let rpcSeq = 0;
   let welcome = null;
+  // welcome 保留上一次的实例身份以判断序号是否可复用，订阅状态只认当前连接的握手。
+  let subscribed = false;
   let lastAt = 0;
   let frames = 0;
   /** 当前 WS 连接（stop 时要主动关，否则会挂着） */
@@ -181,6 +183,7 @@ export function createRoostHost({
   const authHeaders = () => (tok() ? { authorization: `Bearer ${tok()}` } : {});
 
   function setState(next, detail = '') {
+    if (next !== 'online') subscribed = false;
     if (next === state && detail === lastError) return;
     state = next;
     lastError = detail;
@@ -297,17 +300,34 @@ export function createRoostHost({
     if (recentSeq.size > RECENT_SEQ_CAP) recentSeq.delete(recentSeq.values().next().value);
   }
 
+  function resetSeq(n) {
+    seq = Math.max(0, Number(n) || 0);
+    recentSeq.clear();
+  }
+
+  // 序号只在同一个框架实例内单调递增。重启或更换机器人后，旧序号不能再用于去重。
+  // 旧版没有实例标记，同一账号重连时只有 welcome 水位回退能证明序号已重置。
+  function newEventStream(frame) {
+    const changed = (before, after) => Boolean(before && after && String(before) !== String(after));
+    return (Number.isSafeInteger(frame.seq) && frame.seq >= 0 && frame.seq < seq)
+      || changed(welcome?.instanceId, frame.instanceId)
+      || changed(welcome?.bot?.id, frame.bot?.id)
+      || changed(welcome?.bot?.appId, frame.bot?.appId);
+  }
+
   function dispatch(frame) {
     if (!frame || typeof frame !== 'object') return;
     frames += 1;
     lastAt = Date.now();
-    /** seq 只增不减：补拉和实时推送会混在一起，取大的那个才不会倒退 */
+    if (frame.type === 'welcome' && newEventStream(frame)) resetSeq(0);
+    /** 同一实例内补拉和实时推送会混在一起，取大的那个才不会倒退 */
     if (Number.isFinite(frame.seq) && frame.seq > seq) seq = frame.seq;
 
     if (frame.type === 'welcome') {
       welcome = frame;
+      subscribed = true;
       setState('online');
-      notifyReady(frame);
+      if (subscribed) notifyReady(frame);
       return;
     }
     if (frame.type === 'heartbeat') return;
@@ -364,7 +384,7 @@ export function createRoostHost({
    *
    * 心跳由 ws 库自动处理（服务端 ping，客户端自动 pong），这里不用手写。
    */
-  async function pumpWs(WebSocket) {
+  async function pumpWs(WebSocket, gen) {
     const b = base();
     /** http→ws、https→wss；`since` 带上才能补拉断线期间的事件 */
     const url = `${b.replace(/^http/i, 'ws')}/ws?since=${seq}`;
@@ -387,7 +407,10 @@ export function createRoostHost({
           closedByUs = true;
           try { ws.close?.(); } catch { /* 已经断了 */ }
         }
-        wsClient = null;
+        if (wsClient === ws) {
+          wsClient = null;
+          subscribed = false;
+        }
         fn(arg);
       };
       try {
@@ -396,7 +419,9 @@ export function createRoostHost({
         return done(reject, e);
       }
       wsClient = ws;
+      const current = () => !settled && !stale(gen) && wsClient === ws;
       ws.on('open', () => {
+        if (!current()) return;
         attempt = 0;
         activeTransport = 'ws';
         wsRetryAt = 0;
@@ -417,9 +442,10 @@ export function createRoostHost({
         } catch (e) {
           log(`WS hello 发送失败：${e?.message ?? e}`);
         }
-        setState('online');
+        if (current()) setState('online');
       });
       ws.on('message', (data) => {
+        if (!current()) return;
         try {
           handleJson(typeof data === 'string' ? data : Buffer.from(data).toString('utf8'));
         } catch (e) {
@@ -440,22 +466,24 @@ export function createRoostHost({
     });
   }
 
-  async function readStream(stream) {
+  async function readStream(stream, gen) {
     const reader = stream.getReader();
     const dec = new TextDecoder();
     let buf = '';
     try {
       for (;;) {
         const { value, done } = await reader.read();
-        if (done) break;
+        if (done || stale(gen)) break;
         buf += dec.decode(value, { stream: true });
         let cut;
         while ((cut = buf.indexOf('\n\n')) >= 0) {
           handleBlock(buf.slice(0, cut));
+          if (stale(gen)) return;
           buf = buf.slice(cut + 2);
         }
       }
     } finally {
+      if (!stale(gen)) subscribed = false;
       try {
         await reader.cancel();
       } catch {
@@ -469,14 +497,7 @@ export function createRoostHost({
 
   async function pump(gen) {
     while (running && !stale(gen)) {
-      const b = base();
-      if (!b) {
-        setState('error', '还没配置 roost 外接地址');
-        await sleep(BACKOFF_MS.at(-1));
-        if (stale(gen)) break;
-        continue;
-      }
-
+      subscribed = false;
       /**
        * 对端没启动就别连。
        *
@@ -492,12 +513,22 @@ export function createRoostHost({
           /** 探活本身失败也当作「没就绪」，不要因此把状态打成 error */
           ok = false;
         }
+        if (stale(gen)) break;
         if (!ok) {
           setState('waiting', 'Roost 没在运行，等它启动后自动连');
           await sleep(waitPollMs);
           if (stale(gen)) break;
           continue;
         }
+      }
+
+      // 受管框架在探活时才选定实际监听端口，探活前不应使用上一次的地址。
+      const b = base();
+      if (!b) {
+        setState('error', '还没配置 roost 外接地址');
+        await sleep(BACKOFF_MS.at(-1));
+        if (stale(gen)) break;
+        continue;
       }
 
       /**
@@ -514,7 +545,8 @@ export function createRoostHost({
         if (mod?.WebSocket) {
           try {
             if (attempt === 0) setState(seq ? 'online' : 'connecting');
-            await pumpWs(mod.WebSocket);
+            if (stale(gen)) break;
+            await pumpWs(mod.WebSocket, gen);
             if (!running || stale(gen)) break;
             setState('reconnecting', 'WS 被服务端关闭');
           } catch (e) {
@@ -535,7 +567,7 @@ export function createRoostHost({
                */
               if (wsRetryTimer) clearTimeout(wsRetryTimer);
               wsRetryTimer = setTimeout(() => {
-                if (!running || activeTransport !== 'sse') return;
+                if (!running || stale(gen) || activeTransport !== 'sse') return;
                 log('WS 冷却结束，断开 SSE 重试一次');
                 retryNow = true;
                 try { ctrl?.abort(); } catch { /* 已经断了 */ }
@@ -561,12 +593,17 @@ export function createRoostHost({
 
       try {
         if (attempt === 0) setState(seq ? 'online' : 'connecting');
+        if (stale(gen)) break;
         activeTransport = 'sse';
         ctrl = new AbortController();
         const res = await fetchImpl(`${b}/events?since=${seq}`, {
           headers: { accept: 'text/event-stream', ...authHeaders() },
           signal: ctrl.signal,
         });
+        if (stale(gen)) {
+          await res.body?.cancel();
+          break;
+        }
         if (!res.ok || !res.body) {
           const code = res.status === 401 || res.status === 403 ? 'UNAUTHORIZED' : 'HTTP';
           throw Object.assign(new Error(`事件流被拒（HTTP ${res.status}）`), { code });
@@ -574,8 +611,8 @@ export function createRoostHost({
         attempt = 0;
         setState('online');
         /** SSE 也会收到 welcome；这里是兜底，极端情况下 welcome 帧丢了仍能上报一次 */
-        notifyReady(welcome);
-        await readStream(res.body);
+        if (!stale(gen)) notifyReady(null);
+        await readStream(res.body, gen);
         if (!running || stale(gen)) break;
         setState('reconnecting', '事件流被服务端关闭');
       } catch (e) {
@@ -613,7 +650,10 @@ export function createRoostHost({
       running = true;
       attempt = 0;
       /** 传当前代次：stop 递增后，旧 pump 醒来发现 gen 不符就退出 */
-      pump(generation).catch((e) => setState('error', e?.message ?? String(e)));
+      const gen = generation;
+      pump(gen).catch((e) => {
+        if (!stale(gen)) setState('error', e?.message ?? String(e));
+      });
     },
     stop() {
       running = false;
@@ -639,11 +679,7 @@ export function createRoostHost({
       setState('stopped');
     },
     /** 手动改起点。面板「重连」和测试用；正常重连靠内部的 seq */
-    resetSeq(n) {
-      seq = Math.max(0, Number(n) || 0);
-      /** 手动从头拉要让旧帧重新派发，去重集合必须跟着清 */
-      recentSeq.clear();
-    },
+    resetSeq,
     status() {
       return {
         state,
@@ -661,6 +697,9 @@ export function createRoostHost({
     },
     get connected() {
       return state === 'online';
+    },
+    get subscribed() {
+      return subscribed && state === 'online';
     },
   };
 }

@@ -35093,6 +35093,12 @@ var PRODUCT_CSS = `
   padding: 20px var(--rpp-gutter) 30px;
 }
 .rpp-content { width: min(var(--rpp-max), 100%); margin: 0 auto; }
+/* In Settings the product main owns the scroll. A second viewport here
+   would trap the wheel inside Roost even when its content fits. */
+.rpp-settings-legacy { margin-top: 12px; }
+.rpp-settings-legacy > .roost-root { height: auto; max-height: none; overflow: clip; }
+.rpp-settings-legacy .roost-scroll-body { overflow: visible; overscroll-behavior-y: auto; }
+.rpp-main:has(.rpp-settings-legacy :is(.cap-modal, .roost-scroll-body.is-locked)) { overflow-y: hidden; }
 .rpp-section { margin-top: 24px; }
 .rpp-section:first-child { margin-top: 0; }
 .rpp-section-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px 10px; margin-bottom: 12px; }
@@ -35114,6 +35120,24 @@ var PRODUCT_CSS = `
 .rpp-row-between { display: flex; align-items: center; gap: 12px; justify-content: space-between; flex-wrap: wrap; }
 .rpp-card { min-width: 0; padding: 16px; }
 .rpp-card h3, .rpp-card h4 { margin: 0; font-size: 15px; }
+.rpp-login-item { display: flex; gap: 12px; align-items: center; justify-content: space-between; margin-top: 12px; }
+.rpp-login-item .rpp-note { margin-top: 3px; }
+.rpp-login-item > button { flex: none; }
+.rpp-root .rpp-login-toggle {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 2px;
+  border: 0; border-radius: 6px; background: transparent; cursor: pointer;
+  color: var(--rpp-text-muted); font-size: 13px;
+}
+.rpp-login-toggle > span {
+  display: flex; width: 38px; height: 22px; padding: 3px; border-radius: 12px;
+  background: var(--rpp-surface-raised); box-shadow: inset 0 0 0 1px var(--rpp-line-strong);
+}
+.rpp-login-toggle > span::before { content: ""; width: 16px; border-radius: 50%; background: currentColor; }
+.rpp-login-toggle[aria-checked="true"] > span {
+  justify-content: flex-end; background: var(--rpp-accent); color: var(--rpp-accent-ink); box-shadow: none;
+}
+.rpp-root .rpp-login-toggle:hover { color: var(--rpp-text); }
+.rpp-root .rpp-login-toggle[aria-disabled="true"] { opacity: .7; cursor: progress; }
 .rpp-card-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; justify-content: space-between; }
 .rpp-card-title strong { font-size: 15px; display: inline-flex; align-items: center; gap: 8px; }
 .rpp-card-title .rpp-glyph { color: var(--rpp-accent); }
@@ -35357,12 +35381,68 @@ var PRODUCT_CSS = `
 .rpp-split > .rpp-sticky { padding: 8px; border-radius: 8px; border: 1px solid var(--rpp-line); background: var(--rpp-surface); }
 .rpp-split .rpp-meter { margin: 0; }
 .rpp-split .rpp-sticky > .rpp-note { padding: 0 6px 4px; }
+.rpp-wizard { grid-template-columns: clamp(246px, 28%, 292px) minmax(0, 1fr); gap: 18px; }
+.rpp-wizard > * { min-width: 0; }
+.rpp-wizard-progress { padding: 8px 10px 3px; font-size: 13px; }
+.rpp-wizard-progress .rpp-row-between span { color: var(--rpp-text-muted); font-size: 12px; }
+.rpp-wizard .rpp-meter { margin-top: 10px; gap: 5px; }
+.rpp-wizard .rpp-meter span { border-radius: 4px; height: 4px; }
+.rpp-wizard .rpp-step { row-gap: 1px; padding: 8px; }
+.rpp-wizard .rpp-step-index { grid-row: span 2; }
+.rpp-wizard .rpp-step[aria-current="step"] .rpp-step-title { color: var(--rpp-accent); }
+.rpp-wizard .rpp-step-description { font-size: 12px; }
+.rpp-wizard-content {
+  padding: clamp(15px, 2.3cqi, 26px); gap: 16px;
+  background: linear-gradient(125deg, color-mix(in srgb, var(--rpp-accent) 5%, transparent), transparent 52%) var(--rpp-surface);
+}
+.rpp-wizard-content .rpp-section-head { margin-bottom: 18px; }
+.rpp-wizard-content .rpp-section-title { font-size: 21px; line-height: 1.35; }
+.rpp-wizard-content .rpp-section-description { margin: 6px 0 0; line-height: 1.65; }
+.rpp-wizard-content .rpp-row { gap: 7px 10px; align-items: center; }
+.rpp-wizard-content summary { cursor: pointer; font-size: 13px; color: var(--rpp-text-muted); }
+.rpp-wizard-content summary:hover { color: var(--rpp-accent); }
+.rpp-wizard-content summary:focus-visible { outline: 2px solid var(--rpp-focus); outline-offset: 3px; }
+.rpp-wizard-content details[open] > summary { margin-bottom: 10px; }
+.rpp-wizard-actions { border-top: 1px solid var(--rpp-line); padding-top: 16px; margin-top: 4px; gap: 8px; }
+.rpp-wizard-actions .rpp-button { min-height: 38px; }
+.rpp-wizard-actions .rpp-button-primary { padding-inline: 18px; }
+.rpp-provider-row { display: flex; align-items: center; gap: 10px 16px; flex-wrap: wrap;
+  padding: 13px 15px; border-radius: 7px; border: 1px solid var(--rpp-line); background: var(--rpp-surface-muted); }
+.rpp-provider-row > div { min-width: 0; flex: 1 1 240px; }
+.rpp-provider-row .rpp-note { margin-top: 4px; }
+.rpp-model-refresh { gap: 0 8px; }
+.rpp-model-refresh .rpp-button { font-size: 12px; padding: 4px 6px; min-height: 30px; }
+.rpp-test-cost { flex: 1 1 168px; }
+.rpp-model-feedback .rpp-note { display: block; margin-top: 5px; overflow-wrap: anywhere; }
+.rpp-wizard-summary { display: grid; }
+.rpp-wizard-summary button {
+  display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: center; text-align: left;
+  border: 0; border-bottom: 1px solid var(--rpp-line); padding: 11px 6px; color: var(--rpp-text); background: transparent; cursor: pointer;
+}
+.rpp-wizard-summary button:hover { background: var(--rpp-surface-raised); }
+.rpp-wizard-summary .rpp-glyph { color: var(--rpp-text-muted); }
 .rpp-sticky { position: sticky; top: 0; }
 .rpp-frame { width: 100%; min-height: 360px; border: 1px solid var(--rpp-line); border-radius: 6px; background: var(--rpp-bg); }
 .rpp-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
 .rpp-footer-note { margin-top: 24px; padding-top: 12px; border-top: 1px solid var(--rpp-line); color: var(--rpp-text-faint); font-size: 11px; }
 .rpp-pre { margin: 0; padding: 12px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--rpp-line); border-radius: 5px; background: var(--rpp-bg); color: var(--rpp-text); font: 11px/1.65 Consolas, "Cascadia Mono", monospace; }
-.rpp-qr { display: grid; place-items: center; width: min(260px, 100%); min-height: 220px; padding: 10px; border-radius: 5px; background: #fff; }
+.rpp-registration-options { margin: 0; padding: 0; border: 0; }
+.rpp-registration-options legend { padding: 0; margin-bottom: 8px; color: var(--rpp-text-muted); font-size: 13px; }
+.rpp-registration-choice {
+  display: flex; gap: 12px; align-items: center; padding: 14px 16px;
+  border: 1px solid var(--rpp-line); border-radius: 8px; background: var(--rpp-surface); cursor: pointer;
+}
+.rpp-registration-choice:has(input:checked) {
+  border-color: var(--rpp-accent); background: color-mix(in srgb, var(--rpp-accent) 7%, var(--rpp-surface));
+}
+.rpp-registration-choice:hover:has(input:enabled) { border-color: var(--rpp-accent); }
+.rpp-registration-choice:has(input:disabled) { cursor: default; }
+.rpp-registration-choice input { margin: 0; width: 16px; height: 16px; flex: none; }
+.rpp-registration-choice .rpp-note { display: block; margin-top: 3px; }
+.rpp-registration-copy { max-width: 54em; font-size: 14px; line-height: 1.7; color: var(--rpp-text-muted); }
+.rpp-registration-scan { display: flex; align-items: center; flex-wrap: wrap; gap: 16px 24px; }
+.rpp-registration-scan > .rpp-stack { flex: 1 1 220px; min-width: 0; max-width: 30em; }
+.rpp-qr { display: grid; place-items: center; width: min(234px, 100%); padding: 10px; border-radius: 6px; background: #fff; }
 .rpp-qr svg { display: block; width: 100%; height: auto; }
 .rpp-spinner { display: inline-block; width: 12px; height: 12px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 999px; animation: rpp-spin .8s linear infinite; }
 @keyframes rpp-spin { to { transform: rotate(360deg); } }
@@ -35527,6 +35607,11 @@ html[data-theme="light"] :is(.rpp-root, .roost-footer-status-link, button[aria-c
   .rpp-card { padding: 13px; }
 }
 @container roost (max-width: 580px) {
+  .rpp-registration-scan { justify-content: center; }
+  .rpp-registration-choice { padding: 10px 12px; }
+  .rpp-registration:has(.rpp-qr) .rpp-registration-options .rpp-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .rpp-registration:has(.rpp-qr) .rpp-registration-choice { gap: 8px; padding: 9px; }
+  .rpp-registration:has(.rpp-qr) .rpp-registration-choice .rpp-note { display: none; }
   .rpp-persona-picker .rpp-content-options { grid-template-columns: minmax(0,1fr); }
   .rpp-report-grid { grid-template-columns: minmax(0, 1fr); }
   .rpp-report-grid .rpp-report-card { padding: 12px 14px 6px; }
@@ -35544,6 +35629,36 @@ html[data-theme="light"] :is(.rpp-root, .roost-footer-status-link, button[aria-c
   .rpp-steps { grid-template-columns: minmax(0, 1fr); }
   .rpp-step { grid-template-columns: 26px minmax(0, 1fr) auto; }
   .rpp-step .rpp-status { grid-column: 3; }
+}
+@container roost (max-width: 900px) {
+  .rpp-wizard { grid-template-columns: minmax(0,1fr); gap: 12px; }
+  .rpp-wizard > .rpp-sticky { gap: 6px; padding: 8px; }
+  .rpp-wizard-progress { display: flex; align-items: center; gap: 10px; padding: 0 5px; }
+  .rpp-wizard-progress strong { display: none; }
+  .rpp-wizard-progress .rpp-row-between { flex: none; }
+  .rpp-wizard .rpp-meter { margin-top: 0; }
+  .rpp-wizard .rpp-steps { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; }
+  .rpp-wizard .rpp-step { grid-template-columns: 22px minmax(0,1fr) auto; gap: 5px; padding: 6px; }
+  .rpp-wizard .rpp-step-index { grid-row: 1; width: 22px; height: 22px; font-size: 12px; }
+  .rpp-wizard .rpp-step-title { font-size: 13px; }
+  .rpp-wizard .rpp-step .rpp-status { grid-column: 3; padding: 0; min-height: 0; background: transparent; }
+  .rpp-wizard .rpp-step .rpp-status > span:last-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); }
+}
+@container roost (max-width: 580px) {
+  .rpp-header:has(+ .rpp-main .rpp-wizard) { flex-wrap: nowrap; }
+  .rpp-header:has(+ .rpp-main .rpp-wizard) .rpp-description { display: none; }
+  .rpp-header:has(+ .rpp-main .rpp-wizard) > .rpp-actions { flex: none; width: auto; }
+  .rpp-wizard .rpp-step { padding: 5px 2px; gap: 4px; grid-template-columns: 19px minmax(0,1fr); }
+  .rpp-wizard .rpp-step-index { width: 19px; height: 19px; }
+  .rpp-wizard .rpp-step-title { font-size: 12px; }
+  .rpp-wizard .rpp-step .rpp-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); }
+  .rpp-wizard-content { padding: 13px; gap: 10px; }
+  .rpp-wizard-content .rpp-section-head { margin-bottom: 12px; }
+  .rpp-wizard-content .rpp-section-title { font-size: 18px; }
+  .rpp-wizard-actions { padding-top: 12px; }
+  .rpp-wizard-actions .rpp-button { padding-inline: 8px; }
+  .rpp-wizard-actions .rpp-actions { gap: 4px; }
+  .rpp-provider-row { padding: 10px; }
 }
 @media (max-height: 640px) {
   .rpp-sticky { position: static; }
@@ -35938,6 +36053,55 @@ function createUi(React) {
 }
 
 // src/desktop-status.js
+function modelFailureCode(error) {
+  const failure = error?.failure ?? error?.reason?.error ?? error?.reason?.failure ?? error;
+  const code = failure?.code || error?.code;
+  if ([
+    "MODEL_AUTH",
+    "MODEL_FORBIDDEN",
+    "MODEL_QUOTA",
+    "MODEL_RATE_LIMIT",
+    "MODEL_UNAVAILABLE",
+    "MODEL_TEST_FAILED"
+  ].includes(code)) return code;
+  const status = Number(failure?.status || error?.status || error?.httpStatus);
+  if (status === 403 || code === "HTTP_403" || code === "FORBIDDEN") return "MODEL_FORBIDDEN";
+  if (status === 402 || ["QUOTA", "ACCOUNT_QUOTA", "HTTP_402"].includes(code)) return "MODEL_QUOTA";
+  if (status === 429 || code === "RATE_LIMIT" || code === "HTTP_429") return "MODEL_RATE_LIMIT";
+  if (code === "MISSING_CREDENTIAL" || code === "ACCOUNT_SIGN_IN_REQUIRED") return "MISSING_CREDENTIAL";
+  if (status === 401 || ["AUTH", "HTTP_401", "INVALID_CREDENTIAL", "INVALID_API_KEY", "ACCOUNT_TOKEN_INVALID"].includes(code)) {
+    return "MODEL_AUTH";
+  }
+  const text2 = String(failure?.message ?? error?.message ?? error ?? "").slice(0, 2048);
+  if (/\b(?:permission_error|forbidden|permission denied|HTTP\s+403)\b/i.test(text2)) return "MODEL_FORBIDDEN";
+  if (/\b(?:quota exceeded|insufficient[_ ](?:balance|quota)|HTTP\s+402)\b/i.test(text2)) return "MODEL_QUOTA";
+  if (/\b(?:rate[_ ]limit(?:ed|_error)?|too many requests|HTTP\s+429)\b/i.test(text2)) return "MODEL_RATE_LIMIT";
+  if (/\b(?:no api key for provider|missing[_ ]credential)\b/i.test(text2)) return "MISSING_CREDENTIAL";
+  if (/\b(?:authentication[_ ](?:fails?|failed|failure|error)|unauthorized|HTTP\s+401|invalid[_ -]api[_ -]?key|api[_ -]?key\b.{0,256}?\bis invalid)\b/i.test(text2)) {
+    return "MODEL_AUTH";
+  }
+  if (status >= 500 && status < 600 || ["SERVER", "TIMEOUT", "TRANSPORT", "NO_ADAPTER"].includes(code)) {
+    return "MODEL_UNAVAILABLE";
+  }
+  return "MODEL_TEST_FAILED";
+}
+function modelTestFailure(error, provider) {
+  const code = modelFailureCode(error);
+  const account = provider === "deepseek-account";
+  const official = provider === "deepseek-official";
+  const message = {
+    MODEL_AUTH: account ? "DeepSeek \u8D26\u53F7\u9A8C\u8BC1\u5931\u8D25\u3002\u8BF7\u91CD\u65B0\u767B\u5F55\u540E\u518D\u6D4B\u8BD5\u3002" : official ? "DeepSeek \u5B98\u65B9 API \u62D2\u7EDD\u4E86\u5F53\u524D\u5BC6\u94A5\u3002\u8BF7\u5728\u4F9B\u5E94\u5546\u8BBE\u7F6E\u4E2D\u66F4\u65B0 API Key\uFF0C\u786E\u8BA4\u5BC6\u94A5\u4E0E\u670D\u52A1\u5730\u5740\u5339\u914D\u540E\u518D\u6D4B\u8BD5\u3002" : "\u6A21\u578B\u4F9B\u5E94\u5546\u9A8C\u8BC1\u5931\u8D25\u3002\u8BF7\u68C0\u67E5\u6240\u9009\u4F9B\u5E94\u5546\u7684\u51ED\u636E\u548C\u670D\u52A1\u5730\u5740\u3002",
+    MISSING_CREDENTIAL: account ? "\u8BF7\u5148\u767B\u5F55 DeepSeek \u8D26\u53F7\u3002" : official ? "\u8BF7\u5148\u5728\u4F9B\u5E94\u5546\u8BBE\u7F6E\u4E2D\u4FDD\u5B58 DeepSeek \u5B98\u65B9 API Key\u3002" : "\u8BF7\u5148\u5728\u4F9B\u5E94\u5546\u8BBE\u7F6E\u4E2D\u914D\u7F6E\u6A21\u578B\u51ED\u636E\u3002",
+    MODEL_FORBIDDEN: "\u4F9B\u5E94\u5546\u62D2\u7EDD\u8BBF\u95EE\u3002\u8BF7\u786E\u8BA4\u5F53\u524D\u8D26\u53F7\u6216\u5BC6\u94A5\u6709\u6743\u4F7F\u7528\u6240\u9009\u6A21\u578B\u3002",
+    MODEL_QUOTA: "\u53EF\u7528\u989D\u5EA6\u4E0D\u8DB3\u3002\u8BF7\u68C0\u67E5\u4F9B\u5E94\u5546\u7684\u4F59\u989D\u6216\u7528\u91CF\u9650\u5236\u3002",
+    MODEL_RATE_LIMIT: "\u8BF7\u6C42\u8FC7\u4E8E\u9891\u7E41\u3002\u8BF7\u7A0D\u540E\u518D\u6D4B\u8BD5\u3002",
+    MODEL_UNAVAILABLE: "\u6682\u65F6\u65E0\u6CD5\u8FDE\u63A5\u6A21\u578B\u670D\u52A1\u3002\u8BF7\u68C0\u67E5\u7F51\u7EDC\u548C\u670D\u52A1\u72B6\u6001\u540E\u91CD\u8BD5\u3002",
+    MODEL_TEST_FAILED: "\u6A21\u578B\u8FDE\u63A5\u6D4B\u8BD5\u5931\u8D25\u3002\u8BF7\u68C0\u67E5\u6240\u9009\u4F9B\u5E94\u5546\u3001\u670D\u52A1\u5730\u5740\u548C\u6A21\u578B\u540D\u79F0\u3002"
+  }[code];
+  const id = error?.failure?.requestId ?? error?.requestId ?? String(error?.message ?? error ?? "").match(/\(request[_-]id:\s*([\da-f-]{36})\)\s*$/i)?.[1];
+  const safeId = typeof id === "string" && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id);
+  return { ok: false, code, message, ...safeId ? { requestId: id } : {} };
+}
 function modelCredentialStatus(modelState, provider) {
   if (provider !== "deepseek-official" && provider !== "deepseek-account") return "unknown";
   const status = modelState?.routeCredentials?.[provider];
@@ -36261,6 +36425,23 @@ function numberOr(...values) {
 }
 
 // client/src/product/wizard-checks.js
+function directLinkState2(pair) {
+  const enabled = pair?.self?.enabled === true;
+  const configured = pair?.self?.tokenSet === true;
+  const canTest = enabled && configured && ["ready", "not-subscribed"].includes(pair?.step);
+  const subscribed = !canTest || pair.step === "not-subscribed" ? false : typeof pair.self.subscribed === "boolean" ? pair.self.subscribed : null;
+  return { enabled, configured, canTest, subscribed };
+}
+async function testDirectLink(api, options) {
+  const result = payloadOf(await api.post("/roost/pair/test", {}, { ...options, write: false }));
+  if (result?.ok !== true || result.stale || result.stream?.ok !== true) {
+    return {
+      passed: false,
+      message: "\u76F4\u8FDE\u81EA\u6D4B\u672A\u901A\u8FC7\u3002\u65E0\u6CD5\u786E\u8BA4\u672C\u673A\u6B63\u5728\u63A5\u6536 QQ \u6D88\u606F\uFF0C\u8BF7\u68C0\u67E5 Roost \u670D\u52A1\uFF0C\u5FC5\u8981\u65F6\u70B9\u300C\u91CD\u65B0\u914D\u5BF9\u300D\u518D\u8BD5\u3002"
+    };
+  }
+  return { passed: true };
+}
 async function inspectWizardStep(api, step, { verify = false, signal } = {}) {
   const options = (name) => ({
     key: "wizard:" + (verify ? "verify:" : "inspect:") + name,
@@ -36313,21 +36494,15 @@ async function inspectWizardStep(api, step, { verify = false, signal } = {}) {
     }
     case "directLink": {
       const pair = await read("/roost/pair");
-      const target = {
-        step: pair.step,
-        enabled: pair.self?.enabled === true,
-        configured: pair.self?.tokenSet === true
-      };
-      if (pair.step !== "ready" || !target.enabled || !target.configured) {
+      const { enabled, configured, canTest, subscribed } = directLinkState2(pair);
+      const target = { step: pair.step, enabled, configured, subscribed };
+      if (!canTest) {
         return { target, passed: false, message: "\u8BF7\u5148\u5EFA\u7ACB\u5E76\u542F\u7528\u76F4\u8FDE\u914D\u5BF9\u3002" };
       }
-      if (verify) {
-        const result = payloadOf(await api.post("/roost/pair/test", {}, { ...options("pair-test"), write: false }));
-        if (result?.ok !== true || result.stream?.ok === false) {
-          return { target, passed: false, message: "\u76F4\u8FDE\u81EA\u6D4B\u672A\u901A\u8FC7\uFF0C\u8BF7\u786E\u8BA4\u670D\u52A1\u548C\u4E8B\u4EF6\u8FDE\u63A5\u540E\u91CD\u8BD5\u3002" };
-        }
-      }
-      return { target, passed: true };
+      if (!verify) return { target, passed: subscribed === true };
+      const check = await testDirectLink(api, options("pair-test"));
+      if (check.passed && subscribed === false) return { target: { ...target, step: "ready", subscribed: true }, ...check };
+      return { target, ...check };
     }
     case "permissions": {
       const { config } = await read("/config");
@@ -36569,7 +36744,69 @@ function sanitizeQrSvg(value) {
   }
   if (/<\s*(script|foreignObject|iframe|object|embed|animate|set)\b/i.test(out)) return "";
   if (/[\s/]on[a-z]+\s*=/i.test(out)) return "";
+  if (!/^<svg\b[^>]*>[\s\S]+<\/svg>$/i.test(out) || /<(?!\/?(?:svg|rect|path)\b)/i.test(out) || /\b(?:style|src|class|id)\s*=|url\s*\(/i.test(out) || !/<(?:rect|path)\b/i.test(out)) return "";
   return out;
+}
+function officialQrLink(value, taskId) {
+  try {
+    const url = new URL(value);
+    if (url.origin === "https://q.qq.com" && !url.username && !url.password && url.pathname === "/qqbot/openclaw/connect.html" && url.searchParams.get("task_id") === taskId) return url.href;
+  } catch {
+  }
+  return "";
+}
+var pendingStarts = /* @__PURE__ */ new WeakMap();
+function createQqService(api, prefix) {
+  const readKey = prefix + ":setup-read";
+  async function read() {
+    try {
+      const result = await api.get("/setup", { key: readKey, timeoutMs: 1e4 });
+      const outcome = outcomeOf(result);
+      if (outcome.kind !== "ok") {
+        return {
+          kind: outcome.kind === "cancelled" ? "cancelled" : "unavailable",
+          message: messageOf(result, "\u65E0\u6CD5\u8BFB\u53D6 Roost \u670D\u52A1\u72B6\u6001")
+        };
+      }
+      const value = payloadOf(result);
+      if (!value?.stale) {
+        if (value?.running === true) return { kind: "running", value };
+        if (value?.installed === false) return { kind: "uninstalled" };
+        if (value?.running === false) return { kind: "stopped", value };
+      }
+      return { kind: "unknown", message: "\u6CA1\u6709\u8BFB\u5230\u660E\u786E\u7684\u670D\u52A1\u8FD0\u884C\u72B6\u6001" };
+    } catch {
+      return { kind: "unavailable", message: "\u6682\u65F6\u65E0\u6CD5\u8BFB\u53D6 Roost \u670D\u52A1\u72B6\u6001" };
+    }
+  }
+  async function start() {
+    try {
+      return await api.post("/setup/start", {}, {
+        write: true,
+        key: prefix + ":setup-start",
+        timeoutMs: 3e4
+      });
+    } catch {
+      return { kind: "unavailable", message: "\u6682\u65F6\u65E0\u6CD5\u786E\u8BA4 Roost \u662F\u5426\u542F\u52A8", mayHaveCommitted: true };
+    }
+  }
+  async function startAndCheck(cancelled2) {
+    let shared = pendingStarts.get(api);
+    if (!shared) {
+      shared = start().finally(() => pendingStarts.delete(api));
+      pendingStarts.set(api, shared);
+    }
+    const started = await shared;
+    let readback;
+    for (let attempt = 0; attempt < 6; attempt++) {
+      if (attempt) await new Promise((resolve) => setTimeout(resolve, 250));
+      if (cancelled2()) return { started, readback: { kind: "cancelled" } };
+      readback = await read();
+      if (cancelled2() || !["stopped", "unavailable"].includes(readback.kind)) break;
+    }
+    return { started, readback };
+  }
+  return { readKey, read, startAndCheck };
 }
 function botSummary(payload) {
   const bots = Array.isArray(payload?.bots) ? payload.bots : [];
@@ -36618,135 +36855,133 @@ function createConnectionPanels(React, uiDeps = {}) {
     onSaved = null,
     wizardSaveRef = null,
     onDraftChange = null,
-    onBusyChange = null
+    onBusyChange = null,
+    service = null,
+    stopped = false,
+    replacing = false,
+    onCancel = null,
+    onManage = null
   }) {
-    const [registrations, setRegistrations] = React.useState({
-      status: "loading",
-      value: null,
-      error: ""
-    });
+    const [options, setOptions] = React.useState(null);
     const [method, setMethod] = React.useState("");
     const [manual, setManual] = React.useState({ appId: "", appSecret: "" });
     const [task, setTask] = React.useState(null);
-    const [registration, setRegistration] = React.useState(null);
-    const [busy, setBusy] = React.useState(false);
-    const [saveState, setSaveState] = React.useState(null);
-    const [checkState, setCheckState] = React.useState(null);
-    const [error, setError] = React.useState("");
-    const pollGeneration = React.useRef(0);
-    const pollTimer = React.useRef(null);
-    const generations = React.useRef({
-      registrations: 0,
-      save: 0,
-      poll: 0
-    });
+    const [busy, setBusy] = React.useState("");
+    const [issue, setIssue] = React.useState(null);
+    const [needsStart, setNeedsStart] = React.useState(stopped);
+    const generation = React.useRef(0);
+    const timer = React.useRef(null);
+    const generating = React.useRef(false);
+    const writing = React.useRef(false);
+    const uncertain = React.useRef("");
     const manualDirtyRef = React.useRef(false);
     const manualActionsRef = React.useRef({});
     const manualHandleRef = React.useRef(null);
+    const dirty = Boolean(manual.appId.trim() || manual.appSecret.trim());
+    const manualSelected = method === "manual";
     const stopPolling = React.useCallback(() => {
-      pollGeneration.current += 1;
-      if (pollTimer.current !== null) {
-        clearTimeout(pollTimer.current);
-        pollTimer.current = null;
-      }
-    }, []);
+      generation.current++;
+      clearTimeout(timer.current);
+      timer.current = null;
+      requestScope?.cancel?.("connections:qr-start");
+      requestScope?.cancel?.("connections:qr-poll");
+    }, [requestScope]);
     const loadRegistrations = React.useCallback(async () => {
-      const generation = ++generations.current.registrations;
+      const current = ++generation.current;
+      setOptions(null);
+      let value;
       try {
-        const result = await api.get("/registrations", {
-          key: "connections:registrations"
-        });
-        const outcome = outcomeOf(result);
-        if (generation !== generations.current.registrations) return;
-        const value = payloadOf(result);
-        if (outcome.kind === "ok") {
-          setRegistrations({ status: "ready", value, error: "" });
-          const options2 = Array.isArray(value?.list) ? value.list : [];
-          setMethod((current) => current || String(value?.current || options2[0]?.name || ""));
-        } else {
-          setRegistrations((previous) => ({
-            status: previous.value ? "stale" : "error",
-            value: previous.value,
-            error: messageOf(result, "\u8BFB\u4E0D\u5230\u6CE8\u518C\u65B9\u5F0F")
-          }));
-        }
-      } catch (loadError) {
-        if (generation !== generations.current.registrations) return;
-        setRegistrations((previous) => ({
-          status: previous.value ? "stale" : "error",
-          value: previous.value,
-          error: String(loadError?.message || loadError)
-        }));
+        value = payloadOf(await api.get("/registrations", { key: "connections:registrations" }));
+      } catch {
       }
-    }, [api, requestScope]);
+      if (current !== generation.current) return;
+      const ways = Array.isArray(value?.list) ? value.list.filter((item) => ["qr", "manual"].includes(item?.name)) : [];
+      setMethod(ways.find((item) => item.name === value.current)?.name || ways[0]?.name || "");
+      setOptions(ways);
+    }, [api]);
     React.useEffect(() => {
       void loadRegistrations();
       return () => {
         stopPolling();
-        generations.current.save++;
-        generations.current.registrations++;
         requestScope?.cancel?.("connections:registrations");
+        requestScope?.cancel?.("connections:registration:confirm");
       };
     }, [loadRegistrations, requestScope, stopPolling]);
-    const saveBot = React.useCallback(async (appId, appSecret, fromRegistration = false) => {
-      if (!appId || !appSecret) {
-        setError("AppID \u548C AppSecret \u90FD\u8981\u586B\u5199");
-        return null;
-      }
-      setBusy(true);
-      setError("");
-      setSaveState({ tone: "info", label: "\u5199\u5165\u4E2D" });
-      const generation = ++generations.current.save;
-      try {
-        const result = await api.post("/setup/bot", {
-          name: "main",
-          appId: String(appId).trim(),
-          appSecret: String(appSecret).trim()
-        }, {
-          write: true,
-          key: "connections:bot-save"
-        });
-        if (generation !== generations.current.save) return null;
-        const outcome = outcomeOf(result);
-        if (outcome.kind !== "ok") {
-          const uncertain = outcome.mayHaveCommitted === true || outcome.code === "timeout" || outcome.httpStatus >= 500;
-          setSaveState({ tone: "bad", label: uncertain ? "\u7ED3\u679C\u5F85\u786E\u8BA4" : "\u5199\u5165\u5931\u8D25" });
-          setError(uncertain ? `${messageOf(result, "\u673A\u5668\u4EBA\u914D\u7F6E\u4FDD\u5B58\u7ED3\u679C\u672A\u786E\u8BA4")}\u3002\u4FDD\u5B58\u53EF\u80FD\u5DF2\u7ECF\u63D0\u4EA4\uFF0C\u5F53\u524D\u8F93\u5165\u4ECD\u4FDD\u7559\uFF1B\u8BF7\u5148\u91CD\u65B0\u8BFB\u53D6\u72B6\u6001\uFF0C\u4E0D\u8981\u76F4\u63A5\u91CD\u590D\u4FDD\u5B58\u3002` : messageOf(result, "\u673A\u5668\u4EBA\u914D\u7F6E\u6CA1\u6709\u4FDD\u5B58"));
-          return null;
-        }
-        setSaveState({ tone: "good", label: "\u5DF2\u5199\u5165" });
-        setManual({ appId: "", appSecret: "" });
-        manualDirtyRef.current = false;
-        if (fromRegistration) onSaved?.(payloadOf(result));
-        return payloadOf(result);
-      } catch (saveError) {
-        if (generation !== generations.current.save) return null;
-        setSaveState({ tone: "bad", label: "\u7ED3\u679C\u672A\u786E\u8BA4" });
-        setError(`${String(saveError?.message || saveError)}\u3002\u4FDD\u5B58\u53EF\u80FD\u5DF2\u7ECF\u63D0\u4EA4\uFF0C\u5F53\u524D\u8F93\u5165\u4ECD\u4FDD\u7559\uFF1B\u8BF7\u5148\u91CD\u65B0\u8BFB\u53D6\u72B6\u6001\u3002`);
-        return null;
-      } finally {
-        if (generation === generations.current.save) setBusy(false);
-      }
-    }, [api, onSaved, requestScope]);
-    const saveManual = async () => {
-      const saved = await saveBot(manual.appId, manual.appSecret);
-      setCheckState({
-        tone: saved ? "good" : "bad",
-        label: saved ? "\u51ED\u8BC1\u5DF2\u4FDD\u5B58" : "\u51ED\u8BC1\u4FDD\u5B58\u5931\u8D25",
-        checkedAt: saved ? Date.now() : 0
-      });
-      return saved;
-    };
     const discardManual = () => {
+      if (writing.current) return;
       setManual({ appId: "", appSecret: "" });
       manualDirtyRef.current = false;
-      setCheckState(null);
+      uncertain.current = "";
+      setIssue(null);
     };
-    manualDirtyRef.current = Boolean(manual.appId.trim() || manual.appSecret.trim());
-    manualActionsRef.current = {
-      save: saveManual,
-      discard: discardManual
+    const saveBot = async (id, secret, fromQr) => {
+      if (writing.current || uncertain.current) return null;
+      const appId = String(id || "").trim();
+      const appSecret = String(secret || "").trim();
+      if (!appId || !appSecret) {
+        setIssue(fromQr ? { title: "\u672A\u83B7\u53D6\u5230\u5B8C\u6574\u51ED\u8BC1", body: "\u8BF7\u91CD\u65B0\u751F\u6210\u4E8C\u7EF4\u7801\uFF0C\u6216\u4F7F\u7528\u5DF2\u6709\u51ED\u8BC1\u624B\u52A8\u63A5\u5165\u3002" } : { title: "\u8BF7\u586B\u5B8C\u4E24\u9879\u51ED\u8BC1", body: "AppID \u548C AppSecret \u9700\u8981\u6765\u81EA\u540C\u4E00\u4E2A\u673A\u5668\u4EBA\u3002" });
+        return null;
+      }
+      writing.current = true;
+      const current = generation.current;
+      setBusy("\u6B63\u5728\u4FDD\u5B58\u51ED\u8BC1");
+      setIssue(null);
+      let result;
+      try {
+        result = await api.post("/setup/bot", { name: "main", appId, appSecret }, {
+          write: true,
+          key: "connections:bot-save",
+          timeoutMs: 6e4
+        });
+      } catch {
+        result = { kind: "unavailable", mayHaveCommitted: true };
+      } finally {
+        writing.current = false;
+        if (current === generation.current) setBusy("");
+      }
+      if (current !== generation.current) return null;
+      const outcome = outcomeOf(result);
+      const saved = payloadOf(result);
+      if (saved?.ok !== true) {
+        if (outcome.mayHaveCommitted || outcome.code === "timeout" || outcome.httpStatus >= 500 || ["ok", "cancelled", "unavailable"].includes(outcome.kind)) {
+          uncertain.current = appId;
+          setIssue({ title: "\u4FDD\u5B58\u7ED3\u679C\u5F85\u786E\u8BA4", body: "\u8BF7\u6C42\u53EF\u80FD\u5DF2\u7ECF\u751F\u6548\u3002\u8BF7\u5148\u6838\u5BF9\u672C\u673A\u914D\u7F6E\uFF0C\u4E0D\u8981\u91CD\u590D\u63D0\u4EA4\u3002" });
+        } else {
+          setIssue({
+            title: "\u51ED\u8BC1\u672A\u4FDD\u5B58",
+            body: fromQr ? "\u8BF7\u68C0\u67E5\u670D\u52A1\u72B6\u6001\u540E\u91CD\u65B0\u626B\u7801\uFF0C\u6216\u6539\u7528\u624B\u52A8\u63A5\u5165\u3002" : "\u8BF7\u6838\u5BF9 AppID \u548C AppSecret \u662F\u5426\u5C5E\u4E8E\u540C\u4E00\u4E2A\u673A\u5668\u4EBA\u3002\u5DF2\u4E3A\u4F60\u4FDD\u7559\u8F93\u5165\u3002"
+          });
+        }
+        return null;
+      }
+      discardManual();
+      if (fromQr || !wizardSaveRef) onSaved?.(saved, appId, !fromQr && needsStart);
+      return saved;
     };
+    const confirmWrite = async () => {
+      const current = generation.current;
+      setBusy("\u6B63\u5728\u6838\u5BF9\u914D\u7F6E");
+      let value;
+      try {
+        value = payloadOf(await api.get("/setup", { key: "connections:registration:confirm" }));
+      } catch {
+      }
+      if (current !== generation.current) return;
+      setBusy("");
+      if (!Array.isArray(value?.bots) || value.stale) {
+        setIssue({ title: "\u4ECD\u65E0\u6CD5\u786E\u8BA4\u4FDD\u5B58\u7ED3\u679C", body: "\u6682\u65F6\u8BFB\u4E0D\u5230\u672C\u673A\u914D\u7F6E\u3002\u8BF7\u68C0\u67E5\u670D\u52A1\u72B6\u6001\u540E\u518D\u6838\u5BF9\u3002" });
+        return;
+      }
+      const matches = value.bots.some((bot) => bot?.id === "main" && String(bot.appId || "").trim() === uncertain.current);
+      setIssue({
+        title: matches ? "\u672C\u673A\u5DF2\u914D\u7F6E\u76F8\u540C\u7684 AppID" : "\u5C1A\u672A\u627E\u5230\u672C\u6B21\u63D0\u4EA4\u7684 AppID",
+        body: matches ? "\u65E0\u6CD5\u786E\u8BA4\u672C\u6B21\u5BC6\u94A5\u662F\u5426\u66F4\u65B0\u3002\u8BF7\u67E5\u770B\u8D26\u53F7\u5728\u7EBF\u72B6\u6001\uFF0C\u786E\u8BA4\u9700\u8981\u66F4\u6539\u540E\u518D\u63D0\u4EA4\u3002" : "\u672C\u6B21\u4FDD\u5B58\u5C1A\u672A\u5F97\u5230\u786E\u8BA4\u3002\u53EF\u4EE5\u7A0D\u540E\u518D\u6838\u5BF9\uFF0C\u6216\u7EE7\u7EED\u63A5\u5165\u3002",
+        reviewed: true
+      });
+    };
+    const saveManual = () => saveBot(manual.appId, manual.appSecret, false);
+    manualDirtyRef.current = dirty;
+    manualActionsRef.current = { save: saveManual, discard: discardManual };
     React.useEffect(() => {
       if (!wizardSaveRef) return void 0;
       wizardSaveRef.current = () => manualActionsRef.current.save();
@@ -36755,24 +36990,20 @@ function createConnectionPanels(React, uiDeps = {}) {
       };
     }, [wizardSaveRef]);
     React.useEffect(() => {
-      onDraftChange?.(manualDirtyRef.current);
-    }, [manual, onDraftChange]);
+      onDraftChange?.(dirty);
+    }, [dirty, onDraftChange]);
     React.useEffect(() => {
-      onBusyChange?.(busy);
-    }, [busy, onBusyChange]);
+      onBusyChange?.(Boolean(busy || task));
+    }, [busy, task, onBusyChange]);
     React.useEffect(() => {
       if (typeof dirtyForms?.register !== "function") return void 0;
       const handle = dirtyForms.register({
         id: "roost-connection-bot-credentials",
         label: "\u673A\u5668\u4EBA AppID \u4E0E AppSecret",
-        timeoutMs: 15e3,
-        isDirty: () => manualDirtyRef.current === true,
-        getValue: () => ({
-          hasAppId: Boolean(manual.appId),
-          hasAppSecret: Boolean(manual.appSecret)
-        }),
-        save: () => manualActionsRef.current.save?.(),
-        discard: () => manualActionsRef.current.discard?.()
+        timeoutMs: 65e3,
+        isDirty: () => manualDirtyRef.current,
+        save: () => manualActionsRef.current.save(),
+        discard: () => manualActionsRef.current.discard()
       });
       manualHandleRef.current = handle;
       return () => {
@@ -36783,216 +37014,241 @@ function createConnectionPanels(React, uiDeps = {}) {
     React.useEffect(() => {
       manualHandleRef.current?.notify?.();
     }, [manual.appId, manual.appSecret]);
-    const poll = React.useCallback(async (taskId, generation) => {
-      pollTimer.current = null;
-      if (!taskId || generation !== pollGeneration.current) return;
-      const pollGenerationAtStart = ++generations.current.poll;
-      try {
-        const result = await api.post("/setup/qr/poll", { taskId }, {
-          key: `connections:qr-poll:${taskId}`,
-          timeoutMs: 1e4
-        });
-        if (generation !== pollGeneration.current || pollGenerationAtStart !== generations.current.poll) return;
-        const outcome = outcomeOf(result);
-        const value = payloadOf(result);
-        const status = String(outcome.status || value?.status || "");
-        setRegistration({ status, taskId, checkedAt: Date.now() });
-        if (status === "done") {
-          stopPolling();
-          const saved = await saveBot(value?.appId, value?.appSecret, true);
-          setManual({ appId: "", appSecret: "" });
-          setTask(null);
-          setCheckState({
-            tone: saved ? "good" : "bad",
-            label: saved ? "\u51ED\u8BC1\u5DF2\u4FDD\u5B58\uFF0C\u8D26\u53F7\u5728\u7EBF\u72B6\u6001\u5F85\u8BFB\u53D6" : "\u51ED\u8BC1\u4FDD\u5B58\u5931\u8D25"
-          });
-          return;
-        }
-        if (status === "expired" || status === "error" || outcome.kind === "refused") {
-          stopPolling();
-          setError(value?.message || messageOf(result, status === "expired" ? "\u4E8C\u7EF4\u7801\u5DF2\u8FC7\u671F" : "\u626B\u7801\u5931\u8D25"));
-          setCheckState({ tone: status === "expired" ? "stale" : "bad", label: status === "expired" ? "\u4E8C\u7EF4\u7801\u5DF2\u8FC7\u671F" : "\u6CE8\u518C\u5931\u8D25" });
-          return;
-        }
-        pollTimer.current = setTimeout(() => {
-          void poll(taskId, generation);
-        }, 1600);
-      } catch (pollError) {
-        if (generation !== pollGeneration.current || pollGenerationAtStart !== generations.current.poll) return;
-        setError(String(pollError?.message || pollError));
-        setCheckState({ tone: "bad", label: "\u8F6E\u8BE2\u5931\u8D25" });
-        pollTimer.current = setTimeout(() => {
-          void poll(taskId, generation);
-        }, 3e3);
-      }
-    }, [api, requestScope, saveBot, stopPolling]);
-    const startQr = async () => {
+    const endScan = (error = null) => {
       stopPolling();
-      const generation = pollGeneration.current;
       setTask(null);
-      setBusy(true);
-      setError("");
-      setRegistration(null);
-      setCheckState({ tone: "info", label: "\u6B63\u5728\u751F\u6210\u4E8C\u7EF4\u7801" });
+      setIssue(error);
+    };
+    const poll = async (taskId, current, deadline, failures = 0) => {
+      if (current !== generation.current) return;
+      const expired = { title: "\u4E8C\u7EF4\u7801\u5DF2\u8FC7\u671F", body: "\u8BF7\u751F\u6210\u65B0\u4E8C\u7EF4\u7801\uFF0C\u7528\u624B\u673A QQ \u91CD\u65B0\u626B\u7801\u3002" };
+      if (Date.now() >= deadline) return endScan(expired);
+      let result;
       try {
+        result = await api.post("/setup/qr/poll", { taskId }, {
+          key: "connections:qr-poll",
+          timeoutMs: 15e3
+        });
+      } catch {
+      }
+      if (current !== generation.current) return;
+      const outcome = outcomeOf(result);
+      const value = payloadOf(result);
+      const status = outcome.status || value?.status;
+      if (status === "done" && outcome.kind === "ok") {
+        endScan();
+        await saveBot(value?.appId, value?.appSecret, true);
+        return;
+      }
+      if (status === "expired") return endScan(expired);
+      if (outcome.kind === "unavailable" && !status && failures < 2) {
+        setIssue({ title: "\u7F51\u7EDC\u6682\u65F6\u4E2D\u65AD", body: "\u6B63\u5728\u5C1D\u8BD5\u6062\u590D\u8FDE\u63A5\uFF0C\u8BF7\u4FDD\u7559\u6B64\u9875\u9762\u3002" });
+        timer.current = setTimeout(() => void poll(taskId, current, deadline, failures + 1), 3e3);
+        return;
+      }
+      if (outcome.kind !== "ok" || status !== "pending") {
+        return endScan({ title: "\u672A\u80FD\u786E\u8BA4\u626B\u7801\u7ED3\u679C", body: "\u8BF7\u68C0\u67E5\u7F51\u7EDC\u548C Roost \u670D\u52A1\uFF0C\u7136\u540E\u91CD\u65B0\u751F\u6210\u4E8C\u7EF4\u7801\u3002" });
+      }
+      setIssue(null);
+      timer.current = setTimeout(() => void poll(taskId, current, deadline), 1600);
+    };
+    const startQr = async () => {
+      if (generating.current || busy || writing.current || dirty || uncertain.current) return;
+      generating.current = true;
+      endScan();
+      const current = generation.current;
+      const cancelled2 = () => current !== generation.current;
+      try {
+        if (service && needsStart) {
+          setBusy("\u6B63\u5728\u542F\u52A8 Roost");
+          let state = await service.read();
+          if (cancelled2()) return;
+          if (state.kind === "stopped") state = (await service.startAndCheck(cancelled2)).readback;
+          if (cancelled2()) return;
+          if (state.kind !== "running") {
+            setIssue({ title: "Roost \u5C1A\u672A\u5C31\u7EEA", body: "\u6682\u65F6\u65E0\u6CD5\u751F\u6210\u4E8C\u7EF4\u7801\u3002\u8BF7\u68C0\u67E5\u670D\u52A1\u72B6\u6001\u540E\u91CD\u8BD5\u3002", service: true });
+            return;
+          }
+          setNeedsStart(false);
+        }
+        setBusy("\u6B63\u5728\u751F\u6210\u4E8C\u7EF4\u7801");
         const result = await api.post("/setup/qr/start", {}, {
           write: true,
-          key: "connections:qr-start"
+          key: "connections:qr-start",
+          timeoutMs: 15e3
         });
-        if (generation !== pollGeneration.current) return;
+        if (cancelled2()) return;
         const value = payloadOf(result);
-        if (outcomeOf(result).kind !== "ok" || !value?.taskId) {
-          setCheckState({ tone: "bad", label: "\u4E8C\u7EF4\u7801\u751F\u6210\u5931\u8D25" });
-          setError(messageOf(result, "\u6CA1\u6709\u62FF\u5230\u6CE8\u518C\u4EFB\u52A1"));
-          return;
-        }
-        const next = {
-          taskId: String(value.taskId),
-          qrSvg: String(value.qrSvg || ""),
-          qrUrl: String(value.qrUrl || ""),
-          status: "pending",
-          checkedAt: Date.now()
-        };
-        setTask(next);
-        setRegistration(next);
-        setCheckState({ tone: "info", label: "\u7B49\u5F85\u626B\u7801" });
-        pollTimer.current = setTimeout(() => {
-          void poll(next.taskId, generation);
-        }, 900);
-      } catch (startError) {
-        if (generation !== pollGeneration.current) return;
-        setCheckState({ tone: "bad", label: "\u4E8C\u7EF4\u7801\u751F\u6210\u5931\u8D25" });
-        setError(String(startError?.message || startError));
+        const taskId = String(value?.taskId || "").trim();
+        const qrSvg = sanitizeQrSvg(value?.qrSvg);
+        const qrUrl = officialQrLink(value?.qrUrl, taskId);
+        if (!taskId || !qrSvg && !qrUrl) throw new Error("Missing QR");
+        setTask({ qrSvg, qrUrl });
+        const deadline = Date.now() + 10 * 60 * 1e3;
+        timer.current = setTimeout(() => void poll(taskId, current, deadline), 900);
+      } catch {
+        if (!cancelled2()) setIssue({
+          title: "\u672A\u80FD\u751F\u6210\u4E8C\u7EF4\u7801",
+          body: "\u8BF7\u786E\u8BA4\u7F51\u7EDC\u548C Roost \u670D\u52A1\u53EF\u7528\uFF0C\u518D\u91CD\u65B0\u751F\u6210\u3002\u5DF2\u6709\u673A\u5668\u4EBA\u4E5F\u53EF\u4EE5\u624B\u52A8\u63A5\u5165\u3002",
+          service: true
+        });
       } finally {
-        setBusy(false);
+        generating.current = false;
+        if (!cancelled2()) setBusy("");
       }
     };
-    const options = Array.isArray(registrations.value?.list) ? registrations.value.list : [];
-    const manualSelected = method === "manual";
-    const currentStatus = registration?.status || (checkState?.label?.includes("\u7B49\u5F85") ? "pending" : "");
-    return h(
+    if (!options) return h("div", { role: "status" }, "\u6B63\u5728\u8BFB\u53D6\u63A5\u5165\u65B9\u5F0F\u2026");
+    if (!options.length) return h(
+      Notice,
+      { tone: "warn", title: "\u6682\u65F6\u8BFB\u4E0D\u5230\u63A5\u5165\u65B9\u5F0F" },
+      h(Button, { onClick: loadRegistrations }, "\u91CD\u65B0\u8BFB\u53D6\u63A5\u5165\u65B9\u5F0F")
+    );
+    const changeMethod = (next) => {
+      if (dirty || busy || uncertain.current || next === method) return;
+      endScan();
+      setMethod(next);
+    };
+    const choicesDisabled = Boolean(busy || dirty || uncertain.current);
+    const choice = compact ? h(
+      Field,
+      { label: "\u63A5\u5165\u65B9\u5F0F" },
+      h("select", {
+        className: "rpp-select",
+        value: method,
+        disabled: choicesDisabled,
+        onChange: (event) => changeMethod(event.target.value)
+      }, options.map((item) => h("option", { key: item.name, value: item.name }, item.label || item.name)))
+    ) : h(
+      "fieldset",
+      { className: "rpp-registration-options", disabled: choicesDisabled },
+      h("legend", null, "\u9009\u62E9\u63A5\u5165\u65B9\u5F0F"),
+      h(
+        "div",
+        { className: "rpp-grid" },
+        options.map(({ name }) => h(
+          "label",
+          { key: name, className: "rpp-registration-choice" },
+          h("input", {
+            type: "radio",
+            name: "roost-registration",
+            value: name,
+            checked: method === name,
+            onChange: () => changeMethod(name)
+          }),
+          h(
+            "span",
+            null,
+            h("strong", null, name === "qr" ? "\u624B\u673A QQ \u626B\u7801" : "\u624B\u52A8\u586B\u5199\u51ED\u8BC1"),
+            h("span", { className: "rpp-note" }, name === "qr" ? "\u9996\u6B21\u4F7F\u7528\u63A8\u8350\uFF0C\u6309\u624B\u673A\u63D0\u793A\u521B\u5EFA\u673A\u5668\u4EBA" : "\u4ECE QQ \u5F00\u653E\u5E73\u53F0\u590D\u5236 AppID \u548C AppSecret")
+          )
+        ))
+      )
+    );
+    const manualField = (key, label) => h(
+      Field,
+      { label },
+      h("input", {
+        className: "rpp-input",
+        type: "password",
+        autoComplete: "off",
+        spellCheck: false,
+        placeholder: "\u7C98\u8D34\u673A\u5668\u4EBA\u7684 " + label,
+        value: manual[key],
+        disabled: Boolean(busy || uncertain.current),
+        onChange: (event) => {
+          const value = event.target.value;
+          setManual((previous) => ({ ...previous, [key]: value }));
+          setIssue(null);
+        }
+      })
+    );
+    const chooseAgain = () => {
+      uncertain.current = "";
+      setIssue(null);
+    };
+    const action = manualSelected ? h(
       "div",
       { className: "rpp-stack" },
-      compact ? null : h(
-        Notice,
-        { tone: "info", title: "\u8D26\u53F7\u5728\u7EBF\u4E0D\u7B49\u4E8E\u6CE8\u518C\u6210\u529F" },
-        "\u626B\u7801\u53EA\u8D1F\u8D23\u53D6\u5F97\u5E76\u5199\u56DE\u673A\u5668\u4EBA\u51ED\u8BC1\uFF1B\u5199\u5165\u540E\u8FD8\u8981\u5206\u522B\u8BFB\u53D6\u8D26\u53F7\u5728\u7EBF\u72B6\u6001\u548C\u76F4\u8FDE\u72B6\u6001\u3002"
+      h(
+        "div",
+        { className: "rpp-registration-copy" },
+        "\u5728\u673A\u5668\u4EBA\u7684\u5F00\u53D1\u8BBE\u7F6E\u4E2D\u627E\u5230\u4EE5\u4E0B\u4E24\u9879\u3002\u4FDD\u5B58\u540E\u4F1A\u6E05\u7A7A\u8F93\u5165\u6846\uFF0C\u8BF7\u59A5\u5584\u4FDD\u7BA1 AppSecret\u3002"
       ),
+      h("div", { className: "rpp-grid" }, manualField("appId", "AppID"), manualField("appSecret", "AppSecret")),
       h(
         "div",
         { className: "rpp-row" },
-        h(
-          Field,
-          {
-            label: "\u63A5\u5165\u65B9\u5F0F",
-            hint: "\u63A5\u5165\u65B9\u5F0F\u7531\u684C\u9762\u5BBF\u4E3B\u63D0\u4F9B\u3002"
-          },
-          h(
-            "select",
-            {
-              className: "rpp-select",
-              value: method,
-              onChange: (event) => {
-                stopPolling();
-                setTask(null);
-                setRegistration(null);
-                setMethod(event.target.value);
-              },
-              disabled: registrations.status === "loading" || busy || Boolean(wizardSaveRef && manualDirtyRef.current)
-            },
-            options.length ? options.map((item) => h("option", {
-              key: item.name,
-              value: item.name
-            }, item.label || item.name)) : h("option", { value: "" }, "\u6682\u672A\u8BFB\u53D6\u63A5\u5165\u65B9\u5F0F")
-          )
-        )
+        !wizardSaveRef && !uncertain.current && h(Button, {
+          variant: "primary",
+          busy: Boolean(busy),
+          disabled: !manual.appId.trim() || !manual.appSecret.trim(),
+          onClick: saveManual
+        }, busy || (needsStart ? "\u4FDD\u5B58\u5E76\u542F\u52A8\u670D\u52A1" : "\u4FDD\u5B58\u5E76\u8FDE\u63A5")),
+        h(Button, {
+          variant: "quiet",
+          disabled: Boolean(busy) || !dirty,
+          onClick: discardManual
+        }, "\u6E05\u7A7A\u8F93\u5165")
       ),
-      registrations.error && h(
-        Notice,
-        { tone: "warn", title: "\u63A5\u5165\u65B9\u5F0F\u8BFB\u53D6\u5931\u8D25" },
-        h(Button, { onClick: loadRegistrations }, "\u91CD\u65B0\u8BFB\u53D6\u63A5\u5165\u65B9\u5F0F")
-      ),
-      error ? h(Notice, { tone: "bad", title: "\u63A5\u5165\u672A\u5B8C\u6210" }, error) : null,
-      manualSelected ? h(
-        "div",
-        { className: "rpp-grid" },
-        h(
-          Field,
-          {
-            label: "AppID",
-            hint: "\u53EA\u4FDD\u7559\u5728\u5F53\u524D\u9875\u9762\uFF0C\u4FDD\u5B58\u6210\u529F\u540E\u7ACB\u5373\u6E05\u7A7A\u3002"
-          },
-          h("input", {
-            className: "rpp-input",
-            type: "password",
-            autoComplete: "off",
-            value: manual.appId,
-            disabled: busy,
-            onChange: (event) => setManual((current) => ({ ...current, appId: event.target.value }))
-          })
-        ),
-        h(
-          Field,
-          {
-            label: "AppSecret",
-            hint: "\u4E0D\u4F1A\u5199\u5165\u5411\u5BFC\u8FDB\u5EA6\u6216\u8BCA\u65AD\u5BFC\u51FA\u3002"
-          },
-          h("input", {
-            className: "rpp-input",
-            type: "password",
-            autoComplete: "off",
-            value: manual.appSecret,
-            disabled: busy,
-            onChange: (event) => setManual((current) => ({ ...current, appSecret: event.target.value }))
-          })
-        ),
-        h(
-          "div",
-          { className: "rpp-row" },
-          wizardSaveRef ? h(Button, {
-            variant: "quiet",
-            disabled: busy || !manualDirtyRef.current,
-            onClick: discardManual
-          }, "\u6E05\u7A7A\u8F93\u5165") : h(Button, {
-            variant: "primary",
-            busy,
-            disabled: !manual.appId.trim() || !manual.appSecret.trim(),
-            onClick: saveManual
-          }, "\u4FDD\u5B58\u673A\u5668\u4EBA\u51ED\u8BC1")
-        )
-      ) : h(
+      dirty && !uncertain.current && h("div", { className: "rpp-note" }, "\u5207\u6362\u63A5\u5165\u65B9\u5F0F\u524D\u8BF7\u5148\u6E05\u7A7A\u8F93\u5165\u3002")
+    ) : !uncertain.current && h(
+      "div",
+      { className: task ? "rpp-registration-scan" : "rpp-stack" },
+      task?.qrSvg && h("div", {
+        className: "rpp-qr",
+        role: "img",
+        "aria-label": "QQ \u673A\u5668\u4EBA\u63A5\u5165\u4E8C\u7EF4\u7801",
+        dangerouslySetInnerHTML: { __html: task.qrSvg }
+      }),
+      h(
         "div",
         { className: "rpp-stack" },
+        task && h("div", { role: "status" }, h(Status, { tone: "info" }, "\u7B49\u5F85\u624B\u673A\u786E\u8BA4")),
+        (!issue || task) && h("div", { className: "rpp-registration-copy" }, task ? (task.qrSvg ? "\u6253\u5F00\u624B\u673A QQ\uFF0C\u9009\u62E9\u300C\u626B\u4E00\u626B\u300D\uFF0C\u6309\u624B\u673A\u63D0\u793A\u786E\u8BA4\u3002" : "\u8BF7\u6253\u5F00 QQ \u5B98\u65B9\u63A5\u5165\u9875\u5B8C\u6210\u786E\u8BA4\u3002") + "\u8BF7\u4FDD\u6301\u6B64\u9875\u6253\u5F00\uFF0CRoost \u4F1A\u81EA\u52A8\u4FDD\u5B58\u5E76\u8FDE\u63A5\u3002" : "\u751F\u6210\u4E8C\u7EF4\u7801\u540E\uFF0C\u7528\u624B\u673A QQ \u626B\u7801\u5E76\u786E\u8BA4\u3002Roost \u4F1A\u81EA\u52A8\u4FDD\u5B58\u51ED\u8BC1\u5E76\u68C0\u67E5\u673A\u5668\u4EBA\u662F\u5426\u5728\u7EBF\u3002"),
         h(
           "div",
           { className: "rpp-row" },
-          h(Button, {
+          task && !task.qrSvg && h("a", {
+            className: "rpp-link-button",
+            href: task.qrUrl,
+            target: "_blank",
+            rel: "noopener noreferrer"
+          }, "\u6253\u5F00 QQ \u5B98\u65B9\u63A5\u5165\u9875"),
+          !task && h(Button, {
             variant: "primary",
-            busy,
-            disabled: !method || registrations.status === "loading",
+            busy: Boolean(busy),
             onClick: startQr
-          }, task?.taskId ? "\u751F\u6210\u65B0\u4E8C\u7EF4\u7801" : "\u5F00\u59CB\u626B\u7801\u6CE8\u518C"),
-          task?.taskId ? h(Button, {
-            onClick: () => {
-              stopPolling();
-              setTask(null);
-              setRegistration(null);
-              setCheckState({ tone: "stale", label: "\u5DF2\u505C\u6B62\u7B49\u5F85" });
-            }
-          }, "\u505C\u6B62\u7B49\u5F85") : null
-        ),
-        task?.qrSvg ? h("div", { className: "rpp-qr", dangerouslySetInnerHTML: { __html: sanitizeQrSvg(task.qrSvg) } }) : task?.qrUrl ? h("a", { className: "rpp-link-button", href: task.qrUrl, target: "_blank", rel: "noopener noreferrer" }, "\u6253\u5F00\u6CE8\u518C\u94FE\u63A5") : null,
-        task?.taskId ? h(
-          "div",
-          { className: "rpp-note" },
-          `\u5F53\u524D\u4EFB\u52A1\uFF1A${task.taskId} \xB7 \u72B6\u6001\uFF1A${currentStatus || "pending"}` + (registration?.checkedAt ? ` \xB7 \u68C0\u67E5\uFF1A${formatterDate2(registration.checkedAt)}` : "")
-        ) : null
+          }, busy || (needsStart ? "\u542F\u52A8\u5E76\u751F\u6210\u4E8C\u7EF4\u7801" : issue ? "\u91CD\u65B0\u751F\u6210\u4E8C\u7EF4\u7801" : "\u751F\u6210\u4E8C\u7EF4\u7801")),
+          task && h(Button, { onClick: () => endScan() }, "\u505C\u6B62\u7B49\u5F85")
+        )
+      )
+    );
+    return h(
+      "div",
+      { className: "rpp-stack rpp-registration" },
+      replacing && h(
+        Notice,
+        { tone: "warn", title: "\u66F4\u6362\u9ED8\u8BA4\u673A\u5668\u4EBA\u7684\u51ED\u8BC1" },
+        "\u626B\u7801\u786E\u8BA4\u6216\u624B\u52A8\u4FDD\u5B58\u540E\uFF0C\u5C06\u66FF\u6362\u539F\u51ED\u8BC1\u3002Roost \u4F1A\u91CD\u65B0\u8FDE\u63A5\uFF0C\u671F\u95F4\u6D88\u606F\u6536\u53D1\u53EF\u80FD\u77ED\u6682\u4E2D\u65AD\u3002"
       ),
-      !wizardSaveRef || busy || task?.taskId || error ? h(SaveCheck, { saved: saveState, checked: checkState }) : null,
-      compact ? null : h(
+      choice,
+      h(
         "div",
-        { className: "rpp-note" },
-        registrations.error ? `\u63A5\u5165\u65B9\u5F0F\u8BFB\u53D6\u5931\u8D25\uFF1A${registrations.error}` : `\u6765\u6E90\uFF1A/registrations\u3001/setup/qr/start\u3001/setup/qr/poll\u3001/setup/bot`
+        { className: compact ? "rpp-stack" : "rpp-card rpp-surface rpp-stack" },
+        issue && h(Notice, { tone: uncertain.current || task ? "warn" : "bad", title: issue.title }, issue.body),
+        uncertain.current && h(
+          "div",
+          { className: "rpp-row" },
+          h(Button, { variant: "primary", busy: Boolean(busy), onClick: confirmWrite }, busy || "\u6838\u5BF9\u672C\u673A\u914D\u7F6E"),
+          issue?.reviewed && h(Button, { disabled: Boolean(busy), onClick: chooseAgain }, manualSelected ? "\u7EE7\u7EED\u7F16\u8F91" : "\u91CD\u65B0\u63A5\u5165")
+        ),
+        action,
+        issue?.service && onManage && h("div", null, h(Button, { onClick: onManage }, "\u524D\u5F80\u670D\u52A1\u7BA1\u7406")),
+        onCancel && !dirty && !busy && !uncertain.current && h(
+          "div",
+          null,
+          h(Button, { variant: "quiet", onClick: onCancel }, "\u53D6\u6D88\u66F4\u6362")
+        )
       )
     );
   }
@@ -37001,6 +37257,8 @@ function createConnectionPanels(React, uiDeps = {}) {
     requestScope,
     dirtyForms = null,
     onChanged = null,
+    onPairSaved = null,
+    verificationFailed = false,
     onBusyChange = null,
     onManage = null,
     compact = false
@@ -37030,8 +37288,8 @@ function createConnectionPanels(React, uiDeps = {}) {
         const setupValue = payloadOf(setupResult);
         const pairValue = payloadOf(pairResult);
         if (setupValue) setSetup(setupValue);
-        if (pairValue) setPair(pairValue);
-        const firstError = outcomeOf(setupResult).kind !== "ok" ? messageOf(setupResult, "\u8BFB\u4E0D\u5230\u4E3B\u4EBA\u72B6\u6001") : outcomeOf(pairResult).kind !== "ok" ? messageOf(pairResult, "\u8BFB\u4E0D\u5230\u76F4\u8FDE\u72B6\u6001") : "";
+        setPair(pairValue?.stale ? null : pairValue);
+        const firstError = outcomeOf(setupResult).kind !== "ok" ? messageOf(setupResult, "\u8BFB\u4E0D\u5230\u4E3B\u4EBA\u72B6\u6001") : outcomeOf(pairResult).kind !== "ok" || pairValue?.stale ? messageOf(pairResult, "\u8BFB\u4E0D\u5230\u76F4\u8FDE\u72B6\u6001") : "";
         setError(firstError);
       } finally {
         capture?.complete?.();
@@ -37046,6 +37304,7 @@ function createConnectionPanels(React, uiDeps = {}) {
       changing.current = true;
       setBusy(id);
       setError("");
+      if (id === "enable" || id === "disable") setCheckState(null);
       try {
         const result = await action();
         const value = payloadOf(result);
@@ -37057,6 +37316,7 @@ function createConnectionPanels(React, uiDeps = {}) {
           return null;
         }
         setSaveState({ tone: "good", label: successLabel });
+        if (id === "enable") onPairSaved?.();
         await load();
         onChanged?.(value);
         return value;
@@ -37064,6 +37324,24 @@ function createConnectionPanels(React, uiDeps = {}) {
         setError(`${String(runError?.message || runError)}\u3002\u8BF7\u91CD\u65B0\u8BFB\u53D6\u72B6\u6001\u786E\u8BA4\u7ED3\u679C\u3002`);
         setSaveState({ tone: "bad", label: "\u7ED3\u679C\u5F85\u786E\u8BA4" });
         return null;
+      } finally {
+        changing.current = false;
+        setBusy("");
+      }
+    };
+    const checkLink = async () => {
+      if (changing.current) return;
+      changing.current = true;
+      setBusy("test");
+      setCheckState({ tone: "info", label: "\u68C0\u6D4B\u4E2D" });
+      setError("");
+      try {
+        const check = await testDirectLink(api, { timeoutMs: 12e3, key: "connections:pair-test" });
+        setCheckState(check.passed ? { tone: "good", label: "\u672C\u673A\u5DF2\u8BA2\u9605\u6D88\u606F" } : { tone: "bad", label: "\u81EA\u6D4B\u672A\u901A\u8FC7" });
+        if (!check.passed) setError(check.message);
+      } catch {
+        setCheckState({ tone: "bad", label: "\u68C0\u6D4B\u5931\u8D25" });
+        setError("\u65E0\u6CD5\u68C0\u67E5\u672C\u673A\u7684\u6D88\u606F\u8FDE\u63A5\uFF0C\u8BF7\u786E\u8BA4 Roost \u670D\u52A1\u6B63\u5728\u8FD0\u884C\u540E\u91CD\u8BD5\u3002");
       } finally {
         changing.current = false;
         setBusy("");
@@ -37125,7 +37403,9 @@ function createConnectionPanels(React, uiDeps = {}) {
     const owners = Array.isArray(setup?.owners) ? setup.owners : [];
     const main = Array.isArray(setup?.bots) ? setup.bots.find((bot) => bot?.id === "main") : null;
     const ownerBound = (main?.ownerCount ?? setup?.ownerCount ?? owners.length) > 0;
-    const paired = pair?.step === "ready" && pair.self?.enabled === true && pair.self?.tokenSet === true;
+    const { canTest, subscribed } = directLinkState2(pair);
+    const failed = verificationFailed || checkState?.tone === "bad";
+    const linkStatus = !canTest ? { tone: "unknown", label: !pair ? error ? "\u76F4\u8FDE\u72B6\u6001\u672A\u77E5" : "\u6B63\u5728\u8BFB\u53D6\u76F4\u8FDE\u72B6\u6001" : "\u5F85\u914D\u5BF9" } : failed ? { tone: "bad", label: "\u76F4\u8FDE\u9A8C\u8BC1\u5931\u8D25" } : checkState?.tone === "good" || subscribed === true ? { tone: "good", label: "\u672C\u673A\u5DF2\u8BA2\u9605\u6D88\u606F" } : subscribed === false ? { tone: "warn", label: "\u672C\u673A\u5C1A\u672A\u63A5\u6536\u6D88\u606F" } : { tone: "info", label: "\u5DF2\u914D\u5BF9\uFF0C\u5F85\u9A8C\u8BC1" };
     const bindingCapability = ownerBindingCapability(setup);
     return h(
       "div",
@@ -37133,7 +37413,7 @@ function createConnectionPanels(React, uiDeps = {}) {
       compact ? h(
         "div",
         { className: "rpp-row" },
-        h(Status, { tone: paired ? "good" : "unknown" }, paired ? "\u5DF2\u914D\u5BF9" : "\u5F85\u914D\u5BF9"),
+        h(Status, { tone: linkStatus.tone }, linkStatus.label),
         h(
           Status,
           { tone: ownerBound ? "good" : "unknown" },
@@ -37146,13 +37426,11 @@ function createConnectionPanels(React, uiDeps = {}) {
           StatusCard,
           {
             title: "Roost \u76F4\u8FDE",
-            status: {
-              tone: pair?.step === "ready" ? "good" : pair?.step ? "warn" : "unknown",
-              label: pair?.text || (pair ? pair.step : "\u6682\u672A\u8BFB\u53D6")
-            },
+            status: linkStatus,
             source: "/roost/pair",
             checkedAt: pair ? Date.now() : 0
           },
+          (!canTest || pair?.step === "not-subscribed" && !checkState) && pair?.step !== "ready" && pair?.text ? h("div", { className: "rpp-note" }, pair.text) : null,
           pair?.self?.url ? h("div", { className: "rpp-note" }, pair.self.url) : null,
           pair?.host?.error ? h("div", { className: "rpp-error" }, pair.host.error) : null
         ),
@@ -37171,32 +37449,31 @@ function createConnectionPanels(React, uiDeps = {}) {
         )
       ),
       error ? h(Notice, { tone: "bad", title: "\u76F4\u8FDE\u6216\u4E3B\u4EBA\u72B6\u6001\u9700\u8981\u5904\u7406" }, error) : null,
-      h(
+      !pair && error && h("div", null, h(Button, { onClick: load }, "\u91CD\u65B0\u8BFB\u53D6\u76F4\u8FDE\u72B6\u6001")),
+      compact && canTest && (failed || subscribed === false) && h(
+        "div",
+        { className: "rpp-note" },
+        "\u521A\u542F\u52A8\u65F6\u53EF\u7A0D\u5019\u518D\u70B9\u300C\u4E0B\u4E00\u6B65\u300D\u3002\u82E5\u4ECD\u6536\u4E0D\u5230\u6D88\u606F\uFF0C\u8BF7\u91CD\u65B0\u914D\u5BF9\uFF0C\u65E0\u9700\u91CD\u65B0\u6CE8\u518C QQ\u3002"
+      ),
+      compact && saveState?.tone === "good" && h("div", { role: "status" }, saveState.label),
+      (!compact || !canTest || subscribed !== true || failed) && h(
         "div",
         { className: "rpp-row" },
         h(Button, {
-          variant: pair?.step === "ready" ? "secondary" : "primary",
+          variant: canTest && !failed ? "secondary" : "primary",
           busy: busy === "enable",
+          disabled: !pair,
           onClick: () => run("enable", () => api.post("/roost/pair/enable", {}, {
             write: true,
             key: "connections:pair-enable"
           }), "\u76F4\u8FDE\u914D\u7F6E\u5DF2\u4FDD\u5B58")
-        }, pair?.step === "ready" ? "\u91CD\u65B0\u751F\u6210\u76F4\u8FDE\u914D\u7F6E" : "\u5EFA\u7ACB\u76F4\u8FDE\u914D\u5BF9"),
+        }, canTest ? "\u91CD\u65B0\u914D\u5BF9" : "\u5EFA\u7ACB\u76F4\u8FDE\u914D\u5BF9"),
         compact ? null : h(Button, {
           busy: busy === "test",
-          onClick: async () => {
-            setCheckState({ tone: "info", label: "\u68C0\u6D4B\u4E2D" });
-            const value = await run("test", () => api.post("/roost/pair/test", {}, {
-              timeoutMs: 6e4,
-              key: "connections:pair-test"
-            }), "\u76F4\u8FDE\u81EA\u6D4B\u5B8C\u6210");
-            setCheckState({
-              tone: value?.ok === false ? "bad" : value ? "good" : "unknown",
-              label: value?.ok === false ? "\u81EA\u6D4B\u5931\u8D25" : value ? "\u81EA\u6D4B\u901A\u8FC7" : "\u672A\u68C0\u6D4B"
-            });
-          }
+          disabled: !canTest,
+          onClick: checkLink
         }, "\u6D4B\u8BD5\u76F4\u8FDE"),
-        h(Button, {
+        !compact && h(Button, {
           variant: "quiet",
           disabled: !pair?.self?.enabled || busy !== "",
           onClick: () => run("disable", () => api.post("/roost/pair/disable", {}, {
@@ -37276,8 +37553,8 @@ function createConnectionPanels(React, uiDeps = {}) {
           )
         )
       ),
-      h(SaveCheck, { saved: saveState, checked: checkState }),
-      h("div", { className: "rpp-note" }, "\u76F4\u8FDE\u81EA\u6D4B\u53EA\u9A8C\u8BC1\u914D\u5BF9\u901A\u9053\uFF1B\u5B83\u4E0D\u7B49\u4E8E QQ \u6D88\u606F\u5DF2\u7ECF\u771F\u5B9E\u6536\u53D1\u3002")
+      !compact && h(SaveCheck, { saved: saveState, checked: checkState }),
+      !compact && h("div", { className: "rpp-note" }, "\u76F4\u8FDE\u81EA\u6D4B\u53EA\u68C0\u67E5\u914D\u5BF9\u901A\u9053\u3002\u8BF7\u5728 QQ \u4F1A\u8BDD\u4E2D\u9A8C\u8BC1\u5B9E\u9645\u6536\u53D1\u3002")
     );
   }
   function AccountStatus({ api, requestScope }) {
@@ -37469,6 +37746,31 @@ function providerLabel(provider) {
 function selectionLabel(item) {
   return `${modelLabel(item)} \xB7 ${providerLabel(item.provider)}`;
 }
+function testFeedback(result, provider) {
+  const outcome = outcomeOf(result);
+  const value = outcome.value;
+  const failure = modelTestFailure({
+    code: outcome.code || value?.code,
+    status: outcome.httpStatus || value?.status,
+    message: outcome.message || value?.message,
+    requestId: value?.requestId
+  }, provider);
+  const credential = ["MISSING_CREDENTIAL", "MODEL_AUTH"].includes(failure.code);
+  if (!credential && (outcome.mayHaveCommitted || outcome.code === "timeout")) return {
+    tone: "stale",
+    label: "\u8FDE\u63A5\u6D4B\u8BD5\u7ED3\u679C\u5F85\u786E\u8BA4",
+    message: "\u6682\u672A\u6536\u5230\u7ED3\u679C\u3002\u8BF7\u6C42\u53EF\u80FD\u5DF2\u8BA1\u8D39\uFF0CRoost \u4E0D\u4F1A\u81EA\u52A8\u91CD\u8BD5\u3002"
+  };
+  const label = {
+    MODEL_AUTH: "\u8EAB\u4EFD\u9A8C\u8BC1\u5931\u8D25",
+    MISSING_CREDENTIAL: "\u7F3A\u5C11\u767B\u5F55\u51ED\u636E",
+    MODEL_FORBIDDEN: "\u6CA1\u6709\u8BBF\u95EE\u6743\u9650",
+    MODEL_QUOTA: "\u6A21\u578B\u989D\u5EA6\u4E0D\u8DB3",
+    MODEL_RATE_LIMIT: "\u8BF7\u6C42\u8FC7\u4E8E\u9891\u7E41"
+  }[failure.code] || "\u8FDE\u63A5\u6D4B\u8BD5\u5931\u8D25";
+  const alternative = failure.code === "MODEL_AUTH" && provider === "deepseek-official" ? "\u82E5\u4F7F\u7528\u8D26\u53F7\u767B\u5F55\uFF0C\u8BF7\u9009\u62E9\u6807\u6709\u300CDeepSeek \u8D26\u53F7\u300D\u7684\u6A21\u578B\u3002" : "";
+  return { tone: "bad", label, message: failure.message + alternative, credential, requestId: failure.requestId };
+}
 function effortHint(capability) {
   if (!capability) return "\u80FD\u529B\u672A\u77E5\uFF1B\u4FDD\u5B58\u65F6\u4F1A\u4FDD\u7559\u73B0\u6709\u7684\u601D\u8003\u5F3A\u5EA6\u3002";
   if (capability.reasoning === null) {
@@ -37498,7 +37800,9 @@ function createModelPanel(React, uiDeps = {}) {
     services,
     compact = false,
     onResult = null,
-    wizardSaveRef = null
+    wizardSaveRef = null,
+    onTestingChange = null,
+    onRejectionChange = null
   }) {
     const [info, setInfo] = React.useState(null);
     const [catalog, setCatalog] = React.useState({ status: "loading", list: [], error: "", checkedAt: 0 });
@@ -37530,6 +37834,7 @@ function createModelPanel(React, uiDeps = {}) {
     const [defaultRowStates, setDefaultRowStates] = React.useState({});
     const [pendingDefaultRow, setPendingDefaultRow] = React.useState(null);
     const [testState, setTestState] = React.useState(null);
+    const [rejected, setRejected] = React.useState(() => /* @__PURE__ */ new Map());
     const [testingFingerprint, setTestingFingerprint] = React.useState("");
     const formActionsRef = React.useRef({});
     const testRequestGeneration = React.useRef(0);
@@ -37743,6 +38048,16 @@ function createModelPanel(React, uiDeps = {}) {
     React.useEffect(() => {
       if (!settingsChanged || busy) return;
       setSettingsChanged(false);
+      setRejected((previous) => new Map(Array.from(previous, ([provider2, feedback]) => [
+        provider2,
+        {
+          ...feedback,
+          tone: "warn",
+          label: "\u4E0A\u6B21\u9A8C\u8BC1\u672A\u901A\u8FC7",
+          message: "\u5982\u679C\u5DF2\u66F4\u65B0\u51ED\u636E\uFF0C\u8BF7\u70B9\u300C\u6D4B\u8BD5\u8FDE\u63A5\u300D\u91CD\u65B0\u9A8C\u8BC1\u3002\u4E5F\u53EF\u4EE5\u6539\u9009\u4F9B\u5E94\u5546\uFF0C\u6216\u6682\u65F6\u8DF3\u8FC7\u3002"
+        }
+      ])));
+      setTestState(null);
       void load({ refresh: true });
     }, [busy, load, settingsChanged]);
     React.useEffect(() => {
@@ -37766,6 +38081,9 @@ function createModelPanel(React, uiDeps = {}) {
       setTestingFingerprint("");
       setBusy((current) => current === "test" ? "" : current);
     }, [selectionValue, effortValue, catalog.checkedAt]);
+    React.useEffect(() => {
+      onTestingChange?.(busy === "test");
+    }, [busy, onTestingChange]);
     const currentSelection = splitKey(selectionValue);
     const currentCapability = catalog.list.find((item) => keyOf(item) === selectionValue) || null;
     const defaultBaseline = info?.defaultSel?.provider && info?.defaultSel?.model ? info.defaultSel : null;
@@ -37789,11 +38107,15 @@ function createModelPanel(React, uiDeps = {}) {
     const rowDefaultBlockedByOtherWrite = Boolean(
       busy && !busy.startsWith("default-row:") && busy !== "test"
     );
-    const defaultEditDisabled = !info || Boolean(rowDefaultBusyKey) || rowDefaultBlockedByOtherWrite || Boolean(pendingDefaultRow);
+    const defaultEditDisabled = !info || compact && busy === "test" || Boolean(rowDefaultBusyKey) || rowDefaultBlockedByOtherWrite || Boolean(pendingDefaultRow);
     const effective = keyOf(info?.effective) ? info.effective : defaultBaseline || info?.global || null;
     const inheritedSelection = keyOf(info?.global) ? info.global : !defaultBaseline ? effective : null;
     const draftTarget = currentSelection || inheritedSelection;
     const draftIssue = modelCredentialIssue(info, draftTarget);
+    const rejection = rejected.get(draftTarget?.provider);
+    React.useEffect(() => {
+      onRejectionChange?.(Boolean(rejection));
+    }, [rejection, onRejectionChange]);
     const effectiveIssue = modelCredentialIssue(info, effective);
     const effectiveKey = keyOf(effective);
     const effectiveCapability = catalog.list.find((item) => keyOf(item) === effectiveKey) || null;
@@ -38208,11 +38530,19 @@ function createModelPanel(React, uiDeps = {}) {
         requestGeneration
       );
       const fingerprint = requestOwner.fingerprint;
+      const record = { provider: target.provider, model: target.model, effort: testedEffort, fingerprint };
+      const reportFailure = (result) => {
+        const failure = testFeedback(result, target.provider);
+        const feedback = { ...record, ...failure, checkedAt: Date.now() };
+        setTestState(feedback);
+        if (failure.credential) setRejected((previous) => new Map(previous).set(target.provider, feedback));
+      };
+      setError("");
       setBusy("test");
       setTestingFingerprint(fingerprint);
       setTestState({
         tone: "info",
-        label: "\u6A21\u578B\u8FDE\u901A\u6D4B\u8BD5\u4E2D\uFF08\u4F1A\u771F\u5B9E\u8BF7\u6C42\u6A21\u578B\uFF0C\u53EF\u80FD\u6D88\u8017\u989D\u5EA6\uFF1B\u4E0D\u9A8C\u8BC1\u601D\u8003\u5F3A\u5EA6\uFF09",
+        label: "\u6B63\u5728\u7B49\u5F85\u6A21\u578B\u54CD\u5E94\u2026",
         provider: target.provider,
         model: target.model,
         fingerprint
@@ -38227,42 +38557,24 @@ function createModelPanel(React, uiDeps = {}) {
         });
         if (!isCurrentModelTestOwner(requestOwner, testRequestGeneration.current)) return;
         const value = payloadOf(result);
-        const outcome = outcomeOf(result);
-        if (outcomeOf(result).kind === "ok" && value?.ok !== false) {
+        if (value?.ok === true) {
+          setRejected((previous) => {
+            const next = new Map(previous);
+            next.delete(target.provider);
+            return next;
+          });
           setTestState({
+            ...record,
             tone: "good",
-            label: `\u6A21\u578B\u8FDE\u901A\u901A\u8FC7 \xB7 ${Number(value.ms) ? `${Number(value.ms)} ms` : "\u65F6\u5EF6\u672A\u77E5"}`,
-            provider: target.provider,
-            model: target.model,
-            effort: testedEffort,
-            fingerprint,
             checkedAt: Date.now(),
-            text: String(value.text || "")
+            label: "\u8FDE\u63A5\u6210\u529F" + (Number(value.ms) > 0 ? " \xB7 " + Number(value.ms) + " ms" : "")
           });
         } else {
-          setTestState({
-            tone: outcome.mayHaveCommitted ? "stale" : "bad",
-            label: outcome.mayHaveCommitted ? "\u6A21\u578B\u8FDE\u901A\u6D4B\u8BD5\u7ED3\u679C\u5F85\u786E\u8BA4" : "\u6A21\u578B\u8FDE\u901A\u6D4B\u8BD5\u5931\u8D25",
-            provider: target.provider,
-            model: target.model,
-            effort: testedEffort,
-            fingerprint,
-            checkedAt: Date.now(),
-            message: `${value?.message || messageOf(result, "\u6A21\u578B\u6D4B\u8BD5\u5931\u8D25")}` + (outcome.mayHaveCommitted ? "\u3002\u8BF7\u6C42\u7ED3\u679C\u53EF\u80FD\u5DF2\u5728\u670D\u52A1\u7AEF\u4EA7\u751F\uFF0C\u4E0D\u81EA\u52A8\u91CD\u653E\u3002" : "")
-          });
+          reportFailure(result);
         }
       } catch (testError) {
         if (!isCurrentModelTestOwner(requestOwner, testRequestGeneration.current)) return;
-        setTestState({
-          tone: "bad",
-          label: "\u6A21\u578B\u8FDE\u901A\u6D4B\u8BD5\u5931\u8D25",
-          provider: target.provider,
-          model: target.model,
-          effort: testedEffort,
-          fingerprint,
-          checkedAt: Date.now(),
-          message: String(testError?.message || testError)
-        });
+        reportFailure({ kind: "unavailable", message: testError?.message, code: testError?.code });
       } finally {
         if (isCurrentModelTestOwner(requestOwner, testRequestGeneration.current)) {
           setBusy((current) => current === "test" ? "" : current);
@@ -38390,6 +38702,7 @@ function createModelPanel(React, uiDeps = {}) {
       if (!keyOf(draftTarget)) {
         return { ok: false, message: "\u8BF7\u5148\u914D\u7F6E\u4F9B\u5E94\u5546\u5E76\u9009\u62E9\u6A21\u578B\uFF0C\u6216\u6682\u65F6\u8DF3\u8FC7\u8FD9\u4E00\u6B65\u3002" };
       }
+      if (rejection) return { ok: false, message: "\u5F53\u524D\u4F9B\u5E94\u5546\u9A8C\u8BC1\u5931\u8D25\u3002\u8BF7\u66F4\u65B0\u51ED\u636E\u3001\u6539\u9009\u4F9B\u5E94\u5546\uFF0C\u6216\u6682\u65F6\u8DF3\u8FC7\u8FD9\u4E00\u6B65\u3002" };
       if (draftIssue) return { ok: false, message: draftIssue };
       if (!defaultDirty) return { ok: true };
       const saved = await saveDefault();
@@ -38456,14 +38769,14 @@ function createModelPanel(React, uiDeps = {}) {
       for (const handle of formHandlesRef.current) handle.notify();
     }, [defaultDirty, globalEffortDirty, kindDirty, chatDirty]);
     const applyManualTarget = () => {
-      const provider = manualTarget.provider.trim();
+      const provider2 = manualTarget.provider.trim();
       const model = manualTarget.model.trim();
-      if (!validManualTarget(provider, model)) {
+      if (!validManualTarget(provider2, model)) {
         setError("\u4F9B\u5E94\u5546\u6216\u6A21\u578B\u540D\u79F0\u4E0D\u80FD\u4E3A\u7A7A\uFF0C\u4E0D\u80FD\u5305\u542B\u7A7A\u767D\u6216\u63A7\u5236\u5B57\u7B26\uFF0C\u4E14\u957F\u5EA6\u4E0D\u80FD\u8D85\u51FA\u9650\u5236\u3002");
         return;
       }
-      const sameAsBaseline = `${provider}::${model}` === defaultBaselineKey;
-      setSelectionValue(`${provider}::${model}`);
+      const sameAsBaseline = `${provider2}::${model}` === defaultBaselineKey;
+      setSelectionValue(`${provider2}::${model}`);
       setEffortValue(sameAsBaseline ? defaultEffortBaseline : "");
       if (compact) setManualTarget({ provider: "", model: "" });
       setTestState(null);
@@ -38480,7 +38793,26 @@ function createModelPanel(React, uiDeps = {}) {
       }
     };
     const exceptions = Object.entries(info?.byChat || {}).filter(([, value]) => value?.provider && value?.model);
-    const currentTestState = testState?.fingerprint === currentTargetFingerprint ? testState : null;
+    const currentTestState = testState?.fingerprint === currentTargetFingerprint ? testState : rejection;
+    const provider = draftTarget?.provider;
+    const credential = modelCredentialStatus(info, provider);
+    const canOpen = typeof services?.navigation?.openModelSettings === "function";
+    const credentialHint = provider === "deepseek-official" || provider === "deepseek-account" ? "\u7528 API Key \u9009\u300CDeepSeek \u5B98\u65B9 API\u300D\uFF0C\u7528\u8D26\u53F7\u767B\u5F55\u9009\u300CDeepSeek \u8D26\u53F7\u300D\u3002" : "\u5728\u4F9B\u5E94\u5546\u8BBE\u7F6E\u4E2D\u586B\u5199\u670D\u52A1\u5730\u5740\u548C\u51ED\u636E\uFF0C\u518D\u9009\u62E9\u6A21\u578B\u3002";
+    const showFeedback = (feedback) => feedback && h(
+      "div",
+      { className: "rpp-model-feedback" },
+      feedback.message ? h(
+        Notice,
+        { tone: feedback.tone, title: feedback.label },
+        h("div", null, feedback.message),
+        feedback.requestId && h("span", { className: "rpp-note" }, "\u8BF7\u6C42\u7F16\u53F7 " + feedback.requestId),
+        feedback.credential && canOpen && !compact && h(
+          "div",
+          { style: { marginTop: 8 } },
+          h(Button, { disabled: Boolean(busy), onClick: openSettings }, "\u524D\u5F80\u4F9B\u5E94\u5546\u8BBE\u7F6E")
+        )
+      ) : h("div", { role: "status" }, h(Status, { tone: feedback.tone }, feedback.label))
+    );
     const modelReadIssue = modelRead.status === "error" || modelRead.status === "incomplete" ? modelRead : null;
     return h(
       "div",
@@ -38511,12 +38843,26 @@ function createModelPanel(React, uiDeps = {}) {
         )
       ) : null,
       error ? h(Notice, { tone: "bad", title: "\u6A21\u578B\u8BBE\u7F6E\u9700\u8981\u5904\u7406" }, error) : null,
-      compact ? h(
+      compact && h(
         "div",
-        { className: "rpp-row-between" },
-        typeof services?.navigation?.openModelSettings === "function" ? h(Button, { onClick: openSettings, disabled: Boolean(busy) }, "\u6253\u5F00\u4F9B\u5E94\u5546\u4E0E\u51ED\u636E\u8BBE\u7F6E") : h(Status, { tone: "unknown" }, "DSH \u6A21\u578B\u8BBE\u7F6E\u5165\u53E3\u6682\u4E0D\u53EF\u7528"),
-        h(Button, { icon: "refresh", busy: loadBusy, disabled: Boolean(busy), onClick: reload }, "\u91CD\u65B0\u8BFB\u53D6\u76EE\u5F55")
-      ) : null,
+        { className: "rpp-provider-row" },
+        h(
+          "div",
+          null,
+          h(
+            "div",
+            { className: "rpp-row" },
+            h("strong", null, provider ? providerLabel(provider) : "\u6A21\u578B\u4F9B\u5E94\u5546"),
+            loadBusy ? h(Status, { tone: "info" }, "\u6B63\u5728\u66F4\u65B0") : rejection ? h(Status, { tone: rejection.tone }, "\u9700\u8981\u9A8C\u8BC1") : credential === "configured" ? h(Status, { tone: "info" }, provider === "deepseek-official" ? "\u5DF2\u68C0\u6D4B\u5230\u5BC6\u94A5" : "\u5DF2\u68C0\u6D4B\u5230\u767B\u5F55\u51ED\u636E") : null
+          ),
+          !draftIssue && !rejection && h("div", { className: "rpp-note" }, credentialHint)
+        ),
+        canOpen ? h(
+          Button,
+          { icon: "settings", onClick: openSettings, disabled: Boolean(busy) },
+          rejection ? "\u66F4\u65B0\u4F9B\u5E94\u5546\u51ED\u636E" : "\u6253\u5F00\u4F9B\u5E94\u5546\u4E0E\u51ED\u636E\u8BBE\u7F6E"
+        ) : h(Status, { tone: "unknown" }, "\u8BF7\u4ECE\u7CFB\u7EDF\u8BBE\u7F6E\u6253\u5F00\u6A21\u578B\u9875")
+      ),
       !compact ? h(
         Section,
         {
@@ -38572,23 +38918,27 @@ function createModelPanel(React, uiDeps = {}) {
         )
       ) : null,
       h(
-        Section,
-        {
-          index: compact ? "" : "02",
+        compact ? React.Fragment : Section,
+        compact ? {} : {
+          index: "02",
           title: "\u9ED8\u8BA4\u6A21\u578B\u4E0E\u601D\u8003\u5F3A\u5EA6",
-          description: compact ? "\u5173\u95ED\u4F9B\u5E94\u5546\u8BBE\u7F6E\u540E\u81EA\u52A8\u66F4\u65B0\u76EE\u5F55\u3002\u70B9\u51FB\u201C\u4E0B\u4E00\u6B65\u201D\u4F1A\u4FDD\u5B58\u5F53\u524D\u9009\u62E9\uFF0C\u4E0D\u4F1A\u81EA\u52A8\u8C03\u7528\u6A21\u578B\u3002" : "\u4EC5\u4FDD\u5B58 Roost \u9009\u62E9\u3002\u5173\u95ED DSH \u4F9B\u5E94\u5546\u8BBE\u7F6E\u540E\u4F1A\u81EA\u52A8\u66F4\u65B0\u76EE\u5F55\u3002"
+          description: "\u4FDD\u5B58\u540E\u7531 Roost \u4F7F\u7528\u3002\u5173\u95ED\u4F9B\u5E94\u5546\u8BBE\u7F6E\u540E\u4F1A\u81EA\u52A8\u66F4\u65B0\u6A21\u578B\u5217\u8868\u3002"
         },
         h(
           "div",
-          { className: "rpp-surface rpp-card rpp-stack" },
+          { className: compact ? "rpp-stack" : "rpp-surface rpp-card rpp-stack" },
           draftIssue ? h(Notice, { tone: "warn", title: "\u8BF7\u5148\u914D\u7F6E\u6A21\u578B\u51ED\u636E" }, draftIssue) : null,
-          catalog.error ? h(Notice, { tone: "warn", title: "\u6A21\u578B\u76EE\u5F55\u6682\u4E0D\u53EF\u7528" }, catalog.error) : null,
+          catalog.error && !(compact && draftIssue) ? h(
+            Notice,
+            { tone: "warn", title: "\u6A21\u578B\u5217\u8868\u6682\u4E0D\u53EF\u7528" },
+            compact ? "\u8BF7\u68C0\u67E5\u4F9B\u5E94\u5546\u8BBE\u7F6E\u3002\u82E5\u6A21\u578B\u672A\u5217\u51FA\uFF0C\u53EF\u5728\u4E0B\u65B9\u624B\u52A8\u586B\u5199\u3002" : catalog.error
+          ) : null,
           h(
             "div",
             { className: "rpp-grid" },
             h(
               Field,
-              { label: "\u9ED8\u8BA4\u6A21\u578B", hint: "\u4F7F\u7528 API Key \u65F6\u8BF7\u9009\u62E9\u6807\u6709\u201CDeepSeek \u5B98\u65B9 API\u201D\u7684\u6A21\u578B\u3002" },
+              { label: "\u9ED8\u8BA4\u6A21\u578B", hint: compact ? "" : "\u4F7F\u7528 API Key \u65F6\u8BF7\u9009\u62E9\u6807\u6709\u201CDeepSeek \u5B98\u65B9 API\u201D\u7684\u6A21\u578B\u3002" },
               h("select", {
                 className: "rpp-select",
                 value: selectionValue,
@@ -38606,13 +38956,13 @@ function createModelPanel(React, uiDeps = {}) {
             ),
             h(
               Field,
-              { label: "\u601D\u8003\u5F3A\u5EA6", hint: currentSelection ? effortHint(currentCapability) : "\u8DDF\u968F DSH \u65F6\u6CBF\u7528\u5176\u9ED8\u8BA4\u503C\u3002" },
+              { label: "\u601D\u8003\u5F3A\u5EA6", hint: compact ? "" : currentSelection ? effortHint(currentCapability) : "\u8DDF\u968F DSH \u65F6\u6CBF\u7528\u5176\u9ED8\u8BA4\u503C\u3002" },
               h(
                 "select",
                 {
                   className: "rpp-select",
                   value: effortValue,
-                  disabled: defaultEditDisabled || !currentSelection,
+                  disabled: defaultEditDisabled || !currentSelection || compact && !efforts.length && !effortValue,
                   onChange: (event) => setEffortValue(event.target.value)
                 },
                 h("option", { value: "" }, "\u4F7F\u7528\u9ED8\u8BA4\u503C"),
@@ -38653,28 +39003,32 @@ function createModelPanel(React, uiDeps = {}) {
             h(Button, {
               busy: busy === "test" && testingFingerprint === currentTargetFingerprint,
               disabled: Boolean(busy) || Boolean(draftIssue) || !keyOf(draftTarget) || loadBusy,
-              title: "\u4F1A\u771F\u5B9E\u8BF7\u6C42\u6A21\u578B\uFF0C\u53EF\u80FD\u6D88\u8017\u5C11\u91CF\u989D\u5EA6\uFF1B\u53EA\u9A8C\u8BC1\u8FDE\u901A\uFF0C\u4E0D\u9A8C\u8BC1\u601D\u8003\u5F3A\u5EA6",
+              title: "\u53D1\u9001\u4E00\u6B21\u771F\u5B9E\u6A21\u578B\u8BF7\u6C42\uFF0C\u53EF\u80FD\u8BA1\u8D39\u3002\u4EC5\u6D4B\u8BD5\u8FDE\u63A5\u3002",
               onClick: () => testSelection(null, effortValue || inheritedEffort)
-            }, "\u8FDE\u901A\u6D4B\u8BD5\u5F53\u524D\u6A21\u578B\uFF08\u53EF\u80FD\u8BA1\u8D39\uFF09")
+            }, compact ? "\u6D4B\u8BD5\u8FDE\u63A5" : "\u8FDE\u901A\u6D4B\u8BD5\u5F53\u524D\u6A21\u578B\uFF08\u53EF\u80FD\u8BA1\u8D39\uFF09"),
+            compact && h(
+              "span",
+              { className: "rpp-note rpp-test-cost" },
+              rejection ? "\u6BCF\u6B21\u6D4B\u8BD5\u4F1A\u53D1\u9001\u4E00\u6B21\u6A21\u578B\u8BF7\u6C42\uFF0C\u53EF\u80FD\u8BA1\u8D39\u3002" : "\u6D4B\u8BD5\u53EF\u9009\uFF0C\u4F1A\u53D1\u9001\u4E00\u6B21\u6A21\u578B\u8BF7\u6C42\uFF0C\u53EF\u80FD\u8BA1\u8D39\u3002"
+            )
           ),
-          h(
+          showFeedback(currentTestState),
+          compact && h(
+            "div",
+            { className: "rpp-row-between rpp-model-refresh" },
+            h("span", { className: "rpp-note" }, "\u5173\u95ED\u4F9B\u5E94\u5546\u8BBE\u7F6E\u540E\uFF0C\u6A21\u578B\u5217\u8868\u4F1A\u81EA\u52A8\u66F4\u65B0\u3002"),
+            h(Button, { icon: "refresh", variant: "quiet", busy: loadBusy, disabled: Boolean(busy), onClick: reload }, "\u91CD\u65B0\u8BFB\u53D6\u76EE\u5F55")
+          ),
+          (saveState || !compact) && h(
             "div",
             { className: "rpp-row" },
-            saveState || !compact ? h(Status, { tone: saveState?.tone || "unknown" }, saveState?.label || "\u4FDD\u5B58\u72B6\u6001\u672A\u53D8\u5316") : null,
-            currentTestState ? h(Status, {
-              tone: currentTestState.tone
-            }, currentTestState.label) : testState ? h(
-              Status,
-              { tone: "info" },
-              `\u53E6\u4E00\u6A21\u578B\u5DF2\u6D4B\u8BD5\uFF1A${testState.provider} / ${testState.model} \xB7 ${testState.label}`
-            ) : h(Status, { tone: "unknown" }, "\u6700\u8FD1\u672A\u6D4B\u8BD5")
+            h(Status, { tone: saveState?.tone || "unknown" }, saveState?.label || "\u4FDD\u5B58\u72B6\u6001\u672A\u53D8\u5316")
           ),
-          currentTestState?.message ? h("div", { className: "rpp-error" }, currentTestState.message) : null,
-          testState?.checkedAt ? h(
+          !compact && testState?.checkedAt && h(
             "div",
             { className: "rpp-note" },
-            `\u6765\u6E90\uFF1A\u6A21\u578B\u8FDE\u901A\u6D4B\u8BD5 \xB7 ${testState.provider} / ${testState.model} \xB7 \u6D4B\u8BD5\u65F6\u601D\u8003\u5F3A\u5EA6 ${testState.effort || "\u672A\u6307\u5B9A"} \xB7 ${formatterDate2(testState.checkedAt)}`
-          ) : null
+            "\u4E0A\u6B21\u6D4B\u8BD5 \xB7 " + providerLabel(testState.provider) + " / " + testState.model + " \xB7 " + formatterDate2(testState.checkedAt)
+          )
         )
       ),
       !compact ? h(
@@ -38847,7 +39201,7 @@ function createModelPanel(React, uiDeps = {}) {
           title: "\u53EF\u7528\u6A21\u578B\u4E0E\u6D4B\u8BD5",
           description: "\u76EE\u5F55\u5931\u8D25\u65F6\u53EF\u624B\u586B\u53D7\u6821\u9A8C\u7684\u4F9B\u5E94\u5546\u548C\u6A21\u578B\u540D\u79F0\uFF1B\u6D4B\u8BD5\u53EA\u5728\u7528\u6237\u70B9\u51FB\u540E\u6267\u884C\uFF0C\u5E76\u4E0E\u76EE\u6807\u3001\u601D\u8003\u5F3A\u5EA6\u548C\u80FD\u529B\u76EE\u5F55\u7248\u672C\u7ED1\u5B9A\u3002"
         },
-        compact ? h("summary", { className: "rpp-note" }, "\u76EE\u5F55\u7F3A\u5C11\u76EE\u6807\u65F6\u624B\u586B\u6A21\u578B") : null,
+        compact ? h("summary", null, "\u5217\u8868\u91CC\u6CA1\u6709\u60F3\u7528\u7684\u6A21\u578B\uFF1F\u624B\u52A8\u586B\u5199") : null,
         h(
           "div",
           { className: "rpp-surface rpp-card rpp-stack" },
@@ -38858,7 +39212,7 @@ function createModelPanel(React, uiDeps = {}) {
               Field,
               {
                 label: "\u624B\u586B\u4F9B\u5E94\u5546",
-                hint: "\u4EC5\u5728\u6A21\u578B\u76EE\u5F55\u7F3A\u5931\u8BE5\u76EE\u6807\u65F6\u4F7F\u7528\uFF1B\u5141\u8BB8 Unicode \u540D\u79F0\u3002"
+                hint: "\u4F7F\u7528\u4F9B\u5E94\u5546 ID\uFF0C\u4F8B\u5982 deepseek-official\u3002\u8BF7\u52FF\u586B\u5199\u5BC6\u94A5\u3002"
               },
               h("input", {
                 className: "rpp-input rpp-code",
@@ -38876,7 +39230,7 @@ function createModelPanel(React, uiDeps = {}) {
               Field,
               {
                 label: "\u624B\u586B\u6A21\u578B\u540D\u79F0",
-                hint: "\u652F\u6301\u4E2D\u6587\u3001\u4E2D\u62EC\u53F7\u548C\u5176\u4ED6\u6B63\u5E38\u6A21\u578B\u540D\u79F0\uFF1B\u4E0D\u80FD\u5305\u542B\u7A7A\u767D\u6216\u63A7\u5236\u5B57\u7B26\u3002"
+                hint: "\u586B\u5199\u4F9B\u5E94\u5546\u63D0\u4F9B\u7684\u6A21\u578B ID\uFF0C\u4E0D\u80FD\u5305\u542B\u7A7A\u683C\u3002"
               },
               h("input", {
                 className: "rpp-input rpp-code",
@@ -38963,19 +39317,10 @@ function createModelPanel(React, uiDeps = {}) {
                   )
                 }, "\u8FDE\u901A\u6D4B\u8BD5\uFF08\u53EF\u80FD\u8BA1\u8D39\uFF09")
               ),
-              relatedTest ? h(
-                "div",
-                {
-                  "data-model-row-feedback": "test",
-                  style: { flex: "1 0 100%" }
-                },
-                h(
-                  "div",
-                  { className: "rpp-stack" },
-                  h(Status, { tone: relatedTest.tone }, relatedTest.label),
-                  relatedTest.message ? h("div", { className: "rpp-error" }, relatedTest.message) : null
-                )
-              ) : null,
+              relatedTest ? h("div", {
+                "data-model-row-feedback": "test",
+                style: { flex: "1 0 100%" }
+              }, showFeedback(relatedTest)) : null,
               rowDefaultState ? h(
                 "div",
                 {
@@ -39033,63 +39378,23 @@ function createModelPanel(React, uiDeps = {}) {
 
 // client/src/product/home-pages.js
 var WIZARD_STEPS = Object.freeze([
-  Object.freeze({ id: "environment", label: "\u73AF\u5883\u786E\u8BA4", summary: "\u8BFB\u53D6\u684C\u9762\u670D\u52A1\u3001\u5B89\u88C5\u4E0E\u8FD0\u884C\u72B6\u6001" }),
-  Object.freeze({ id: "model", label: "\u6A21\u578B", summary: "\u914D\u7F6E DSH \u4F9B\u5E94\u5546\u3001Roost \u9009\u62E9\u548C\u601D\u8003\u5F3A\u5EA6" }),
-  Object.freeze({ id: "qq", label: "QQ \u8D26\u53F7", summary: "\u626B\u7801\u6216\u5F55\u5165\u673A\u5668\u4EBA\u51ED\u8BC1\u5E76\u786E\u8BA4\u5728\u7EBF\u72B6\u6001" }),
-  Object.freeze({ id: "directLink", label: "\u76F4\u8FDE\u4E0E\u4E3B\u4EBA", summary: "\u5EFA\u7ACB\u76F4\u8FDE\uFF0C\u53EF\u7A0D\u540E\u7ED1\u5B9A\u4E3B\u4EBA" }),
-  Object.freeze({ id: "permissions", label: "\u54CD\u5E94\u4E0E\u6743\u9650", summary: "\u786E\u8BA4\u54CD\u5E94\u3001\u4E3B\u52A8\u53D1\u8A00\u3001\u5DE5\u5177\u4E0E\u53D1\u9001\u6388\u6743" }),
-  Object.freeze({ id: "completion", label: "\u5B8C\u6210\u786E\u8BA4", summary: "\u590D\u6838\u4FDD\u5B58\u3001\u68C0\u6D4B\u4E0E\u8DF3\u8FC7\u72B6\u6001" })
+  Object.freeze({ id: "environment", label: "\u73AF\u5883\u786E\u8BA4", summary: "\u68C0\u67E5\u672C\u673A\u5B89\u88C5" }),
+  Object.freeze({ id: "model", label: "\u6A21\u578B", summary: "\u9009\u62E9\u56DE\u590D\u4F7F\u7528\u7684\u6A21\u578B" }),
+  Object.freeze({ id: "qq", label: "QQ \u8D26\u53F7", summary: "\u63A5\u5165 QQ \u5B98\u65B9\u673A\u5668\u4EBA" }),
+  Object.freeze({ id: "directLink", label: "\u76F4\u8FDE\u4E0E\u4E3B\u4EBA", summary: "\u6536\u6D88\u606F\u9700\u8981\u76F4\u8FDE\uFF0C\u4E3B\u4EBA\u53EF\u9009" }),
+  Object.freeze({ id: "permissions", label: "\u54CD\u5E94\u4E0E\u6743\u9650", summary: "\u786E\u8BA4\u673A\u5668\u4EBA\u53EF\u4EE5\u505A\u4EC0\u4E48" }),
+  Object.freeze({ id: "completion", label: "\u5B8C\u6210\u786E\u8BA4", summary: "\u68C0\u67E5\u7ED3\u679C\u4E0E\u5F85\u529E" })
 ]);
 var STEP_IDS = new Set(WIZARD_STEPS.map((step) => step.id));
 var WIZARD_CHECK_SOURCES = Object.freeze({
   environment: "\u684C\u9762\u670D\u52A1\u4E0E\u8D26\u53F7\u72B6\u6001",
-  model: "Roost \u4E0E DSH \u6A21\u578B\u8BBE\u7F6E",
+  model: "\u6A21\u578B\u914D\u7F6E\u68C0\u67E5",
   qq: "QQ \u8D26\u53F7\u5728\u7EBF\u72B6\u6001",
-  directLink: "\u76F4\u8FDE\u534F\u8BAE\u81EA\u6D4B",
+  directLink: "\u672C\u673A\u6D88\u606F\u8BA2\u9605\u68C0\u67E5",
   permissions: "Roost \u54CD\u5E94\u4E0E\u6743\u9650\u914D\u7F6E",
   completion: "\u5411\u5BFC\u5B8C\u6210\u6458\u8981"
 });
 var SENSITIVE_TARGET_KEY = /token|secret|password|passphrase|credential|authorization|cookie|private[_-]?key|openid|raw|content/i;
-var WIZARD_QQ_SETUP_KEYS = Object.freeze({
-  read: "wizard:qq-gate:setup-read",
-  start: "wizard:qq-gate:setup-start"
-});
-var WIZARD_QQ_START_TIMEOUT_MS = 3e4;
-var WIZARD_QQ_READBACK_ATTEMPTS = 6;
-var WIZARD_QQ_READBACK_DELAY_MS = 250;
-var WIZARD_QQ_INFLIGHT = /* @__PURE__ */ new WeakMap();
-function qqStartState(api) {
-  if (!api || typeof api !== "object" && typeof api !== "function") return null;
-  let state = WIZARD_QQ_INFLIGHT.get(api);
-  if (!state) {
-    state = { inFlight: null };
-    WIZARD_QQ_INFLIGHT.set(api, state);
-  }
-  return state;
-}
-function qqSetupState(result) {
-  const outcome = outcomeOf(result);
-  if (outcome.kind !== "ok") {
-    return {
-      kind: outcome.kind === "cancelled" ? "cancelled" : "unavailable",
-      message: messageOf(result, "\u65E0\u6CD5\u8BFB\u53D6 Roost \u670D\u52A1\u72B6\u6001"),
-      outcome
-    };
-  }
-  const value = payloadOf(result);
-  if (!value || typeof value !== "object") {
-    return { kind: "unknown", message: "\u6CA1\u6709\u8BFB\u5230\u53EF\u8BC6\u522B\u7684 Roost \u670D\u52A1\u72B6\u6001", outcome };
-  }
-  if (value.running === true) return { kind: "running", value, outcome };
-  if (value.installed === false) return { kind: "uninstalled", value, outcome };
-  if (value.running === false) return { kind: "stopped", value, outcome };
-  return {
-    kind: "unknown",
-    message: "\u6CA1\u6709\u8BFB\u5230\u660E\u786E\u7684\u670D\u52A1\u8FD0\u884C\u72B6\u6001",
-    value,
-    outcome
-  };
-}
 function stableTargetValue(value, depth = 0) {
   if (value === null || value === void 0) return null;
   if (depth > 4) return null;
@@ -39766,7 +40071,7 @@ function createHomePages(React, uiDeps = {}) {
       phase: "checking",
       tone: "info",
       title: "\u6B63\u5728\u786E\u8BA4 Roost \u670D\u52A1",
-      message: "\u786E\u8BA4\u670D\u52A1\u5DF2\u8FD0\u884C\u540E\u624D\u663E\u793A\u6CE8\u518C\u63A7\u4EF6\uFF1B\u8FD9\u91CC\u4E0D\u4F1A\u81EA\u52A8\u626B\u7801\u6216\u5199\u5165\u51ED\u8BC1\u3002"
+      message: "\u670D\u52A1\u5C31\u7EEA\u540E\u4F1A\u81EA\u52A8\u68C0\u67E5 QQ \u8D26\u53F7\u3002"
     });
     const generation = React.useRef(0);
     const retrying = React.useRef(false);
@@ -39779,82 +40084,7 @@ function createHomePages(React, uiDeps = {}) {
     React.useEffect(() => () => {
       notifyReady(false);
     }, [notifyReady]);
-    const readSetup = React.useCallback(async () => {
-      if (typeof api?.get !== "function") {
-        return {
-          kind: "unavailable",
-          message: "\u6682\u65F6\u65E0\u6CD5\u8BFB\u53D6 Roost \u670D\u52A1\u72B6\u6001",
-          code: "api_unavailable",
-          retryable: true
-        };
-      }
-      try {
-        return await api.get("/setup", {
-          key: WIZARD_QQ_SETUP_KEYS.read,
-          timeoutMs: 1e4
-        });
-      } catch (error) {
-        return {
-          kind: "unavailable",
-          message: `\u8BFB\u53D6 Roost \u670D\u52A1\u72B6\u6001\u5931\u8D25\uFF1A${String(error?.message || error)}`,
-          code: "request_failed",
-          retryable: true
-        };
-      }
-    }, [api]);
-    const startSetup = React.useCallback(async () => {
-      if (typeof api?.post !== "function") {
-        return {
-          kind: "unavailable",
-          message: "\u6682\u65F6\u65E0\u6CD5\u542F\u52A8 Roost",
-          code: "api_unavailable",
-          retryable: true
-        };
-      }
-      const shared = qqStartState(api);
-      if (shared?.inFlight) return shared.inFlight;
-      let inFlight;
-      inFlight = (async () => {
-        try {
-          return await api.post("/setup/start", {}, {
-            write: true,
-            key: WIZARD_QQ_SETUP_KEYS.start,
-            timeoutMs: WIZARD_QQ_START_TIMEOUT_MS
-          });
-        } catch (error) {
-          return {
-            kind: "unavailable",
-            message: `\u542F\u52A8 Roost \u5931\u8D25\uFF1A${String(error?.message || error)}`,
-            code: "request_failed",
-            mayHaveCommitted: true,
-            retryable: false
-          };
-        }
-      })().finally(() => {
-        if (shared?.inFlight === inFlight) shared.inFlight = null;
-      });
-      if (shared) shared.inFlight = inFlight;
-      return inFlight;
-    }, [api]);
-    const waitForRunning = React.useCallback(async (current) => {
-      let last = null;
-      for (let attempt = 0; attempt < WIZARD_QQ_READBACK_ATTEMPTS; attempt += 1) {
-        if (attempt > 0) {
-          await new Promise((resolve) => setTimeout(resolve, WIZARD_QQ_READBACK_DELAY_MS));
-        }
-        if (current !== generation.current) return { kind: "cancelled" };
-        const result = await readSetup();
-        if (current !== generation.current) return { kind: "cancelled" };
-        last = qqSetupState(result);
-        if (["running", "uninstalled", "unknown", "cancelled"].includes(last.kind)) {
-          return last;
-        }
-      }
-      return last || {
-        kind: "unknown",
-        message: "\u518D\u6B21\u786E\u8BA4\u540E\u4ECD\u6CA1\u6709\u5F97\u5230\u660E\u786E\u7ED3\u679C"
-      };
-    }, [readSetup]);
+    const service = React.useMemo(() => createQqService(api, "wizard:qq-gate"), [api]);
     const runGate = React.useCallback(async () => {
       const current = ++generation.current;
       notifyReady(false);
@@ -39862,18 +40092,17 @@ function createHomePages(React, uiDeps = {}) {
         phase: "checking",
         tone: "info",
         title: "\u6B63\u5728\u786E\u8BA4 Roost \u670D\u52A1",
-        message: "\u786E\u8BA4\u670D\u52A1\u5DF2\u8FD0\u884C\u540E\u624D\u663E\u793A\u6CE8\u518C\u63A7\u4EF6\uFF1B\u8FD9\u91CC\u4E0D\u4F1A\u81EA\u52A8\u626B\u7801\u6216\u5199\u5165\u51ED\u8BC1\u3002"
+        message: "\u670D\u52A1\u5C31\u7EEA\u540E\u4F1A\u81EA\u52A8\u68C0\u67E5 QQ \u8D26\u53F7\u3002"
       });
       try {
-        const initial = qqSetupState(await readSetup());
+        const initial = await service.read();
         if (current !== generation.current || initial.kind === "cancelled") return;
         if (initial.kind === "running") {
           notifyReady(true);
           setState({
             phase: "ready",
-            tone: "info",
-            title: "Roost \u5DF2\u8FD0\u884C",
-            message: "\u53EF\u4EE5\u7EE7\u7EED\u6CE8\u518C\u3002\u670D\u52A1\u6B63\u5728\u8FD0\u884C\u4E0D\u4EE3\u8868 QQ \u8D26\u53F7\u5728\u7EBF\uFF0C\u540E\u7EED\u4ECD\u9700\u5355\u72EC\u68C0\u6D4B\u3002"
+            tone: "good",
+            title: "Roost \u5DF2\u8FD0\u884C"
           });
           return;
         }
@@ -39899,11 +40128,9 @@ function createHomePages(React, uiDeps = {}) {
           phase: "starting",
           tone: "info",
           title: "\u6B63\u5728\u81EA\u52A8\u542F\u52A8 Roost",
-          message: "\u6B63\u5728\u542F\u52A8 Roost\uFF0C\u7B49\u5F85\u670D\u52A1\u51C6\u5907\u5C31\u7EEA\u3002\u542F\u52A8\u540E\u4ECD\u4F1A\u518D\u6B21\u786E\u8BA4\u72B6\u6001\u3002"
+          message: "\u670D\u52A1\u5C31\u7EEA\u540E\u4F1A\u81EA\u52A8\u68C0\u67E5 QQ \u8D26\u53F7\u3002"
         });
-        const started = await startSetup();
-        if (current !== generation.current) return;
-        const readback = await waitForRunning(current);
+        const { started, readback } = await service.startAndCheck(() => current !== generation.current);
         if (current !== generation.current || readback.kind === "cancelled") return;
         if (readback.kind === "running") {
           notifyReady(true);
@@ -39913,7 +40140,7 @@ function createHomePages(React, uiDeps = {}) {
             phase: "ready",
             tone: outcome.kind === "ok" ? "good" : "warn",
             title: outcome.kind === "ok" ? "Roost \u5DF2\u81EA\u52A8\u542F\u52A8" : "Roost \u5DF2\u8FD0\u884C\uFF0C\u53EF\u4EE5\u7EE7\u7EED\u6CE8\u518C",
-            message: startMessage ? `\u542F\u52A8\u7ED3\u679C\u63D0\u793A\uFF1A${startMessage}\u3002\u518D\u6B21\u786E\u8BA4\u540E\u670D\u52A1\u5DF2\u7ECF\u53EF\u7528\uFF1B\u73B0\u6709\u8D26\u53F7\u79BB\u7EBF\u4E0D\u4EE3\u8868\u672C\u6B21\u542F\u52A8\u5931\u8D25\uFF0C\u4ECD\u9700\u7EE7\u7EED\u626B\u7801\u63A5\u5165\u3002` : "\u518D\u6B21\u786E\u8BA4\u540E Roost \u5DF2\u7ECF\u53EF\u7528\u3002\u670D\u52A1\u5C31\u7EEA\u4E0D\u4EE3\u8868 QQ \u8D26\u53F7\u5728\u7EBF\uFF0C\u4ECD\u8981\u5B8C\u6210\u626B\u7801\u5E76\u5355\u72EC\u68C0\u6D4B\u3002"
+            message: startMessage ? `\u542F\u52A8\u7ED3\u679C\u63D0\u793A\uFF1A${startMessage}\u3002\u670D\u52A1\u5DF2\u6062\u590D\uFF0C\u8D26\u53F7\u79BB\u7EBF\u4E0D\u4EE3\u8868\u672C\u6B21\u542F\u52A8\u5931\u8D25\u3002` : ""
           });
           return;
         }
@@ -39938,14 +40165,14 @@ function createHomePages(React, uiDeps = {}) {
           message: `${String(error?.message || error)}\u3002\u8BF7\u91CD\u65B0\u68C0\u67E5\uFF0C\u4E0D\u4F1A\u81EA\u52A8\u91CD\u590D\u542F\u52A8\u3002`
         });
       }
-    }, [notifyReady, readSetup, startSetup, waitForRunning]);
+    }, [notifyReady, service]);
     React.useEffect(() => {
       void runGate();
       return () => {
         generation.current += 1;
-        requestScope?.cancel?.(WIZARD_QQ_SETUP_KEYS.read);
+        requestScope?.cancel?.(service.readKey);
       };
-    }, [requestScope, runGate]);
+    }, [requestScope, runGate, service]);
     const retry = () => {
       if (retrying.current) return;
       retrying.current = true;
@@ -39956,10 +40183,7 @@ function createHomePages(React, uiDeps = {}) {
     return h(
       "div",
       { className: "rpp-stack", "data-wizard-qq-gate": state.phase },
-      h(Notice, {
-        tone: state.tone,
-        title: state.title
-      }, state.message),
+      state.phase === "ready" && !state.message ? h("div", null, h(Status, { tone: state.tone }, state.title)) : h(Notice, { tone: state.tone, title: state.title }, state.message),
       state.phase === "ready" ? children : state.phase === "failed" ? h(Button, {
         variant: "primary",
         onClick: retry
@@ -39976,7 +40200,9 @@ function createHomePages(React, uiDeps = {}) {
     const [discard, setDiscard] = React.useState(null);
     const [qqGateReady, setQqGateReady] = React.useState(false);
     const [formBusy, setFormBusy] = React.useState(false);
+    const [modelRejected, setModelRejected] = React.useState(false);
     const [manualDraft, setManualDraft] = React.useState(false);
+    const [replaceQq, setReplaceQq] = React.useState(false);
     const [observed, setObserved] = React.useState({});
     const [review, setReview] = React.useState(null);
     const inspection = React.useRef(null);
@@ -40050,7 +40276,9 @@ function createHomePages(React, uiDeps = {}) {
       setProgress(normalizeWizardProgress(data));
       if (next.currentStep !== stepId) {
         setFormBusy(false);
+        setModelRejected(false);
         setManualDraft(false);
+        setReplaceQq(false);
         setQqGateReady(false);
         setReview(null);
       }
@@ -40190,28 +40418,41 @@ function createHomePages(React, uiDeps = {}) {
       const record = progress.steps[entry.id];
       const fingerprint = record.check?.targetFingerprint;
       const changed = fingerprint && observed[entry.id] && observed[entry.id] !== fingerprint;
+      if (entry.id === "model" && modelRejected) return { ...entry, tone: "bad", status: "\u5F85\u5904\u7406" };
       if (record.skipped) return { ...entry, tone: "stale", status: "\u5DF2\u8DF3\u8FC7" };
       if (changed) return { ...entry, tone: "stale", status: "\u9700\u590D\u67E5" };
       if (record.check?.status === "failed") return { ...entry, tone: "bad", status: "\u5F85\u5904\u7406" };
-      if (record.check?.status === "passed" && record.saved) return { ...entry, tone: "good", status: "\u5DF2\u901A\u8FC7" };
-      return { ...entry, tone: record.saved ? "info" : "unknown", status: record.saved ? "\u5DF2\u4FDD\u5B58" : "\u672A\u5B8C\u6210" };
+      if (record.check?.status === "passed" && record.saved) {
+        return { ...entry, tone: "good", status: entry.id === "model" ? "\u5DF2\u914D\u7F6E" : "\u5DF2\u901A\u8FC7", verified: true };
+      }
+      return { ...entry, tone: record.saved ? "info" : "unknown", status: record.saved ? "\u5DF2\u4FDD\u5B58" : "\u5F85\u8BBE\u7F6E" };
     });
     const currentReview = review?.stepId === stepId ? review : null;
-    const checkLabel = currentReview?.unavailable ? "\u6682\u65F6\u65E0\u6CD5\u8BFB\u53D6\u5F53\u524D\u72B6\u6001" : stepRows[currentIndex].status === "\u9700\u590D\u67E5" ? "\u8BBE\u7F6E\u5DF2\u53D8\u66F4\uFF0C\u7EE7\u7EED\u65F6\u4F1A\u91CD\u65B0\u68C0\u67E5" : item.check?.status === "passed" ? "\u68C0\u6D4B\u901A\u8FC7" : item.check?.status === "failed" ? "\u68C0\u6D4B\u672A\u901A\u8FC7" : "";
-    const description = {
-      environment: "\u81EA\u52A8\u68C0\u67E5\u672C\u673A\u5B89\u88C5\u72B6\u6001\uFF0C\u4E0D\u542F\u52A8\u670D\u52A1\u3002",
-      model: "\u9009\u597D\u6A21\u578B\u540E\u70B9\u4E0B\u4E00\u6B65\u3002\u53EA\u6709\u4E3B\u52A8\u6D4B\u8BD5\u624D\u4F1A\u8BF7\u6C42\u6A21\u578B\u5E76\u53EF\u80FD\u6D88\u8017\u989D\u5EA6\u3002",
-      qq: "\u81EA\u52A8\u68C0\u6D4B\u8D26\u53F7\u5728\u7EBF\u72B6\u6001\u3002\u771F\u5B9E\u6536\u53D1\u9700\u8981\u5728 QQ \u4F1A\u8BDD\u4E2D\u9A8C\u8BC1\u3002",
-      directLink: "\u4E0B\u4E00\u6B65\u53EA\u81EA\u6D4B\u76F4\u8FDE\u3002\u9ED8\u8BA4\u8DF3\u8FC7\u4E3B\u4EBA\u7ED1\u5B9A\uFF0C\u7A0D\u540E\u53EF\u5728\u8FDE\u63A5\u9875\u8BBE\u7F6E\u3002",
-      permissions: "\u786E\u8BA4\u6CBF\u7528\u5F53\u524D\u89C4\u5219\uFF0C\u6216\u5148\u6253\u5F00\u6743\u9650\u9875\u4FEE\u6539\u3002\u5411\u5BFC\u4E0D\u4F1A\u81EA\u52A8\u6388\u6743\u3002",
-      completion: "\u67E5\u770B\u5404\u6B65\u7ED3\u679C\uFF0C\u70B9\u51FB\u5DE6\u4FA7\u6B65\u9AA4\u5373\u53EF\u8FD4\u56DE\u4FEE\u6539\u3002"
+    const directLinkIndex = WIZARD_STEPS.findIndex((step2) => step2.id === "directLink");
+    const linkVerified = stepRows[directLinkIndex].verified === true;
+    const checkLabel = currentReview?.unavailable ? "\u6682\u65F6\u65E0\u6CD5\u8BFB\u53D6\u5F53\u524D\u72B6\u6001" : stepRows[currentIndex].status === "\u9700\u590D\u67E5" ? "\u8BBE\u7F6E\u5DF2\u53D8\u66F4\uFF0C\u7EE7\u7EED\u65F6\u4F1A\u91CD\u65B0\u68C0\u67E5" : item.check?.status === "passed" ? stepId === "model" ? "\u914D\u7F6E\u5DF2\u68C0\u67E5" : "\u68C0\u6D4B\u901A\u8FC7" : item.check?.status === "failed" ? "\u68C0\u6D4B\u672A\u901A\u8FC7" : "";
+    const [title, description] = {
+      environment: ["\u68C0\u67E5 Roost \u5B89\u88C5", "\u5411\u5BFC\u4F1A\u81EA\u52A8\u68C0\u67E5\u672C\u673A\u5185\u6838\u548C\u7248\u672C\uFF0C\u63A5\u5165 QQ \u65F6\u518D\u542F\u52A8\u670D\u52A1\u3002"],
+      model: ["\u9009\u62E9\u56DE\u590D\u6A21\u578B", "\u9996\u6B21\u4F7F\u7528\u8BF7\u5148\u8BBE\u7F6E\u4F9B\u5E94\u5546\u3002\u70B9\u300C\u4E0B\u4E00\u6B65\u300D\u4FDD\u5B58\u9009\u62E9\uFF0C\u53EA\u68C0\u67E5\u672C\u673A\u914D\u7F6E\u3002"],
+      qq: ["\u63A5\u5165 QQ \u673A\u5668\u4EBA", "\u7528\u624B\u673A QQ \u626B\u7801\uFF0C\u6216\u586B\u5199\u673A\u5668\u4EBA\u7684 AppID \u548C AppSecret\u3002\u65E0\u9700\u4E2A\u4EBA QQ \u5BC6\u7801\u3002"],
+      directLink: ["\u8FDE\u63A5\u673A\u5668\u4EBA\u4E0E\u684C\u9762\u7AEF", "\u684C\u9762\u7AEF\u9700\u8981\u76F4\u8FDE\u624D\u80FD\u6536\u5230 QQ \u6D88\u606F\u3002\u65E0\u9700\u7ED1\u5B9A\u4E3B\u4EBA\uFF0C\u70B9\u300C\u4E0B\u4E00\u6B65\u300D\u5373\u53EF\u81EA\u52A8\u68C0\u67E5\u76F4\u8FDE\u3002"],
+      permissions: ["\u786E\u8BA4\u54CD\u5E94\u4E0E\u6743\u9650", "\u5411\u5BFC\u4F1A\u6CBF\u7528\u5F53\u524D\u89C4\u5219\u3002\u4F60\u53EF\u4EE5\u5148\u8C03\u6574\u54EA\u4E9B\u6D88\u606F\u9700\u8981\u56DE\u590D\u3001\u5141\u8BB8\u4F7F\u7528\u54EA\u4E9B\u5DE5\u5177\u3002"],
+      completion: ["\u6838\u5BF9\u8BBE\u7F6E", "\u9009\u62E9\u4EFB\u610F\u4E00\u9879\u53EF\u8FD4\u56DE\u4FEE\u6539\u3002\u5DF2\u8DF3\u8FC7\u7684\u6B65\u9AA4\u4E5F\u53EF\u4EE5\u7A0D\u540E\u8865\u9F50\u3002"]
+    }[stepId];
+    const changeModelTest = React.useCallback((testing) => {
+      setFormBusy(testing);
+      if (testing) setError("");
+    }, []);
+    const qqOnline = currentReview?.passed && !replaceQq && !manualDraft && !formBusy;
+    const handleStep = (index) => {
+      if (index !== currentIndex) void run("visit", index);
     };
     const buttonLabel = complete ? "\u5B8C\u6210\u5E76\u8FD4\u56DE\u5DE5\u4F5C\u53F0" : stepId === "qq" && manualDraft ? "\u4FDD\u5B58\u51ED\u8BC1\u5E76\u7EE7\u7EED" : stepId === "permissions" ? "\u786E\u8BA4\u89C4\u5219\u5E76\u7EE7\u7EED" : "\u4E0B\u4E00\u6B65";
     return h(
       Page,
       {
         title: "\u914D\u7F6E\u5411\u5BFC",
-        description: "\u6BCF\u6B65\u81EA\u52A8\u4FDD\u5B58\u5E76\u68C0\u67E5\u3002\u9000\u51FA\u540E\u53EF\u4ECE\u4E0A\u6B21\u8FDB\u5EA6\u7EE7\u7EED\u3002",
+        description: "\u70B9\u300C\u4E0B\u4E00\u6B65\u300D\u81EA\u52A8\u4FDD\u5B58\u5E76\u68C0\u67E5\uFF0C\u9000\u51FA\u540E\u53EF\u7EE7\u7EED\u4E0A\u6B21\u7684\u8FDB\u5EA6\u3002",
         actions: h(Button, {
           disabled: Boolean(busy || formBusy),
           onClick: () => navigate?.({ section: "home", page: "dashboard" })
@@ -40219,31 +40460,40 @@ function createHomePages(React, uiDeps = {}) {
       },
       h(
         "div",
-        { className: "rpp-split" },
+        { className: "rpp-split rpp-wizard", "data-wizard-step": stepId },
         h(
           "div",
           { className: "rpp-sticky rpp-stack" },
+          h(
+            "div",
+            { className: "rpp-wizard-progress" },
+            h(
+              "div",
+              { className: "rpp-row-between" },
+              h("strong", null, "\u914D\u7F6E\u6B65\u9AA4"),
+              h("span", null, "\u7B2C " + (currentIndex + 1) + " \u6B65\uFF0C\u5171 " + WIZARD_STEPS.length + " \u6B65")
+            ),
+            h(Meter, { current: currentIndex, total: WIZARD_STEPS.length })
+          ),
           h(StepList, {
             steps: stepRows,
             current: currentIndex,
             disabled: locked || blocked,
-            onSelect: (index) => run("visit", index)
-          }),
-          h(Meter, { current: currentIndex, total: WIZARD_STEPS.length })
+            onSelect: handleStep
+          })
         ),
         h(
           "div",
-          { className: "rpp-stack" },
+          { className: "rpp-wizard-content rpp-surface rpp-stack" },
           h(
             Section,
             {
-              index: String(currentIndex + 1).padStart(2, "0"),
-              title: step.label,
-              description: description[stepId]
+              title,
+              description
             },
             h(
               "div",
-              { className: "rpp-surface rpp-card rpp-stack" },
+              { className: "rpp-stack" },
               loadState === "loading" ? h("div", { role: "status" }, "\u6B63\u5728\u8BFB\u53D6\u8FDB\u5EA6\u2026") : null,
               loadState === "error" && !revision ? null : h(
                 "div",
@@ -40262,7 +40512,9 @@ function createHomePages(React, uiDeps = {}) {
                   api: services.api,
                   requestScope: services.requestScope,
                   compact: true,
-                  wizardSaveRef: modelSaveRef
+                  wizardSaveRef: modelSaveRef,
+                  onTestingChange: changeModelTest,
+                  onRejectionChange: setModelRejected
                 }),
                 stepId === "qq" && h(
                   WizardQqGate,
@@ -40271,17 +40523,31 @@ function createHomePages(React, uiDeps = {}) {
                     requestScope: services.requestScope,
                     onReadyChange: setQqGateReady
                   },
-                  currentReview?.passed && h(Notice, { tone: "good", title: "\u5DF2\u6709\u8D26\u53F7\u5728\u7EBF" }, "\u53EF\u4EE5\u76F4\u63A5\u70B9\u4E0B\u4E00\u6B65\uFF0C\u65E0\u9700\u91CD\u65B0\u6CE8\u518C\u3002"),
-                  h(connections.RegistrationFlow, {
-                    api: services.api,
-                    requestScope: services.requestScope,
-                    dirtyForms: services.dirtyForms,
-                    compact: true,
-                    wizardSaveRef: credentialsRef,
-                    onDraftChange: setManualDraft,
-                    onBusyChange: setFormBusy,
-                    onSaved: () => run("registered")
-                  })
+                  !currentReview ? h("div", { role: "status" }, "\u6B63\u5728\u68C0\u67E5\u673A\u5668\u4EBA\u662F\u5426\u5728\u7EBF\u2026") : qqOnline ? h(
+                    "div",
+                    { className: "rpp-stack" },
+                    h(Notice, { tone: "good", title: "\u5DF2\u6709\u8D26\u53F7\u5728\u7EBF" }, "\u53EF\u4EE5\u76F4\u63A5\u70B9\u300C\u4E0B\u4E00\u6B65\u300D\u914D\u7F6E\u76F4\u8FDE\uFF0C\u65E0\u9700\u91CD\u65B0\u6CE8\u518C\u3002"),
+                    h("div", null, h(Button, { variant: "quiet", onClick: () => setReplaceQq(true) }, "\u66F4\u6362\u673A\u5668\u4EBA\u51ED\u8BC1"))
+                  ) : h(
+                    React.Fragment,
+                    null,
+                    replaceQq && h(
+                      Notice,
+                      { tone: "warn", title: "\u6B63\u5728\u66F4\u6362\u673A\u5668\u4EBA" },
+                      "\u626B\u7801\u786E\u8BA4\u6216\u624B\u52A8\u4FDD\u5B58\u4F1A\u66FF\u6362\u9ED8\u8BA4\u673A\u5668\u4EBA\u7684\u51ED\u8BC1\uFF0C\u8FDE\u63A5\u5C06\u77ED\u6682\u4E2D\u65AD\u3002"
+                    ),
+                    h(connections.RegistrationFlow, {
+                      api: services.api,
+                      requestScope: services.requestScope,
+                      dirtyForms: services.dirtyForms,
+                      compact: true,
+                      wizardSaveRef: credentialsRef,
+                      onDraftChange: setManualDraft,
+                      onCancel: replaceQq ? () => setReplaceQq(false) : null,
+                      onBusyChange: setFormBusy,
+                      onSaved: () => run("registered")
+                    })
+                  )
                 ),
                 stepId === "directLink" && h(connections.PairOwnerPanel, {
                   api: services.api,
@@ -40289,6 +40555,13 @@ function createHomePages(React, uiDeps = {}) {
                   dirtyForms: services.dirtyForms,
                   compact: true,
                   onBusyChange: setFormBusy,
+                  verificationFailed: item.check?.status === "failed",
+                  onPairSaved: () => {
+                    inspection.current?.abort();
+                    setReview(null);
+                    setError("");
+                    setProgress((previous) => updateWizardProgress(previous, "directLink", "reopened"));
+                  },
                   onManage: () => navigate?.({ section: "connections", page: "management", tab: "bot-self" })
                 }),
                 stepId === "permissions" && h(
@@ -40298,23 +40571,35 @@ function createHomePages(React, uiDeps = {}) {
                     ["\u54CD\u5E94", currentReview.target.enabled ? "\u5DF2\u5F00\u542F" : "\u5DF2\u6682\u505C"],
                     ["\u6743\u9650\u89C4\u5219", Object.keys(currentReview.target.permissions).length + " \u9879"]
                   ] }) : h("div", { className: "rpp-note" }, currentReview?.unavailable ? "\u6682\u65F6\u65E0\u6CD5\u8BFB\u53D6\u5F53\u524D\u89C4\u5219" : "\u6B63\u5728\u8BFB\u53D6\u54CD\u5E94\u89C4\u5219\u2026"),
-                  h(Button, { onClick: () => navigate?.({ section: "permissions", page: "response", tab: "awake" }) }, "\u6253\u5F00\u54CD\u5E94\u4E0E\u6743\u9650\u5355\u9875")
+                  h("div", null, h(Button, { icon: "settings", onClick: () => navigate?.({ section: "permissions", page: "response", tab: "awake" }) }, "\u8C03\u6574\u54CD\u5E94\u4E0E\u6743\u9650"))
                 ),
                 complete && h(
                   React.Fragment,
                   null,
-                  h(KeyValue, { rows: stepRows.slice(0, -1).map((row) => [
-                    row.label,
-                    row.status === "\u5F85\u5904\u7406" && progress.steps[row.id]?.saved ? "\u5DF2\u4FDD\u5B58\uFF0C\u68C0\u6D4B\u672A\u901A\u8FC7" : row.status
-                  ]) }),
-                  h(
+                  h("div", { className: "rpp-wizard-summary" }, stepRows.slice(0, -1).map((row, index) => h(
+                    "button",
+                    { key: row.id, type: "button", disabled: locked || blocked, onClick: () => handleStep(index) },
+                    h("span", null, row.label),
+                    h(Status, { tone: row.tone }, row.status),
+                    glyph(h, "next")
+                  ))),
+                  linkVerified ? h(
                     Notice,
-                    { tone: "info", title: "\u5B8C\u6210\u5411\u5BFC\u4E0D\u7B49\u4E8E\u5168\u529F\u80FD\u9A8C\u6536" },
-                    "\u8DF3\u8FC7\u7684\u6B65\u9AA4\u53EF\u7A0D\u540E\u8865\u9F50\u3002\u6A21\u578B\u8C03\u7528\u548C QQ \u6536\u53D1\u9700\u8981\u5355\u72EC\u9A8C\u8BC1\u3002"
+                    { tone: "info", title: "\u6700\u540E\uFF0C\u53D1\u4E00\u6761 QQ \u6D88\u606F\u8BD5\u8BD5" },
+                    "\u300C\u5DF2\u914D\u7F6E\u300D\u53EA\u8868\u793A\u6A21\u578B\u8BBE\u7F6E\u5DF2\u4FDD\u5B58\u3002\u8BF7\u5728 QQ \u4E2D\u79C1\u804A\u673A\u5668\u4EBA\uFF0C\u786E\u8BA4\u5B83\u80FD\u6536\u5230\u6D88\u606F\u5E76\u6B63\u5E38\u56DE\u590D\u3002"
+                  ) : h(
+                    Notice,
+                    { tone: "warn", title: "\u8FD8\u6CA1\u6709\u9A8C\u8BC1\u76F4\u8FDE" },
+                    h(
+                      "div",
+                      { className: "rpp-stack" },
+                      h("span", null, "\u5373\u4F7F\u673A\u5668\u4EBA\u5DF2\u5728\u7EBF\uFF0C\u76F4\u8FDE\u672A\u63A5\u901A\u65F6\uFF0CQQ \u6D88\u606F\u4E5F\u4E0D\u4F1A\u8FDB\u5165\u684C\u9762\u4F1A\u8BDD\u3002\u4E3B\u4EBA\u53EF\u4EE5\u7A0D\u540E\u7ED1\u5B9A\u3002"),
+                      h("div", null, h(Button, { disabled: locked || blocked, onClick: () => handleStep(directLinkIndex) }, "\u8FD4\u56DE\u68C0\u67E5\u76F4\u8FDE"))
+                    )
                   )
                 )
               ),
-              !complete && (item.saved || checkLabel) ? h(
+              !complete && !modelRejected && (item.saved || checkLabel) ? h(
                 "div",
                 { className: "rpp-row" },
                 item.saved && h(Status, { tone: "good" }, "\u4FDD\u5B58\uFF1A\u5DF2\u5B8C\u6210"),
@@ -40344,16 +40629,21 @@ function createHomePages(React, uiDeps = {}) {
           ),
           h(
             "div",
-            { className: "rpp-row-between" },
+            { className: "rpp-row-between rpp-wizard-actions" },
             h(Button, { disabled: locked || blocked || currentIndex === 0, onClick: () => run("visit", currentIndex - 1) }, "\u4E0A\u4E00\u6B65"),
             h(
               "div",
               { className: "rpp-actions" },
-              !complete && h(Button, { disabled: locked || blocked, variant: "quiet", onClick: () => run("skip") }, "\u6682\u65F6\u8DF3\u8FC7"),
+              !complete && h(
+                Button,
+                { disabled: locked || blocked, variant: "quiet", onClick: () => run("skip") },
+                stepId === "directLink" ? "\u6682\u65F6\u8DF3\u8FC7\u76F4\u8FDE" : "\u6682\u65F6\u8DF3\u8FC7"
+              ),
               h(Button, {
                 variant: "primary",
                 busy: Boolean(busy),
-                disabled: locked || blocked || stepId === "qq" && !qqGateReady,
+                trailingIcon: "arrow",
+                disabled: locked || blocked || modelRejected || stepId === "qq" && (!qqGateReady || !currentReview),
                 onClick: () => run("next")
               }, busy || buttonLabel)
             )
@@ -40520,6 +40810,141 @@ function createConnectionView(React, uiDeps = {}) {
       )
     );
   }
+  function RegistrationPanel({ services, onPair, onManage }) {
+    const { api, requestScope, dirtyForms } = services;
+    const service = React.useMemo(() => createQqService(api, "connections:registration"), [api]);
+    const [view, setView] = React.useState({ phase: "reading" });
+    const generation = React.useRef(0);
+    const accountKey = "connections:registration:account";
+    const inspect = React.useCallback(async ({ savedId: savedId2 = "", start = false, restartMissing = false } = {}) => {
+      const current = ++generation.current;
+      const cancelled2 = () => current !== generation.current;
+      const show = (phase2, extra) => {
+        if (!cancelled2()) setView({ phase: phase2, savedId: savedId2, ...extra });
+      };
+      show(savedId2 ? "checking" : "reading");
+      let state = await service.read();
+      if (cancelled2()) return;
+      if (state.kind === "stopped" && start) {
+        show("starting");
+        state = (await service.startAndCheck(cancelled2)).readback;
+        if (cancelled2()) return;
+      }
+      if (state.kind === "uninstalled") return show("uninstalled");
+      if (state.kind !== "running" && state.kind !== "stopped") return show("unavailable");
+      const bots = state.value.bots;
+      const main = Array.isArray(bots) && bots.find((bot) => bot?.id === "main");
+      const expected = savedId2 || String(main?.appId || "").trim();
+      const stopped = state.kind === "stopped";
+      if (!expected) return show("form", { stopped });
+      if (stopped) return show(start ? "startFailed" : "stopped");
+      if (restartMissing) return show("restart");
+      show("checking");
+      let result = "unavailable";
+      const attempts = savedId2 || start ? 5 : 1;
+      for (let attempt = 0; attempt < attempts; attempt++) {
+        if (attempt) await new Promise((resolve) => setTimeout(resolve, 1200));
+        if (cancelled2()) return;
+        let value;
+        try {
+          value = payloadOf(await api.get("/account/bots", { key: accountKey, timeoutMs: 4e3 }));
+        } catch {
+        }
+        if (cancelled2()) return;
+        if (!Array.isArray(value?.bots) || value.stale || value.ok === false) {
+          result = "unavailable";
+          continue;
+        }
+        const bot = value.bots.find((item) => item?.id === "main");
+        if (String(bot?.appId || "").trim() !== expected) {
+          result = "mismatch";
+          continue;
+        }
+        if (bot.online === true || bot.online == null && bot.state === "online") return show("online");
+        result = "offline";
+      }
+      show(result);
+    }, [api, service]);
+    React.useEffect(() => {
+      void inspect();
+      return () => {
+        generation.current++;
+        requestScope?.cancel?.(service.readKey);
+        requestScope?.cancel?.(accountKey);
+      };
+    }, [inspect, service, requestScope]);
+    const { phase, savedId } = view;
+    if (phase === "form") {
+      return h(panels.RegistrationFlow, {
+        api,
+        requestScope,
+        dirtyForms,
+        service,
+        onManage,
+        stopped: view.stopped,
+        replacing: view.replacing,
+        onCancel: view.replacing ? () => inspect() : null,
+        onSaved: (result, appId, startAfterSave) => inspect({
+          savedId: appId,
+          start: startAfterSave && result.restarted === false,
+          restartMissing: !startAfterSave && result.restarted === false
+        })
+      });
+    }
+    const [title, detail] = {
+      reading: ["\u6B63\u5728\u68C0\u67E5\u672C\u673A\u914D\u7F6E", "\u5DF2\u6709\u673A\u5668\u4EBA\u53EF\u4EE5\u76F4\u63A5\u7EE7\u7EED\u3002"],
+      starting: ["\u6B63\u5728\u542F\u52A8 Roost", "\u542F\u52A8\u540E\u4F1A\u81EA\u52A8\u68C0\u67E5\u673A\u5668\u4EBA\u662F\u5426\u5728\u7EBF\u3002"],
+      checking: [savedId ? "\u6B63\u5728\u8FDE\u63A5 QQ" : "\u6B63\u5728\u68C0\u67E5\u673A\u5668\u4EBA\u662F\u5426\u5728\u7EBF", "\u8BF7\u7A0D\u5019\uFF0C\u65E0\u9700\u91CD\u590D\u63A5\u5165\u3002"],
+      uninstalled: ["\u5C1A\u672A\u5B89\u88C5 Roost", "\u8BF7\u5148\u5728\u670D\u52A1\u7BA1\u7406\u4E2D\u786E\u8BA4\u5B89\u88C5\u60C5\u51B5\uFF0C\u518D\u56DE\u6765\u63A5\u5165\u673A\u5668\u4EBA\u3002"],
+      unavailable: ["\u6682\u65F6\u65E0\u6CD5\u786E\u8BA4\u673A\u5668\u4EBA\u72B6\u6001", "\u8BF7\u68C0\u67E5 Roost \u670D\u52A1\u662F\u5426\u6B63\u5E38\uFF0C\u518D\u91CD\u65B0\u68C0\u67E5\u3002"],
+      stopped: ["Roost \u670D\u52A1\u672A\u8FD0\u884C", "\u672C\u673A\u5DF2\u4FDD\u5B58\u673A\u5668\u4EBA\u51ED\u8BC1\u3002\u542F\u52A8\u670D\u52A1\u540E\u4F1A\u81EA\u52A8\u68C0\u67E5\u5728\u7EBF\u72B6\u6001\u3002"],
+      startFailed: ["\u6682\u65F6\u65E0\u6CD5\u786E\u8BA4\u670D\u52A1\u5DF2\u542F\u52A8", "\u51ED\u8BC1\u5DF2\u4FDD\u5B58\u3002\u8BF7\u5148\u91CD\u65B0\u68C0\u67E5\u670D\u52A1\u72B6\u6001\uFF0C\u65E0\u9700\u91CD\u590D\u63D0\u4EA4\u3002"],
+      restart: ["\u9700\u8981\u91CD\u542F Roost", "\u65B0\u51ED\u8BC1\u53EF\u80FD\u5C1A\u672A\u751F\u6548\u3002\u8BF7\u524D\u5F80\u670D\u52A1\u7BA1\u7406\uFF0C\u505C\u6B62\u518D\u542F\u52A8 Roost \u540E\u8FD4\u56DE\u8FD9\u91CC\u3002"],
+      mismatch: ["\u670D\u52A1\u5C1A\u672A\u52A0\u8F7D\u5F53\u524D\u673A\u5668\u4EBA", "\u8BF7\u5728\u670D\u52A1\u7BA1\u7406\u4E2D\u91CD\u542F Roost\uFF0C\u518D\u68C0\u67E5\u8D26\u53F7\u72B6\u6001\u3002"],
+      offline: ["\u673A\u5668\u4EBA\u6682\u672A\u5728\u7EBF", "\u8FDE\u63A5 QQ \u53EF\u80FD\u9700\u8981\u4E00\u70B9\u65F6\u95F4\u3002\u7A0D\u540E\u91CD\u65B0\u68C0\u67E5\uFF0C\u82E5\u4ECD\u79BB\u7EBF\uFF0C\u8BF7\u6838\u5BF9\u7F51\u7EDC\u548C\u673A\u5668\u4EBA\u51ED\u8BC1\u3002"],
+      online: ["QQ \u673A\u5668\u4EBA\u5DF2\u5728\u7EBF", "\u53EF\u4EE5\u7EE7\u7EED\u914D\u7F6E\u76F4\u8FDE\uFF0C\u4E3B\u4EBA\u53EF\u7A0D\u540E\u7ED1\u5B9A\u3002\u8BF7\u5728 QQ \u91CC\u53D1\u9001\u4E00\u6761\u6D88\u606F\u9A8C\u8BC1\u5B9E\u9645\u6536\u53D1\u3002"]
+    }[phase];
+    const pending = ["reading", "starting", "checking"].includes(phase);
+    const online = phase === "online";
+    const canChange = online || ["offline", "stopped", "mismatch"].includes(phase);
+    return h(
+      "div",
+      { className: "rpp-surface rpp-card rpp-stack" },
+      h(
+        "div",
+        { role: "status", className: "rpp-stack" },
+        h(
+          "div",
+          { className: "rpp-card-title" },
+          h("strong", null, pending && h("span", { className: "rpp-spinner" }), title),
+          (savedId || online || phase === "offline") && h(Status, { tone: "good" }, "\u51ED\u8BC1\u5DF2\u4FDD\u5B58")
+        ),
+        h("div", { className: "rpp-registration-copy" }, detail)
+      ),
+      !pending && h(
+        "div",
+        { className: "rpp-row" },
+        online && h(Button, { variant: "primary", trailingIcon: "arrow", onClick: onPair }, "\u524D\u5F80\u76F4\u8FDE\u4E0E\u4E3B\u4EBA"),
+        phase === "stopped" && h(Button, {
+          variant: "primary",
+          onClick: () => inspect({ savedId, start: true })
+        }, "\u542F\u52A8\u5E76\u68C0\u67E5"),
+        phase !== "stopped" && phase !== "restart" && h(Button, {
+          variant: online || phase === "uninstalled" ? "secondary" : "primary",
+          icon: "refresh",
+          onClick: () => inspect({ savedId })
+        }, "\u91CD\u65B0\u68C0\u67E5"),
+        !online && h(Button, {
+          variant: ["restart", "uninstalled"].includes(phase) ? "primary" : "secondary",
+          onClick: onManage
+        }, "\u524D\u5F80\u670D\u52A1\u7BA1\u7406"),
+        canChange && h(Button, {
+          variant: "quiet",
+          onClick: () => setView({ phase: "form", stopped: phase === "stopped", replacing: true })
+        }, "\u66F4\u6362\u673A\u5668\u4EBA\u51ED\u8BC1")
+      )
+    );
+  }
   function ConnectionPanel({ panelId, section: section2, route, navigate, services, legacy }) {
     const page = CONNECTION_PAGES.some((item) => item.id === route?.page) ? route.page : "overview";
     const setPage = (nextPage) => navigate?.({
@@ -40530,14 +40955,13 @@ function createConnectionView(React, uiDeps = {}) {
     const body = page === "registration" ? h(
       Section,
       {
-        index: "01",
-        title: "\u771F\u5B9E\u8D26\u53F7\u6CE8\u518C",
-        description: "\u9009\u62E9\u5BBF\u4E3B\u63D0\u4F9B\u7684\u63A5\u5165\u65B9\u5F0F\uFF1B\u626B\u7801\u6216\u624B\u52A8\u5F55\u5165\u7684\u51ED\u636E\u90FD\u4F1A\u4FDD\u5B58\u5230\u73B0\u6709\u673A\u5668\u4EBA\u914D\u7F6E\u3002"
+        title: "\u63A5\u5165 QQ \u673A\u5668\u4EBA",
+        description: "\u8FD9\u91CC\u8FDE\u63A5\u7684\u662F QQ \u5B98\u65B9\u673A\u5668\u4EBA\uFF0C\u65E0\u9700\u8F93\u5165\u4E2A\u4EBA QQ \u5BC6\u7801\u3002"
       },
-      h(panels.RegistrationFlow, {
-        api: services?.api,
-        requestScope: services?.requestScope,
-        dirtyForms: services?.dirtyForms
+      h(RegistrationPanel, {
+        services,
+        onPair: () => setPage("pairing"),
+        onManage: () => setPage("management")
       })
     ) : page === "pairing" ? h(
       Section,
@@ -40599,12 +41023,12 @@ function createConnectionView(React, uiDeps = {}) {
             h(
               "p",
               { className: "rpp-note" },
-              "\u5148\u6CE8\u518C\u673A\u5668\u4EBA\u51ED\u636E\uFF0C\u518D\u68C0\u67E5\u8D26\u53F7\u5728\u7EBF\uFF1B\u7136\u540E\u7ED1\u5B9A\u4E3B\u4EBA\u5E76\u914D\u7F6E\u76F4\u8FDE\u3002"
+              "\u626B\u7801\u521B\u5EFA\u673A\u5668\u4EBA\uFF0C\u6216\u7528\u5DF2\u6709\u51ED\u8BC1\u63A5\u5165\u3002\u673A\u5668\u4EBA\u5728\u7EBF\u540E\u5373\u53EF\u914D\u7F6E\u76F4\u8FDE\uFF0C\u4E3B\u4EBA\u53EF\u7A0D\u540E\u7ED1\u5B9A\u3002"
             ),
             h(
               "div",
               { className: "rpp-row" },
-              h(Button, { variant: "primary", onClick: () => setPage("registration") }, "\u6CE8\u518C\u8D26\u53F7"),
+              h(Button, { variant: "primary", onClick: () => setPage("registration") }, "\u63A5\u5165 QQ \u673A\u5668\u4EBA"),
               h(Button, { onClick: () => setPage("pairing") }, "\u914D\u7F6E\u76F4\u8FDE")
             )
           )
@@ -40638,11 +41062,10 @@ function createConnectionView(React, uiDeps = {}) {
       Page,
       {
         title: "\u8FDE\u63A5",
-        description: "\u7BA1\u7406 QQ \u8D26\u53F7\u3001\u4E3B\u4EBA\u3001\u76F4\u8FDE\u548C\u684C\u9762\u670D\u52A1\u751F\u547D\u5468\u671F\u3002\u6CE8\u518C\u6210\u529F\u3001\u8D26\u53F7\u5728\u7EBF\u3001\u534F\u8BAE\u81EA\u6D4B\u4E0E\u771F\u5B9E\u6D88\u606F\u53D1\u9001\u662F\u56DB\u79CD\u72EC\u7ACB\u72B6\u6001\u3002",
-        actions: h(Button, {
-          variant: page === "registration" ? "primary" : "secondary",
+        description: "\u63A5\u5165 QQ \u673A\u5668\u4EBA\uFF0C\u914D\u7F6E\u76F4\u8FDE\u548C\u4E3B\u4EBA\uFF0C\u7BA1\u7406 Roost \u670D\u52A1\u3002",
+        actions: page !== "registration" && h(Button, {
           onClick: () => setPage("registration")
-        }, "\u6CE8\u518C / \u91CD\u65B0\u63A5\u5165")
+        }, "\u63A5\u5165\u673A\u5668\u4EBA")
       },
       h(Tabs, {
         items: CONNECTION_PAGES,
@@ -40651,7 +41074,7 @@ function createConnectionView(React, uiDeps = {}) {
         label: "\u8FDE\u63A5\u9875\u5185\u5BFC\u822A"
       }),
       h("div", { style: { marginTop: 14 } }, body),
-      h(
+      page !== "registration" && h(
         "div",
         { className: "rpp-footer-note" },
         `\u9875\u9762\u5237\u65B0\u4E8E ${formatDate(Date.now())}\u3002\u6BCF\u5F20\u72B6\u6001\u5361\u7247\u5206\u522B\u663E\u793A\u6765\u6E90\u548C\u81EA\u5DF1\u7684\u68C0\u67E5\u65F6\u95F4\u3002`
@@ -43445,6 +43868,87 @@ function createSettingsPanel(React, uiDeps = {}) {
     KeyValue
   } = ui;
   const h = React.createElement;
+  function LoginItem({ bridge, metadata }) {
+    const [state, setState] = React.useState(bridge ? "loading" : "unsupported");
+    const [saving, setSaving] = React.useState(false);
+    const [error, setError] = React.useState("");
+    const request = React.useRef(0);
+    const writing = React.useRef(false);
+    const sync = React.useCallback(async (enabled) => {
+      if (writing.current) return;
+      const id = ++request.current;
+      const write = typeof enabled === "boolean";
+      writing.current = write;
+      if (write) setSaving(true);
+      try {
+        if (!bridge) {
+          const desktop = await metadata?.read?.();
+          if (id === request.current) setState(desktop ? "upgrade" : "unsupported");
+          return;
+        }
+        const next = write ? await bridge.set(enabled) : await bridge.get();
+        if (id !== request.current) return;
+        if (!["on", "off", "blocked", "conflict", "unsupported"].includes(next)) {
+          throw new Error("Unknown login item state");
+        }
+        setState(next);
+        setError(write && next !== (enabled ? "on" : "off") && (next === "on" || next === "off") ? "\u66F4\u6539\u672A\u751F\u6548\uFF0C\u5DF2\u663E\u793A Windows \u4E2D\u7684\u5B9E\u9645\u72B6\u6001\u3002\u8BF7\u68C0\u67E5\u7CFB\u7EDF\u6743\u9650\u540E\u91CD\u8BD5\u3002" : "");
+      } catch {
+        if (id !== request.current) return;
+        setState("unknown");
+        setError(write ? "\u65E0\u6CD5\u786E\u8BA4\u66F4\u6539\u662F\u5426\u751F\u6548\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6\u542F\u52A8\u72B6\u6001\u3002" : "\u65E0\u6CD5\u8BFB\u53D6 Windows \u542F\u52A8\u72B6\u6001\uFF0C\u8BF7\u91CD\u8BD5\u3002");
+      } finally {
+        if (id === request.current) {
+          writing.current = false;
+          setSaving(false);
+        }
+      }
+    }, [bridge, metadata]);
+    React.useEffect(() => {
+      const refresh = () => void sync();
+      refresh();
+      if (bridge) window.addEventListener("focus", refresh);
+      return () => {
+        request.current++;
+        writing.current = false;
+        if (bridge) window.removeEventListener("focus", refresh);
+      };
+    }, [bridge, sync]);
+    if (state === "unsupported") return null;
+    const on = state === "on";
+    const details = {
+      loading: "\u6B63\u5728\u8BFB\u53D6 Windows \u542F\u52A8\u72B6\u6001\u2026",
+      blocked: "Windows \u5DF2\u7981\u7528\u6B64\u542F\u52A8\u9879\u3002\u53EF\u5728\u300C\u8BBE\u7F6E \u2192 \u5E94\u7528 \u2192 \u542F\u52A8\u300D\u4E2D\u91CD\u65B0\u542F\u7528 Roost Desktop\u3002",
+      conflict: "\u68C0\u6D4B\u5230\u5176\u4ED6\u542F\u52A8\u914D\u7F6E\u3002\u8BF7\u5728 Windows\u300C\u8BBE\u7F6E \u2192 \u5E94\u7528 \u2192 \u542F\u52A8\u300D\u4E2D\u68C0\u67E5 Roost Desktop\u3002",
+      upgrade: "\u8BF7\u5B89\u88C5 0.3.0-beta.2 \u6216\u66F4\u9AD8\u7248\u672C\u7684\u684C\u9762\u7248\uFF0C\u5355\u72EC\u66F4\u65B0\u5185\u6838\u65E0\u6CD5\u5F00\u542F\u6B64\u529F\u80FD\u3002"
+    };
+    return h(
+      "div",
+      { className: "rpp-surface rpp-card rpp-login-item" },
+      h(
+        "div",
+        null,
+        h("h3", null, "\u5F00\u673A\u81EA\u542F\u52A8"),
+        h(
+          "div",
+          { className: "rpp-note", "aria-live": "polite" },
+          error || details[state] || "\u767B\u5F55 Windows \u540E\u5728\u7CFB\u7EDF\u6258\u76D8\u8FD0\u884C\uFF0C\u4E0D\u5F39\u51FA\u4E3B\u7A97\u53E3\u3002"
+        )
+      ),
+      (on || state === "off") && h("button", {
+        type: "button",
+        role: "switch",
+        className: "rpp-login-toggle",
+        "aria-label": "\u5F00\u673A\u81EA\u542F\u52A8",
+        "aria-checked": on,
+        "aria-disabled": saving,
+        "aria-busy": saving,
+        onClick: () => void sync(!on)
+      }, saving ? "\u4FDD\u5B58\u4E2D" : on ? "\u5DF2\u5F00\u542F" : "\u5DF2\u5173\u95ED", h("span", { "aria-hidden": true })),
+      state === "blocked" && h(Button, { busy: saving, onClick: () => void sync(false) }, "\u79FB\u9664\u542F\u52A8\u9879"),
+      state === "unknown" && h(Button, { onClick: () => void sync() }, "\u91CD\u65B0\u8BFB\u53D6")
+    );
+  }
   function LegacyCapabilityIndex({ navigate }) {
     const groups = Object.entries(PRODUCT_LEGACY_TAB_MAP).reduce((result, [id, target]) => {
       const section2 = target.section || "settings";
@@ -43537,7 +44041,7 @@ function createSettingsPanel(React, uiDeps = {}) {
         ),
         h(
           "div",
-          { style: { marginTop: 12 } },
+          { className: "rpp-settings-legacy" },
           h(legacy.LegacyPage, {
             tab: legacyTab,
             subHint: selectedEntry?.subHint || route?.subHint,
@@ -43572,6 +44076,7 @@ function createSettingsPanel(React, uiDeps = {}) {
         onChange: openPage,
         label: "\u8BBE\u7F6E\u9875\u5185\u5BFC\u822A"
       }),
+      h(LoginItem, { bridge: services?.desktopLoginItem, metadata: services?.desktopMetadata }),
       h(
         Section,
         {
@@ -43645,7 +44150,7 @@ function createSettingsPanel(React, uiDeps = {}) {
       h(
         "div",
         { className: "rpp-footer-note" },
-        "\u4FEE\u6539\u8BBE\u7F6E\u540E\u4F1A\u5199\u56DE Roost \u4F7F\u7528\u7684\u914D\u7F6E\uFF1B\u9700\u8981\u91CD\u65B0\u6D4B\u8BD5\u65F6\u8BF7\u4ECE\u5BF9\u5E94\u9875\u9762\u663E\u5F0F\u6267\u884C\u3002"
+        "\u673A\u5668\u4EBA\u8BBE\u7F6E\u4F1A\u5199\u56DE Roost \u914D\u7F6E\u3002\u5982\u9700\u91CD\u65B0\u6D4B\u8BD5\uFF0C\u8BF7\u524D\u5F80\u5BF9\u5E94\u9875\u9762\u3002"
       )
     );
   }
@@ -45935,6 +46440,7 @@ window.__ModuleLoader__.load({
         desktopStatus,
         componentUpdates: createComponentUpdates(baseServices.api, desktopStatus),
         desktopMetadata,
+        desktopLoginItem: globalThis.dshDesktop?.loginItem,
         dispose() {
           if (desktopStatus !== baseServices.desktopStatus) desktopStatus.dispose?.();
           baseServices.dispose?.();

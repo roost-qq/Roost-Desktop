@@ -1,3 +1,55 @@
+/** Normalize both llm.stream failures and errors wrapped by the QQ turn runner. */
+export function modelFailureCode(error) {
+  const failure = error?.failure ?? error?.reason?.error ?? error?.reason?.failure ?? error;
+  const code = failure?.code || error?.code;
+  if (['MODEL_AUTH', 'MODEL_FORBIDDEN', 'MODEL_QUOTA', 'MODEL_RATE_LIMIT',
+    'MODEL_UNAVAILABLE', 'MODEL_TEST_FAILED'].includes(code)) return code;
+  const status = Number(failure?.status || error?.status || error?.httpStatus);
+  if (status === 403 || code === 'HTTP_403' || code === 'FORBIDDEN') return 'MODEL_FORBIDDEN';
+  if (status === 402 || ['QUOTA', 'ACCOUNT_QUOTA', 'HTTP_402'].includes(code)) return 'MODEL_QUOTA';
+  if (status === 429 || code === 'RATE_LIMIT' || code === 'HTTP_429') return 'MODEL_RATE_LIMIT';
+  if (code === 'MISSING_CREDENTIAL' || code === 'ACCOUNT_SIGN_IN_REQUIRED') return 'MISSING_CREDENTIAL';
+  if (status === 401 || ['AUTH', 'HTTP_401', 'INVALID_CREDENTIAL', 'INVALID_API_KEY', 'ACCOUNT_TOKEN_INVALID'].includes(code)) {
+    return 'MODEL_AUTH';
+  }
+  // Older adapters only supply a message. Match it locally; never forward it.
+  const text = String(failure?.message ?? error?.message ?? error ?? '').slice(0, 2048);
+  if (/\b(?:permission_error|forbidden|permission denied|HTTP\s+403)\b/i.test(text)) return 'MODEL_FORBIDDEN';
+  if (/\b(?:quota exceeded|insufficient[_ ](?:balance|quota)|HTTP\s+402)\b/i.test(text)) return 'MODEL_QUOTA';
+  if (/\b(?:rate[_ ]limit(?:ed|_error)?|too many requests|HTTP\s+429)\b/i.test(text)) return 'MODEL_RATE_LIMIT';
+  if (/\b(?:no api key for provider|missing[_ ]credential)\b/i.test(text)) return 'MISSING_CREDENTIAL';
+  if (/\b(?:authentication[_ ](?:fails?|failed|failure|error)|unauthorized|HTTP\s+401|invalid[_ -]api[_ -]?key|api[_ -]?key\b.{0,256}?\bis invalid)\b/i.test(text)) {
+    return 'MODEL_AUTH';
+  }
+  if ((status >= 500 && status < 600) || ['SERVER', 'TIMEOUT', 'TRANSPORT', 'NO_ADAPTER'].includes(code)) {
+    return 'MODEL_UNAVAILABLE';
+  }
+  return 'MODEL_TEST_FAILED';
+}
+
+/** Return only local copy and a UUID, never arbitrary provider response fields. */
+export function modelTestFailure(error, provider) {
+  const code = modelFailureCode(error);
+  const account = provider === 'deepseek-account';
+  const official = provider === 'deepseek-official';
+  const message = {
+    MODEL_AUTH: account ? 'DeepSeek 账号验证失败。请重新登录后再测试。'
+      : official ? 'DeepSeek 官方 API 拒绝了当前密钥。请在供应商设置中更新 API Key，确认密钥与服务地址匹配后再测试。'
+        : '模型供应商验证失败。请检查所选供应商的凭据和服务地址。',
+    MISSING_CREDENTIAL: account ? '请先登录 DeepSeek 账号。'
+      : official ? '请先在供应商设置中保存 DeepSeek 官方 API Key。' : '请先在供应商设置中配置模型凭据。',
+    MODEL_FORBIDDEN: '供应商拒绝访问。请确认当前账号或密钥有权使用所选模型。',
+    MODEL_QUOTA: '可用额度不足。请检查供应商的余额或用量限制。',
+    MODEL_RATE_LIMIT: '请求过于频繁。请稍后再测试。',
+    MODEL_UNAVAILABLE: '暂时无法连接模型服务。请检查网络和服务状态后重试。',
+    MODEL_TEST_FAILED: '模型连接测试失败。请检查所选供应商、服务地址和模型名称。',
+  }[code];
+  const id = error?.failure?.requestId ?? error?.requestId
+    ?? String(error?.message ?? error ?? '').match(/\(request[_-]id:\s*([\da-f-]{36})\)\s*$/i)?.[1];
+  const safeId = typeof id === 'string' && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id);
+  return { ok: false, code, message, ...(safeId ? { requestId: id } : {}) };
+}
+
 export function modelCredentialStatus(modelState, provider) {
   if (provider !== 'deepseek-official' && provider !== 'deepseek-account') return 'unknown';
   const status = modelState?.routeCredentials?.[provider];

@@ -6,6 +6,7 @@ import { createLegacyClient } from '../client/src/legacy-client.js'
 import { createDirtyForms } from '../client/src/shared/dirty-forms.js'
 import { createPermissionPanel } from '../client/src/product/permission-panel.js'
 import { createContentPanels } from '../client/src/product/content-panels.js'
+import { createSettingsPanel } from '../client/src/product/settings-panel.js'
 
 const upstream = createRequire(new URL('../../deepseek-harness/package.json', import.meta.url))
 const React = upstream('./node_modules/.pnpm/react@19.3.1/node_modules/react/index.js')
@@ -28,6 +29,24 @@ const click = async element => {
 }
 const button = text => [...document.querySelectorAll('button')].find(el => el.textContent.trim() === text)
 const flush = () => act(async () => { await Promise.resolve() })
+
+test('embedded Roost settings use the page scroll and lock it only while a modal is open', async () => {
+  const { SettingsPanel } = createSettingsPanel(React)
+  const legacy = createLegacyClient(() => React)
+  globalThis.fetch = async () => new Response(JSON.stringify({ ok: true }), { status: 200 })
+  const { container } = render(h(SettingsPanel, { legacy, route: { page: 'appearance' } }))
+  await flush()
+  const main = container.querySelector('.rpp-main')
+  const root = main.querySelector('.roost-root')
+  const body = root.querySelector('.roost-scroll-body')
+  assert.equal(getComputedStyle(root).maxHeight, 'none')
+  assert.equal(getComputedStyle(body).overscrollBehaviorY, 'auto')
+  assert.equal(getComputedStyle(main).overflow, 'auto')
+  body.classList.add('is-locked')
+  assert.equal(getComputedStyle(main).overflowY, 'hidden')
+  body.classList.remove('is-locked')
+  assert.notEqual(getComputedStyle(main).overflowY, 'hidden')
+})
 
 test('permission → persona → permission keeps B, shows current binding after conflict and retains document draft', async () => {
   const { PermissionPanel } = createPermissionPanel(React)

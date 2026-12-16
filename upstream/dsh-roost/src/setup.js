@@ -2196,6 +2196,7 @@ export function createSetup({
     webuiUrl,
     externalWebuiUrl,
     desktopPanelSession: () => readDesktopPanelSession(child),
+    desktopChildGeneration: () => child?.connected ? childGen : null,
     desktopEmbedUrl,
     embedUrl: desktopEmbedUrl,
     keyQuery: () => {

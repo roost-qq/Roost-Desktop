@@ -66,6 +66,7 @@ window.__ModuleLoader__.load({
         desktopStatus,
         componentUpdates: createComponentUpdates(baseServices.api, desktopStatus),
         desktopMetadata,
+        desktopLoginItem: globalThis.dshDesktop?.loginItem,
         dispose() {
           if (desktopStatus !== baseServices.desktopStatus) desktopStatus.dispose?.()
           baseServices.dispose?.()

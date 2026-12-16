@@ -1,4 +1,5 @@
 import { createUi, messageOf, outcomeOf, payloadOf } from './ui.js'
+import { directLinkState, testDirectLink } from './wizard-checks.js'
 
 export const CONNECTION_ACCOUNT_KEYS = Object.freeze({
   page: 'connections:account-page',
@@ -87,7 +88,81 @@ function sanitizeQrSvg(value) {
   }
   if (/<\s*(script|foreignObject|iframe|object|embed|animate|set)\b/i.test(out)) return ''
   if (/[\s/]on[a-z]+\s*=/i.test(out)) return ''
+  // The bundled QQ renderer emits an SVG containing a white rect and a path.
+  // Permit only its inert geometry, even when a custom service supplies markup.
+  if (!/^<svg\b[^>]*>[\s\S]+<\/svg>$/i.test(out)
+      || /<(?!\/?(?:svg|rect|path)\b)/i.test(out)
+      || /\b(?:style|src|class|id)\s*=|url\s*\(/i.test(out)
+      || !/<(?:rect|path)\b/i.test(out)) return ''
   return out
+}
+
+function officialQrLink(value, taskId) {
+  try {
+    const url = new URL(value)
+    if (url.origin === 'https://q.qq.com' && !url.username && !url.password
+        && url.pathname === '/qqbot/openclaw/connect.html'
+        && url.searchParams.get('task_id') === taskId) return url.href
+  } catch {}
+  return ''
+}
+
+const pendingStarts = new WeakMap()
+
+// The wizard and Connections can be opened in quick succession. Share the
+// one start request, but let each view cancel its own read-only checks.
+export function createQqService(api, prefix) {
+  const readKey = prefix + ':setup-read'
+  async function read() {
+    try {
+      const result = await api.get('/setup', { key: readKey, timeoutMs: 10000 })
+      const outcome = outcomeOf(result)
+      if (outcome.kind !== 'ok') {
+        return {
+          kind: outcome.kind === 'cancelled' ? 'cancelled' : 'unavailable',
+          message: messageOf(result, '无法读取 Roost 服务状态'),
+        }
+      }
+      const value = payloadOf(result)
+      if (!value?.stale) {
+        if (value?.running === true) return { kind: 'running', value }
+        if (value?.installed === false) return { kind: 'uninstalled' }
+        if (value?.running === false) return { kind: 'stopped', value }
+      }
+      return { kind: 'unknown', message: '没有读到明确的服务运行状态' }
+    } catch {
+      return { kind: 'unavailable', message: '暂时无法读取 Roost 服务状态' }
+    }
+  }
+
+  async function start() {
+    try {
+      return await api.post('/setup/start', {}, {
+        write: true, key: prefix + ':setup-start', timeoutMs: 30000,
+      })
+    } catch {
+      return { kind: 'unavailable', message: '暂时无法确认 Roost 是否启动', mayHaveCommitted: true }
+    }
+  }
+
+  async function startAndCheck(cancelled) {
+    let shared = pendingStarts.get(api)
+    if (!shared) {
+      shared = start().finally(() => pendingStarts.delete(api))
+      pendingStarts.set(api, shared)
+    }
+    const started = await shared
+    let readback
+    for (let attempt = 0; attempt < 6; attempt++) {
+      if (attempt) await new Promise(resolve => setTimeout(resolve, 250))
+      if (cancelled()) return { started, readback: { kind: 'cancelled' } }
+      readback = await read()
+      if (cancelled() || !['stopped', 'unavailable'].includes(readback.kind)) break
+    }
+    return { started, readback }
+  }
+
+  return { readKey, read, startAndCheck }
 }
 
 function botSummary(payload) {
@@ -99,6 +174,7 @@ function botSummary(payload) {
     total: bots.length,
   }
 }
+
 
 export function createConnectionPanels(React, uiDeps = {}) {
   const {
@@ -132,167 +208,163 @@ export function createConnectionPanels(React, uiDeps = {}) {
     wizardSaveRef = null,
     onDraftChange = null,
     onBusyChange = null,
+    service = null,
+    stopped = false,
+    replacing = false,
+    onCancel = null,
+    onManage = null,
   }) {
-    const [registrations, setRegistrations] = React.useState({
-      status: 'loading',
-      value: null,
-      error: '',
-    })
+    const [options, setOptions] = React.useState(null)
     const [method, setMethod] = React.useState('')
     const [manual, setManual] = React.useState({ appId: '', appSecret: '' })
     const [task, setTask] = React.useState(null)
-    const [registration, setRegistration] = React.useState(null)
-    const [busy, setBusy] = React.useState(false)
-    const [saveState, setSaveState] = React.useState(null)
-    const [checkState, setCheckState] = React.useState(null)
-    const [error, setError] = React.useState('')
-    const pollGeneration = React.useRef(0)
-    const pollTimer = React.useRef(null)
-    const generations = React.useRef({
-      registrations: 0,
-      save: 0,
-      poll: 0,
-    })
+    const [busy, setBusy] = React.useState('')
+    const [issue, setIssue] = React.useState(null)
+    const [needsStart, setNeedsStart] = React.useState(stopped)
+    const generation = React.useRef(0)
+    const timer = React.useRef(null)
+    const generating = React.useRef(false)
+    const writing = React.useRef(false)
+    const uncertain = React.useRef('')
     const manualDirtyRef = React.useRef(false)
     const manualActionsRef = React.useRef({})
     const manualHandleRef = React.useRef(null)
+    const dirty = Boolean(manual.appId.trim() || manual.appSecret.trim())
+    const manualSelected = method === 'manual'
 
     const stopPolling = React.useCallback(() => {
-      pollGeneration.current += 1
-      if (pollTimer.current !== null) {
-        clearTimeout(pollTimer.current)
-        pollTimer.current = null
-      }
-    }, [])
+      generation.current++
+      clearTimeout(timer.current)
+      timer.current = null
+      requestScope?.cancel?.('connections:qr-start')
+      requestScope?.cancel?.('connections:qr-poll')
+    }, [requestScope])
 
     const loadRegistrations = React.useCallback(async () => {
-      const generation = ++generations.current.registrations
+      const current = ++generation.current
+      setOptions(null)
+      let value
       try {
-        const result = await api.get('/registrations', {
-          key: 'connections:registrations',
-        })
-        const outcome = outcomeOf(result)
-        if (generation !== generations.current.registrations) return
-        const value = payloadOf(result)
-        if (outcome.kind === 'ok') {
-          setRegistrations({ status: 'ready', value, error: '' })
-          const options = Array.isArray(value?.list) ? value.list : []
-          setMethod((current) => current || String(value?.current || options[0]?.name || ''))
-        } else {
-          setRegistrations((previous) => ({
-            status: previous.value ? 'stale' : 'error',
-            value: previous.value,
-            error: messageOf(result, '读不到注册方式'),
-          }))
-        }
-      } catch (loadError) {
-        if (generation !== generations.current.registrations) return
-        setRegistrations((previous) => ({
-          status: previous.value ? 'stale' : 'error',
-          value: previous.value,
-          error: String(loadError?.message || loadError),
-        }))
-      }
-    }, [api, requestScope])
+        value = payloadOf(await api.get('/registrations', { key: 'connections:registrations' }))
+      } catch {}
+      if (current !== generation.current) return
+      const ways = Array.isArray(value?.list)
+        ? value.list.filter(item => ['qr', 'manual'].includes(item?.name)) : []
+      setMethod(ways.find(item => item.name === value.current)?.name || ways[0]?.name || '')
+      setOptions(ways)
+    }, [api])
 
     React.useEffect(() => {
       void loadRegistrations()
       return () => {
         stopPolling()
-        generations.current.save++
-        generations.current.registrations++
         requestScope?.cancel?.('connections:registrations')
+        requestScope?.cancel?.('connections:registration:confirm')
       }
     }, [loadRegistrations, requestScope, stopPolling])
 
-    const saveBot = React.useCallback(async (appId, appSecret, fromRegistration = false) => {
-      if (!appId || !appSecret) {
-        setError('AppID 和 AppSecret 都要填写')
-        return null
-      }
-      setBusy(true)
-      setError('')
-      setSaveState({ tone: 'info', label: '写入中' })
-      const generation = ++generations.current.save
-      try {
-        const result = await api.post('/setup/bot', {
-          name: 'main',
-          appId: String(appId).trim(),
-          appSecret: String(appSecret).trim(),
-        }, {
-          write: true,
-          key: 'connections:bot-save',
-        })
-        if (generation !== generations.current.save) return null
-        const outcome = outcomeOf(result)
-        if (outcome.kind !== 'ok') {
-          const uncertain = outcome.mayHaveCommitted === true
-            || outcome.code === 'timeout'
-            || outcome.httpStatus >= 500
-          setSaveState({ tone: 'bad', label: uncertain ? '结果待确认' : '写入失败' })
-          setError(uncertain
-            ? `${messageOf(result, '机器人配置保存结果未确认')}。保存可能已经提交，当前输入仍保留；请先重新读取状态，不要直接重复保存。`
-            : messageOf(result, '机器人配置没有保存'))
-          return null
-        }
-        setSaveState({ tone: 'good', label: '已写入' })
-        setManual({ appId: '', appSecret: '' })
-        manualDirtyRef.current = false
-        if (fromRegistration) onSaved?.(payloadOf(result))
-        return payloadOf(result)
-      } catch (saveError) {
-        if (generation !== generations.current.save) return null
-        setSaveState({ tone: 'bad', label: '结果未确认' })
-        setError(`${String(saveError?.message || saveError)}。保存可能已经提交，当前输入仍保留；请先重新读取状态。`)
-        return null
-      } finally {
-        if (generation === generations.current.save) setBusy(false)
-      }
-    }, [api, onSaved, requestScope])
+    const discardManual = () => {
+      if (writing.current) return
+      setManual({ appId: '', appSecret: '' })
+      manualDirtyRef.current = false
+      uncertain.current = ''
+      setIssue(null)
+    }
 
-    const saveManual = async () => {
-      const saved = await saveBot(manual.appId, manual.appSecret)
-      setCheckState({
-        tone: saved ? 'good' : 'bad',
-        label: saved ? '凭证已保存' : '凭证保存失败',
-        checkedAt: saved ? Date.now() : 0,
-      })
+    // A completed QR poll yields the secret only once. Consume it directly
+    // here, never in a render, wizard progress, request key or error message.
+    const saveBot = async (id, secret, fromQr) => {
+      if (writing.current || uncertain.current) return null
+      const appId = String(id || '').trim()
+      const appSecret = String(secret || '').trim()
+      if (!appId || !appSecret) {
+        setIssue(fromQr
+          ? { title: '未获取到完整凭证', body: '请重新生成二维码，或使用已有凭证手动接入。' }
+          : { title: '请填完两项凭证', body: 'AppID 和 AppSecret 需要来自同一个机器人。' })
+        return null
+      }
+      writing.current = true
+      const current = generation.current
+      setBusy('正在保存凭证')
+      setIssue(null)
+      let result
+      try {
+        result = await api.post('/setup/bot', { name: 'main', appId, appSecret }, {
+          write: true, key: 'connections:bot-save', timeoutMs: 60000,
+        })
+      } catch {
+        result = { kind: 'unavailable', mayHaveCommitted: true }
+      } finally {
+        writing.current = false
+        if (current === generation.current) setBusy('')
+      }
+      if (current !== generation.current) return null
+      const outcome = outcomeOf(result)
+      const saved = payloadOf(result)
+      if (saved?.ok !== true) {
+        if (outcome.mayHaveCommitted || outcome.code === 'timeout' || outcome.httpStatus >= 500
+            || ['ok', 'cancelled', 'unavailable'].includes(outcome.kind)) {
+          uncertain.current = appId
+          setIssue({ title: '保存结果待确认', body: '请求可能已经生效。请先核对本机配置，不要重复提交。' })
+        } else {
+          setIssue({
+            title: '凭证未保存',
+            body: fromQr ? '请检查服务状态后重新扫码，或改用手动接入。'
+              : '请核对 AppID 和 AppSecret 是否属于同一个机器人。已为你保留输入。',
+          })
+        }
+        return null
+      }
+      discardManual()
+      if (fromQr || !wizardSaveRef) onSaved?.(saved, appId, !fromQr && needsStart)
       return saved
     }
 
-    const discardManual = () => {
-      setManual({ appId: '', appSecret: '' })
-      manualDirtyRef.current = false
-      setCheckState(null)
+    const confirmWrite = async () => {
+      const current = generation.current
+      setBusy('正在核对配置')
+      let value
+      try {
+        value = payloadOf(await api.get('/setup', { key: 'connections:registration:confirm' }))
+      } catch {}
+      if (current !== generation.current) return
+      setBusy('')
+      if (!Array.isArray(value?.bots) || value.stale) {
+        setIssue({ title: '仍无法确认保存结果', body: '暂时读不到本机配置。请检查服务状态后再核对。' })
+        return
+      }
+      const matches = value.bots.some(bot =>
+        bot?.id === 'main' && String(bot.appId || '').trim() === uncertain.current)
+      setIssue({
+        title: matches ? '本机已配置相同的 AppID' : '尚未找到本次提交的 AppID',
+        body: matches
+          ? '无法确认本次密钥是否更新。请查看账号在线状态，确认需要更改后再提交。'
+          : '本次保存尚未得到确认。可以稍后再核对，或继续接入。',
+        reviewed: true,
+      })
     }
 
-    manualDirtyRef.current = Boolean(manual.appId.trim() || manual.appSecret.trim())
-    manualActionsRef.current = {
-      save: saveManual,
-      discard: discardManual,
-    }
+    const saveManual = () => saveBot(manual.appId, manual.appSecret, false)
+    manualDirtyRef.current = dirty
+    manualActionsRef.current = { save: saveManual, discard: discardManual }
 
     React.useEffect(() => {
       if (!wizardSaveRef) return undefined
       wizardSaveRef.current = () => manualActionsRef.current.save()
       return () => { wizardSaveRef.current = null }
     }, [wizardSaveRef])
-    React.useEffect(() => { onDraftChange?.(manualDirtyRef.current) }, [manual, onDraftChange])
-    React.useEffect(() => { onBusyChange?.(busy) }, [busy, onBusyChange])
+    React.useEffect(() => { onDraftChange?.(dirty) }, [dirty, onDraftChange])
+    React.useEffect(() => { onBusyChange?.(Boolean(busy || task)) }, [busy, task, onBusyChange])
 
     React.useEffect(() => {
       if (typeof dirtyForms?.register !== 'function') return undefined
       const handle = dirtyForms.register({
         id: 'roost-connection-bot-credentials',
         label: '机器人 AppID 与 AppSecret',
-        timeoutMs: 15000,
-        isDirty: () => manualDirtyRef.current === true,
-        getValue: () => ({
-          hasAppId: Boolean(manual.appId),
-          hasAppSecret: Boolean(manual.appSecret),
-        }),
-        save: () => manualActionsRef.current.save?.(),
-        discard: () => manualActionsRef.current.discard?.(),
+        timeoutMs: 65000,
+        isDirty: () => manualDirtyRef.current,
+        save: () => manualActionsRef.current.save(),
+        discard: () => manualActionsRef.current.discard(),
       })
       manualHandleRef.current = handle
       return () => {
@@ -305,197 +377,177 @@ export function createConnectionPanels(React, uiDeps = {}) {
       manualHandleRef.current?.notify?.()
     }, [manual.appId, manual.appSecret])
 
-    const poll = React.useCallback(async (taskId, generation) => {
-      pollTimer.current = null
-      if (!taskId || generation !== pollGeneration.current) return
-      const pollGenerationAtStart = ++generations.current.poll
-      try {
-        const result = await api.post('/setup/qr/poll', { taskId }, {
-          key: `connections:qr-poll:${taskId}`,
-          timeoutMs: 10000,
-        })
-        if (generation !== pollGeneration.current
-          || pollGenerationAtStart !== generations.current.poll) return
-        const outcome = outcomeOf(result)
-        const value = payloadOf(result)
-        const status = String(outcome.status || value?.status || '')
-        setRegistration({ status, taskId, checkedAt: Date.now() })
+    const endScan = (error = null) => {
+      stopPolling()
+      setTask(null)
+      setIssue(error)
+    }
 
-        if (status === 'done') {
-          stopPolling()
-          const saved = await saveBot(value?.appId, value?.appSecret, true)
-          setManual({ appId: '', appSecret: '' })
-          setTask(null)
-          setCheckState({
-            tone: saved ? 'good' : 'bad',
-            label: saved ? '凭证已保存，账号在线状态待读取' : '凭证保存失败',
-          })
-          return
-        }
-        if (status === 'expired' || status === 'error' || outcome.kind === 'refused') {
-          stopPolling()
-          setError(value?.message || messageOf(result, status === 'expired' ? '二维码已过期' : '扫码失败'))
-          setCheckState({ tone: status === 'expired' ? 'stale' : 'bad', label: status === 'expired' ? '二维码已过期' : '注册失败' })
-          return
-        }
-        pollTimer.current = setTimeout(() => {
-          void poll(taskId, generation)
-        }, 1600)
-      } catch (pollError) {
-        if (generation !== pollGeneration.current
-          || pollGenerationAtStart !== generations.current.poll) return
-        setError(String(pollError?.message || pollError))
-        setCheckState({ tone: 'bad', label: '轮询失败' })
-        pollTimer.current = setTimeout(() => {
-          void poll(taskId, generation)
-        }, 3000)
+    const poll = async (taskId, current, deadline, failures = 0) => {
+      if (current !== generation.current) return
+      const expired = { title: '二维码已过期', body: '请生成新二维码，用手机 QQ 重新扫码。' }
+      if (Date.now() >= deadline) return endScan(expired)
+      let result
+      try {
+        result = await api.post('/setup/qr/poll', { taskId }, {
+          key: 'connections:qr-poll', timeoutMs: 15000,
+        })
+      } catch {}
+      if (current !== generation.current) return
+      const outcome = outcomeOf(result)
+      const value = payloadOf(result)
+      const status = outcome.status || value?.status
+      if (status === 'done' && outcome.kind === 'ok') {
+        endScan()
+        await saveBot(value?.appId, value?.appSecret, true)
+        return
       }
-    }, [api, requestScope, saveBot, stopPolling])
+      if (status === 'expired') return endScan(expired)
+      if (outcome.kind === 'unavailable' && !status && failures < 2) {
+        setIssue({ title: '网络暂时中断', body: '正在尝试恢复连接，请保留此页面。' })
+        timer.current = setTimeout(() => void poll(taskId, current, deadline, failures + 1), 3000)
+        return
+      }
+      if (outcome.kind !== 'ok' || status !== 'pending') {
+        return endScan({ title: '未能确认扫码结果', body: '请检查网络和 Roost 服务，然后重新生成二维码。' })
+      }
+      setIssue(null)
+      timer.current = setTimeout(() => void poll(taskId, current, deadline), 1600)
+    }
 
     const startQr = async () => {
-      stopPolling()
-      const generation = pollGeneration.current
-      setTask(null)
-      setBusy(true)
-      setError('')
-      setRegistration(null)
-      setCheckState({ tone: 'info', label: '正在生成二维码' })
+      if (generating.current || busy || writing.current || dirty || uncertain.current) return
+      generating.current = true
+      endScan()
+      const current = generation.current
+      const cancelled = () => current !== generation.current
       try {
+        if (service && needsStart) {
+          setBusy('正在启动 Roost')
+          let state = await service.read()
+          if (cancelled()) return
+          if (state.kind === 'stopped') state = (await service.startAndCheck(cancelled)).readback
+          if (cancelled()) return
+          if (state.kind !== 'running') {
+            setIssue({ title: 'Roost 尚未就绪', body: '暂时无法生成二维码。请检查服务状态后重试。', service: true })
+            return
+          }
+          setNeedsStart(false)
+        }
+        setBusy('正在生成二维码')
         const result = await api.post('/setup/qr/start', {}, {
-          write: true,
-          key: 'connections:qr-start',
+          write: true, key: 'connections:qr-start', timeoutMs: 15000,
         })
-        if (generation !== pollGeneration.current) return
+        if (cancelled()) return
         const value = payloadOf(result)
-        if (outcomeOf(result).kind !== 'ok' || !value?.taskId) {
-          setCheckState({ tone: 'bad', label: '二维码生成失败' })
-          setError(messageOf(result, '没有拿到注册任务'))
-          return
-        }
-        const next = {
-          taskId: String(value.taskId),
-          qrSvg: String(value.qrSvg || ''),
-          qrUrl: String(value.qrUrl || ''),
-          status: 'pending',
-          checkedAt: Date.now(),
-        }
-        setTask(next)
-        setRegistration(next)
-        setCheckState({ tone: 'info', label: '等待扫码' })
-        pollTimer.current = setTimeout(() => {
-          void poll(next.taskId, generation)
-        }, 900)
-      } catch (startError) {
-        if (generation !== pollGeneration.current) return
-        setCheckState({ tone: 'bad', label: '二维码生成失败' })
-        setError(String(startError?.message || startError))
+        const taskId = String(value?.taskId || '').trim()
+        const qrSvg = sanitizeQrSvg(value?.qrSvg)
+        const qrUrl = officialQrLink(value?.qrUrl, taskId)
+        if (!taskId || (!qrSvg && !qrUrl)) throw new Error('Missing QR')
+        setTask({ qrSvg, qrUrl })
+        const deadline = Date.now() + 10 * 60 * 1000
+        timer.current = setTimeout(() => void poll(taskId, current, deadline), 900)
+      } catch {
+        if (!cancelled()) setIssue({
+          title: '未能生成二维码',
+          body: '请确认网络和 Roost 服务可用，再重新生成。已有机器人也可以手动接入。',
+          service: true,
+        })
       } finally {
-        setBusy(false)
+        generating.current = false
+        if (!cancelled()) setBusy('')
       }
     }
 
-    const options = Array.isArray(registrations.value?.list) ? registrations.value.list : []
-    const manualSelected = method === 'manual'
-    const currentStatus = registration?.status || (checkState?.label?.includes('等待') ? 'pending' : '')
+    if (!options) return h('div', { role: 'status' }, '正在读取接入方式…')
+    if (!options.length) return h(Notice, { tone: 'warn', title: '暂时读不到接入方式' },
+      h(Button, { onClick: loadRegistrations }, '重新读取接入方式'))
 
-    return h('div', { className: 'rpp-stack' },
-      compact ? null : h(Notice, { tone: 'info', title: '账号在线不等于注册成功' },
-        '扫码只负责取得并写回机器人凭证；写入后还要分别读取账号在线状态和直连状态。'),
-      h('div', { className: 'rpp-row' },
-        h(Field, {
-          label: '接入方式',
-          hint: '接入方式由桌面宿主提供。',
-        },
+    const changeMethod = next => {
+      if (dirty || busy || uncertain.current || next === method) return
+      endScan()
+      setMethod(next)
+    }
+    const choicesDisabled = Boolean(busy || dirty || uncertain.current)
+    const choice = compact
+      ? h(Field, { label: '接入方式' },
           h('select', {
-            className: 'rpp-select',
-            value: method,
-            onChange: (event) => {
-              stopPolling()
-              setTask(null)
-              setRegistration(null)
-              setMethod(event.target.value)
-            },
-            disabled: registrations.status === 'loading' || busy || Boolean(wizardSaveRef && manualDirtyRef.current),
-          },
-            options.length
-              ? options.map((item) => h('option', {
-                  key: item.name,
-                  value: item.name,
-                }, item.label || item.name))
-              : h('option', { value: '' }, '暂未读取接入方式')))),
-      registrations.error && h(Notice, { tone: 'warn', title: '接入方式读取失败' },
-        h(Button, { onClick: loadRegistrations }, '重新读取接入方式')),
-      error ? h(Notice, { tone: 'bad', title: '接入未完成' }, error) : null,
-      manualSelected
-        ? h('div', { className: 'rpp-grid' },
-            h(Field, {
-              label: 'AppID',
-              hint: '只保留在当前页面，保存成功后立即清空。',
-            },
+            className: 'rpp-select', value: method, disabled: choicesDisabled,
+            onChange: event => changeMethod(event.target.value),
+          }, options.map(item => h('option', { key: item.name, value: item.name }, item.label || item.name))))
+      : h('fieldset', { className: 'rpp-registration-options', disabled: choicesDisabled },
+          h('legend', null, '选择接入方式'),
+          h('div', { className: 'rpp-grid' },
+            options.map(({ name }) => h('label', { key: name, className: 'rpp-registration-choice' },
               h('input', {
-                className: 'rpp-input',
-                type: 'password',
-                autoComplete: 'off',
-                value: manual.appId,
-                  disabled: busy,
-                onChange: (event) => setManual((current) => ({ ...current, appId: event.target.value })),
-              })),
-            h(Field, {
-              label: 'AppSecret',
-              hint: '不会写入向导进度或诊断导出。',
-            },
-              h('input', {
-                className: 'rpp-input',
-                type: 'password',
-                autoComplete: 'off',
-                value: manual.appSecret,
-                  disabled: busy,
-                onChange: (event) => setManual((current) => ({ ...current, appSecret: event.target.value })),
-              })),
+                type: 'radio', name: 'roost-registration', value: name, checked: method === name,
+                onChange: () => changeMethod(name),
+              }),
+              h('span', null,
+                h('strong', null, name === 'qr' ? '手机 QQ 扫码' : '手动填写凭证'),
+                h('span', { className: 'rpp-note' }, name === 'qr'
+                  ? '首次使用推荐，按手机提示创建机器人' : '从 QQ 开放平台复制 AppID 和 AppSecret'))))))
+    const manualField = (key, label) => h(Field, { label },
+      h('input', {
+        className: 'rpp-input', type: 'password', autoComplete: 'off', spellCheck: false,
+        placeholder: '粘贴机器人的 ' + label, value: manual[key],
+        disabled: Boolean(busy || uncertain.current),
+        onChange: event => {
+          const value = event.target.value
+          setManual(previous => ({ ...previous, [key]: value }))
+          setIssue(null)
+        },
+      }))
+    const chooseAgain = () => {
+      uncertain.current = ''
+      setIssue(null)
+    }
+    const action = manualSelected
+      ? h('div', { className: 'rpp-stack' },
+          h('div', { className: 'rpp-registration-copy' },
+            '在机器人的开发设置中找到以下两项。保存后会清空输入框，请妥善保管 AppSecret。'),
+          h('div', { className: 'rpp-grid' }, manualField('appId', 'AppID'), manualField('appSecret', 'AppSecret')),
+          h('div', { className: 'rpp-row' },
+            !wizardSaveRef && !uncertain.current && h(Button, {
+              variant: 'primary', busy: Boolean(busy),
+              disabled: !manual.appId.trim() || !manual.appSecret.trim(), onClick: saveManual,
+            }, busy || (needsStart ? '保存并启动服务' : '保存并连接')),
+            h(Button, {
+              variant: 'quiet', disabled: Boolean(busy) || !dirty, onClick: discardManual,
+            }, '清空输入')),
+          dirty && !uncertain.current && h('div', { className: 'rpp-note' }, '切换接入方式前请先清空输入。'))
+      : !uncertain.current && h('div', { className: task ? 'rpp-registration-scan' : 'rpp-stack' },
+          task?.qrSvg && h('div', {
+            className: 'rpp-qr', role: 'img', 'aria-label': 'QQ 机器人接入二维码',
+            dangerouslySetInnerHTML: { __html: task.qrSvg },
+          }),
+          h('div', { className: 'rpp-stack' },
+            task && h('div', { role: 'status' }, h(Status, { tone: 'info' }, '等待手机确认')),
+            (!issue || task) && h('div', { className: 'rpp-registration-copy' }, task
+              ? (task.qrSvg ? '打开手机 QQ，选择「扫一扫」，按手机提示确认。' : '请打开 QQ 官方接入页完成确认。')
+                + '请保持此页打开，Roost 会自动保存并连接。'
+              : '生成二维码后，用手机 QQ 扫码并确认。Roost 会自动保存凭证并检查机器人是否在线。'),
             h('div', { className: 'rpp-row' },
-              wizardSaveRef ? h(Button, {
-                variant: 'quiet',
-                disabled: busy || !manualDirtyRef.current,
-                onClick: discardManual,
-              }, '清空输入') : h(Button, {
-                variant: 'primary',
-                busy,
-                disabled: !manual.appId.trim() || !manual.appSecret.trim(),
-                onClick: saveManual,
-              }, '保存机器人凭证')))
-        : h('div', { className: 'rpp-stack' },
-            h('div', { className: 'rpp-row' },
-              h(Button, {
-                variant: 'primary',
-                busy,
-                disabled: !method || registrations.status === 'loading',
-                onClick: startQr,
-              }, task?.taskId ? '生成新二维码' : '开始扫码注册'),
-              task?.taskId
-                ? h(Button, {
-                    onClick: () => {
-                      stopPolling()
-                      setTask(null)
-                      setRegistration(null)
-                      setCheckState({ tone: 'stale', label: '已停止等待' })
-                    },
-                  }, '停止等待')
-                : null),
-            task?.qrSvg
-              ? h('div', { className: 'rpp-qr', dangerouslySetInnerHTML: { __html: sanitizeQrSvg(task.qrSvg) } })
-              : task?.qrUrl
-                ? h('a', { className: 'rpp-link-button', href: task.qrUrl, target: '_blank', rel: 'noopener noreferrer' }, '打开注册链接')
-                : null,
-            task?.taskId
-              ? h('div', { className: 'rpp-note' },
-                  `当前任务：${task.taskId} · 状态：${currentStatus || 'pending'}`
-                  + (registration?.checkedAt ? ` · 检查：${formatterDate(registration.checkedAt)}` : ''))
-              : null),
-      !wizardSaveRef || busy || task?.taskId || error ? h(SaveCheck, { saved: saveState, checked: checkState }) : null,
-      compact ? null : h('div', { className: 'rpp-note' },
-        registrations.error
-          ? `接入方式读取失败：${registrations.error}`
-          : `来源：/registrations、/setup/qr/start、/setup/qr/poll、/setup/bot`))
+              task && !task.qrSvg && h('a', {
+                className: 'rpp-link-button', href: task.qrUrl, target: '_blank', rel: 'noopener noreferrer',
+              }, '打开 QQ 官方接入页'),
+              !task && h(Button, {
+                variant: 'primary', busy: Boolean(busy), onClick: startQr,
+              }, busy || (needsStart ? '启动并生成二维码' : issue ? '重新生成二维码' : '生成二维码')),
+              task && h(Button, { onClick: () => endScan() }, '停止等待'))))
+    return h('div', { className: 'rpp-stack rpp-registration' },
+      replacing && h(Notice, { tone: 'warn', title: '更换默认机器人的凭证' },
+        '扫码确认或手动保存后，将替换原凭证。Roost 会重新连接，期间消息收发可能短暂中断。'),
+      choice,
+      h('div', { className: compact ? 'rpp-stack' : 'rpp-card rpp-surface rpp-stack' },
+        issue && h(Notice, { tone: uncertain.current || task ? 'warn' : 'bad', title: issue.title }, issue.body),
+        uncertain.current && h('div', { className: 'rpp-row' },
+          h(Button, { variant: 'primary', busy: Boolean(busy), onClick: confirmWrite }, busy || '核对本机配置'),
+          issue?.reviewed && h(Button, { disabled: Boolean(busy), onClick: chooseAgain }, manualSelected ? '继续编辑' : '重新接入')),
+        action,
+        issue?.service && onManage && h('div', null, h(Button, { onClick: onManage }, '前往服务管理')),
+        onCancel && !dirty && !busy && !uncertain.current && h('div', null,
+          h(Button, { variant: 'quiet', onClick: onCancel }, '取消更换'))))
   }
 
   function PairOwnerPanel({
@@ -503,6 +555,8 @@ export function createConnectionPanels(React, uiDeps = {}) {
     requestScope,
     dirtyForms = null,
     onChanged = null,
+    onPairSaved = null,
+    verificationFailed = false,
     onBusyChange = null,
     onManage = null,
     compact = false,
@@ -531,10 +585,10 @@ export function createConnectionPanels(React, uiDeps = {}) {
         const setupValue = payloadOf(setupResult)
         const pairValue = payloadOf(pairResult)
         if (setupValue) setSetup(setupValue)
-        if (pairValue) setPair(pairValue)
+        setPair(pairValue?.stale ? null : pairValue)
         const firstError = outcomeOf(setupResult).kind !== 'ok'
           ? messageOf(setupResult, '读不到主人状态')
-          : outcomeOf(pairResult).kind !== 'ok'
+          : outcomeOf(pairResult).kind !== 'ok' || pairValue?.stale
             ? messageOf(pairResult, '读不到直连状态')
             : ''
         setError(firstError)
@@ -553,6 +607,7 @@ export function createConnectionPanels(React, uiDeps = {}) {
       changing.current = true
       setBusy(id)
       setError('')
+      if (id === 'enable' || id === 'disable') setCheckState(null)
       try {
         const result = await action()
         const value = payloadOf(result)
@@ -568,6 +623,7 @@ export function createConnectionPanels(React, uiDeps = {}) {
           return null
         }
         setSaveState({ tone: 'good', label: successLabel })
+        if (id === 'enable') onPairSaved?.()
         await load()
         onChanged?.(value)
         return value
@@ -575,6 +631,27 @@ export function createConnectionPanels(React, uiDeps = {}) {
         setError(`${String(runError?.message || runError)}。请重新读取状态确认结果。`)
         setSaveState({ tone: 'bad', label: '结果待确认' })
         return null
+      } finally {
+        changing.current = false
+        setBusy('')
+      }
+    }
+
+    const checkLink = async () => {
+      if (changing.current) return
+      changing.current = true
+      setBusy('test')
+      setCheckState({ tone: 'info', label: '检测中' })
+      setError('')
+      try {
+        const check = await testDirectLink(api, { timeoutMs: 12000, key: 'connections:pair-test' })
+        setCheckState(check.passed
+          ? { tone: 'good', label: '本机已订阅消息' }
+          : { tone: 'bad', label: '自测未通过' })
+        if (!check.passed) setError(check.message)
+      } catch {
+        setCheckState({ tone: 'bad', label: '检测失败' })
+        setError('无法检查本机的消息连接，请确认 Roost 服务正在运行后重试。')
       } finally {
         changing.current = false
         setBusy('')
@@ -642,23 +719,29 @@ export function createConnectionPanels(React, uiDeps = {}) {
     const owners = Array.isArray(setup?.owners) ? setup.owners : []
     const main = Array.isArray(setup?.bots) ? setup.bots.find(bot => bot?.id === 'main') : null
     const ownerBound = (main?.ownerCount ?? setup?.ownerCount ?? owners.length) > 0
-    const paired = pair?.step === 'ready' && pair.self?.enabled === true && pair.self?.tokenSet === true
+    const { canTest, subscribed } = directLinkState(pair)
+    const failed = verificationFailed || checkState?.tone === 'bad'
+    const linkStatus = !canTest
+      ? { tone: 'unknown', label: !pair ? (error ? '直连状态未知' : '正在读取直连状态') : '待配对' }
+      : failed ? { tone: 'bad', label: '直连验证失败' }
+        : checkState?.tone === 'good' || subscribed === true ? { tone: 'good', label: '本机已订阅消息' }
+          : subscribed === false ? { tone: 'warn', label: '本机尚未接收消息' }
+            : { tone: 'info', label: '已配对，待验证' }
     const bindingCapability = ownerBindingCapability(setup)
 
     return h('div', { className: 'rpp-stack', inert: busy ? true : undefined },
       compact ? h('div', { className: 'rpp-row' },
-        h(Status, { tone: paired ? 'good' : 'unknown' }, paired ? '已配对' : '待配对'),
+        h(Status, { tone: linkStatus.tone }, linkStatus.label),
         h(Status, { tone: ownerBound ? 'good' : 'unknown' },
           ownerBound ? '已绑定主人' : '主人可选')) : h('div', { className: 'rpp-grid' },
         h(StatusCard, {
           title: 'Roost 直连',
-          status: {
-            tone: pair?.step === 'ready' ? 'good' : pair?.step ? 'warn' : 'unknown',
-            label: pair?.text || (pair ? pair.step : '暂未读取'),
-          },
+          status: linkStatus,
           source: '/roost/pair',
           checkedAt: pair ? Date.now() : 0,
         },
+          (!canTest || pair?.step === 'not-subscribed' && !checkState) && pair?.step !== 'ready' && pair?.text
+            ? h('div', { className: 'rpp-note' }, pair.text) : null,
           pair?.self?.url ? h('div', { className: 'rpp-note' }, pair.self.url) : null,
           pair?.host?.error ? h('div', { className: 'rpp-error' }, pair.host.error) : null),
         h(StatusCard, {
@@ -674,30 +757,26 @@ export function createConnectionPanels(React, uiDeps = {}) {
             ? h('div', { className: 'rpp-note' }, '主人 ID 仅以脱敏片段显示。')
             : h('div', { className: 'rpp-note' }, '绑定后才能确认主人权限与发送目标。'))),
       error ? h(Notice, { tone: 'bad', title: '直连或主人状态需要处理' }, error) : null,
-      h('div', { className: 'rpp-row' },
+      !pair && error && h('div', null, h(Button, { onClick: load }, '重新读取直连状态')),
+      compact && canTest && (failed || subscribed === false) && h('div', { className: 'rpp-note' },
+        '刚启动时可稍候再点「下一步」。若仍收不到消息，请重新配对，无需重新注册 QQ。'),
+      compact && saveState?.tone === 'good' && h('div', { role: 'status' }, saveState.label),
+      (!compact || !canTest || subscribed !== true || failed) && h('div', { className: 'rpp-row' },
         h(Button, {
-          variant: pair?.step === 'ready' ? 'secondary' : 'primary',
+          variant: canTest && !failed ? 'secondary' : 'primary',
           busy: busy === 'enable',
+          disabled: !pair,
           onClick: () => run('enable', () => api.post('/roost/pair/enable', {}, {
             write: true,
             key: 'connections:pair-enable',
           }), '直连配置已保存'),
-        }, pair?.step === 'ready' ? '重新生成直连配置' : '建立直连配对'),
+        }, canTest ? '重新配对' : '建立直连配对'),
         compact ? null : h(Button, {
           busy: busy === 'test',
-          onClick: async () => {
-            setCheckState({ tone: 'info', label: '检测中' })
-            const value = await run('test', () => api.post('/roost/pair/test', {}, {
-              timeoutMs: 60000,
-              key: 'connections:pair-test',
-            }), '直连自测完成')
-            setCheckState({
-              tone: value?.ok === false ? 'bad' : value ? 'good' : 'unknown',
-              label: value?.ok === false ? '自测失败' : value ? '自测通过' : '未检测',
-            })
-          },
+          disabled: !canTest,
+          onClick: checkLink,
         }, '测试直连'),
-        h(Button, {
+        !compact && h(Button, {
           variant: 'quiet',
           disabled: !pair?.self?.enabled || busy !== '',
           onClick: () => run('disable', () => api.post('/roost/pair/disable', {}, {
@@ -756,8 +835,8 @@ export function createConnectionPanels(React, uiDeps = {}) {
                 disabled: !/^[0-9A-Fa-f]{16,64}$/.test(ownerId),
                 onClick: bindOwner,
               }, '绑定主人')))),
-      h(SaveCheck, { saved: saveState, checked: checkState }),
-      h('div', { className: 'rpp-note' }, '直连自测只验证配对通道；它不等于 QQ 消息已经真实收发。'))
+      !compact && h(SaveCheck, { saved: saveState, checked: checkState }),
+      !compact && h('div', { className: 'rpp-note' }, '直连自测只检查配对通道。请在 QQ 会话中验证实际收发。'))
   }
 
   function AccountStatus({ api, requestScope }) {

@@ -1,4 +1,4 @@
-import { modelCredentialIssue } from '../../../src/desktop-status.js'
+import { modelCredentialIssue, modelCredentialStatus, modelTestFailure } from '../../../src/desktop-status.js'
 import { createUi, messageOf, outcomeOf, payloadOf } from './ui.js'
 
 function keyOf(selection) {
@@ -153,6 +153,31 @@ function selectionLabel(item) {
   return `${modelLabel(item)} · ${providerLabel(item.provider)}`
 }
 
+function testFeedback(result, provider) {
+  const outcome = outcomeOf(result)
+  const value = outcome.value
+  const failure = modelTestFailure({
+    code: outcome.code || value?.code,
+    status: outcome.httpStatus || value?.status,
+    message: outcome.message || value?.message,
+    requestId: value?.requestId,
+  }, provider)
+  const credential = ['MISSING_CREDENTIAL', 'MODEL_AUTH'].includes(failure.code)
+  if (!credential && (outcome.mayHaveCommitted || outcome.code === 'timeout')) return {
+    tone: 'stale', label: '连接测试结果待确认', message: '暂未收到结果。请求可能已计费，Roost 不会自动重试。',
+  }
+  const label = {
+    MODEL_AUTH: '身份验证失败',
+    MISSING_CREDENTIAL: '缺少登录凭据',
+    MODEL_FORBIDDEN: '没有访问权限',
+    MODEL_QUOTA: '模型额度不足',
+    MODEL_RATE_LIMIT: '请求过于频繁',
+  }[failure.code] || '连接测试失败'
+  const alternative = failure.code === 'MODEL_AUTH' && provider === 'deepseek-official'
+    ? '若使用账号登录，请选择标有「DeepSeek 账号」的模型。' : ''
+  return { tone: 'bad', label, message: failure.message + alternative, credential, requestId: failure.requestId }
+}
+
 function effortHint(capability) {
   if (!capability) return '能力未知；保存时会保留现有的思考强度。'
   if (capability.reasoning === null) {
@@ -185,6 +210,8 @@ export function createModelPanel(React, uiDeps = {}) {
     compact = false,
     onResult = null,
     wizardSaveRef = null,
+    onTestingChange = null,
+    onRejectionChange = null,
   }) {
     const [info, setInfo] = React.useState(null)
     const [catalog, setCatalog] = React.useState({ status: 'loading', list: [], error: '', checkedAt: 0 })
@@ -216,6 +243,7 @@ export function createModelPanel(React, uiDeps = {}) {
     const [defaultRowStates, setDefaultRowStates] = React.useState({})
     const [pendingDefaultRow, setPendingDefaultRow] = React.useState(null)
     const [testState, setTestState] = React.useState(null)
+    const [rejected, setRejected] = React.useState(() => new Map())
     const [testingFingerprint, setTestingFingerprint] = React.useState('')
     const formActionsRef = React.useRef({})
     const testRequestGeneration = React.useRef(0)
@@ -467,6 +495,12 @@ export function createModelPanel(React, uiDeps = {}) {
     React.useEffect(() => {
       if (!settingsChanged || busy) return
       setSettingsChanged(false)
+      // Closing a settings window does not prove that credentials changed.
+      setRejected(previous => new Map(Array.from(previous, ([provider, feedback]) => [
+        provider, { ...feedback, tone: 'warn', label: '上次验证未通过',
+          message: '如果已更新凭据，请点「测试连接」重新验证。也可以改选供应商，或暂时跳过。' },
+      ])))
+      setTestState(null)
       void load({ refresh: true })
     }, [busy, load, settingsChanged])
 
@@ -493,6 +527,10 @@ export function createModelPanel(React, uiDeps = {}) {
       setTestingFingerprint('')
       setBusy((current) => current === 'test' ? '' : current)
     }, [selectionValue, effortValue, catalog.checkedAt])
+
+    React.useEffect(() => {
+      onTestingChange?.(busy === 'test')
+    }, [busy, onTestingChange])
 
     const currentSelection = splitKey(selectionValue)
     const currentCapability = catalog.list.find((item) => keyOf(item) === selectionValue) || null
@@ -521,6 +559,7 @@ export function createModelPanel(React, uiDeps = {}) {
       busy && !busy.startsWith('default-row:') && busy !== 'test',
     )
     const defaultEditDisabled = !info
+      || (compact && busy === 'test')
       || Boolean(rowDefaultBusyKey)
       || rowDefaultBlockedByOtherWrite
       || Boolean(pendingDefaultRow)
@@ -528,6 +567,10 @@ export function createModelPanel(React, uiDeps = {}) {
     const inheritedSelection = keyOf(info?.global) ? info.global : !defaultBaseline ? effective : null
     const draftTarget = currentSelection || inheritedSelection
     const draftIssue = modelCredentialIssue(info, draftTarget)
+    const rejection = rejected.get(draftTarget?.provider)
+    React.useEffect(() => {
+      onRejectionChange?.(Boolean(rejection))
+    }, [rejection, onRejectionChange])
     const effectiveIssue = modelCredentialIssue(info, effective)
     const effectiveKey = keyOf(effective)
     const effectiveCapability = catalog.list.find((item) => keyOf(item) === effectiveKey) || null
@@ -991,11 +1034,19 @@ export function createModelPanel(React, uiDeps = {}) {
         requestGeneration,
       )
       const fingerprint = requestOwner.fingerprint
+      const record = { provider: target.provider, model: target.model, effort: testedEffort, fingerprint }
+      const reportFailure = result => {
+        const failure = testFeedback(result, target.provider)
+        const feedback = { ...record, ...failure, checkedAt: Date.now() }
+        setTestState(feedback)
+        if (failure.credential) setRejected(previous => new Map(previous).set(target.provider, feedback))
+      }
+      setError('')
       setBusy('test')
       setTestingFingerprint(fingerprint)
       setTestState({
         tone: 'info',
-        label: '模型连通测试中（会真实请求模型，可能消耗额度；不验证思考强度）',
+        label: '正在等待模型响应…',
         provider: target.provider,
         model: target.model,
         fingerprint,
@@ -1010,43 +1061,22 @@ export function createModelPanel(React, uiDeps = {}) {
         })
         if (!isCurrentModelTestOwner(requestOwner, testRequestGeneration.current)) return
         const value = payloadOf(result)
-        const outcome = outcomeOf(result)
-        if (outcomeOf(result).kind === 'ok' && value?.ok !== false) {
+        if (value?.ok === true) {
+          setRejected(previous => {
+            const next = new Map(previous)
+            next.delete(target.provider)
+            return next
+          })
           setTestState({
-            tone: 'good',
-            label: `模型连通通过 · ${Number(value.ms) ? `${Number(value.ms)} ms` : '时延未知'}`,
-            provider: target.provider,
-            model: target.model,
-            effort: testedEffort,
-            fingerprint,
-            checkedAt: Date.now(),
-            text: String(value.text || ''),
+            ...record, tone: 'good', checkedAt: Date.now(),
+            label: '连接成功' + (Number(value.ms) > 0 ? ' · ' + Number(value.ms) + ' ms' : ''),
           })
         } else {
-          setTestState({
-            tone: outcome.mayHaveCommitted ? 'stale' : 'bad',
-            label: outcome.mayHaveCommitted ? '模型连通测试结果待确认' : '模型连通测试失败',
-            provider: target.provider,
-            model: target.model,
-            effort: testedEffort,
-            fingerprint,
-            checkedAt: Date.now(),
-            message: `${value?.message || messageOf(result, '模型测试失败')}`
-              + (outcome.mayHaveCommitted ? '。请求结果可能已在服务端产生，不自动重放。' : ''),
-          })
+          reportFailure(result)
         }
       } catch (testError) {
         if (!isCurrentModelTestOwner(requestOwner, testRequestGeneration.current)) return
-        setTestState({
-          tone: 'bad',
-          label: '模型连通测试失败',
-          provider: target.provider,
-          model: target.model,
-          effort: testedEffort,
-          fingerprint,
-          checkedAt: Date.now(),
-          message: String(testError?.message || testError),
-        })
+        reportFailure({ kind: 'unavailable', message: testError?.message, code: testError?.code })
       } finally {
         if (isCurrentModelTestOwner(requestOwner, testRequestGeneration.current)) {
           setBusy((current) => current === 'test' ? '' : current)
@@ -1183,6 +1213,7 @@ export function createModelPanel(React, uiDeps = {}) {
       if (!keyOf(draftTarget)) {
         return { ok: false, message: '请先配置供应商并选择模型，或暂时跳过这一步。' }
       }
+      if (rejection) return { ok: false, message: '当前供应商验证失败。请更新凭据、改选供应商，或暂时跳过这一步。' }
       if (draftIssue) return { ok: false, message: draftIssue }
       if (!defaultDirty) return { ok: true }
       const saved = await saveDefault()
@@ -1280,9 +1311,21 @@ export function createModelPanel(React, uiDeps = {}) {
 
     const exceptions = Object.entries(info?.byChat || {})
       .filter(([, value]) => value?.provider && value?.model)
-    const currentTestState = testState?.fingerprint === currentTargetFingerprint
-      ? testState
-      : null
+    const currentTestState = testState?.fingerprint === currentTargetFingerprint ? testState : rejection
+    const provider = draftTarget?.provider
+    const credential = modelCredentialStatus(info, provider)
+    const canOpen = typeof services?.navigation?.openModelSettings === 'function'
+    const credentialHint = provider === 'deepseek-official' || provider === 'deepseek-account'
+      ? '用 API Key 选「DeepSeek 官方 API」，用账号登录选「DeepSeek 账号」。'
+      : '在供应商设置中填写服务地址和凭据，再选择模型。'
+    const showFeedback = feedback => feedback && h('div', { className: 'rpp-model-feedback' },
+      feedback.message
+        ? h(Notice, { tone: feedback.tone, title: feedback.label },
+            h('div', null, feedback.message),
+            feedback.requestId && h('span', { className: 'rpp-note' }, '请求编号 ' + feedback.requestId),
+            feedback.credential && canOpen && !compact && h('div', { style: { marginTop: 8 } },
+              h(Button, { disabled: Boolean(busy), onClick: openSettings }, '前往供应商设置')))
+        : h('div', { role: 'status' }, h(Status, { tone: feedback.tone }, feedback.label)))
     const modelReadIssue = modelRead.status === 'error' || modelRead.status === 'incomplete'
       ? modelRead
       : null
@@ -1306,13 +1349,20 @@ export function createModelPanel(React, uiDeps = {}) {
                 }, '重新读取模型设置'))))
         : null,
       error ? h(Notice, { tone: 'bad', title: '模型设置需要处理' }, error) : null,
-      compact
-        ? h('div', { className: 'rpp-row-between' },
-          typeof services?.navigation?.openModelSettings === 'function'
-            ? h(Button, { onClick: openSettings, disabled: Boolean(busy) }, '打开供应商与凭据设置')
-            : h(Status, { tone: 'unknown' }, 'DSH 模型设置入口暂不可用'),
-          h(Button, { icon: 'refresh', busy: loadBusy, disabled: Boolean(busy), onClick: reload }, '重新读取目录'))
-        : null,
+      compact && h('div', { className: 'rpp-provider-row' },
+        h('div', null,
+          h('div', { className: 'rpp-row' },
+            h('strong', null, provider ? providerLabel(provider) : '模型供应商'),
+            loadBusy ? h(Status, { tone: 'info' }, '正在更新')
+              : rejection ? h(Status, { tone: rejection.tone }, '需要验证')
+                : credential === 'configured'
+                  ? h(Status, { tone: 'info' }, provider === 'deepseek-official' ? '已检测到密钥' : '已检测到登录凭据')
+                  : null),
+          !draftIssue && !rejection && h('div', { className: 'rpp-note' }, credentialHint)),
+        canOpen
+          ? h(Button, { icon: 'settings', onClick: openSettings, disabled: Boolean(busy) },
+              rejection ? '更新供应商凭据' : '打开供应商与凭据设置')
+          : h(Status, { tone: 'unknown' }, '请从系统设置打开模型页')),
       !compact ? h(Section, {
         index: '01',
         title: '当前生效值',
@@ -1346,22 +1396,21 @@ export function createModelPanel(React, uiDeps = {}) {
             effectiveCapability
               ? h(Status, { tone: 'info' }, effortHint(effectiveCapability))
               : h(Status, { tone: 'unknown' }, '能力信息暂未读取'))) : null,
-      h(Section, {
-        index: compact ? '' : '02',
+      h(compact ? React.Fragment : Section, compact ? {} : {
+        index: '02',
         title: '默认模型与思考强度',
-        description: compact
-          ? '关闭供应商设置后自动更新目录。点击“下一步”会保存当前选择，不会自动调用模型。'
-          : '仅保存 Roost 选择。关闭 DSH 供应商设置后会自动更新目录。',
+        description: '保存后由 Roost 使用。关闭供应商设置后会自动更新模型列表。',
       },
-        h('div', { className: 'rpp-surface rpp-card rpp-stack' },
+        h('div', { className: compact ? 'rpp-stack' : 'rpp-surface rpp-card rpp-stack' },
           draftIssue
             ? h(Notice, { tone: 'warn', title: '请先配置模型凭据' }, draftIssue)
             : null,
-          catalog.error
-            ? h(Notice, { tone: 'warn', title: '模型目录暂不可用' }, catalog.error)
+          catalog.error && !(compact && draftIssue)
+            ? h(Notice, { tone: 'warn', title: '模型列表暂不可用' },
+                compact ? '请检查供应商设置。若模型未列出，可在下方手动填写。' : catalog.error)
             : null,
           h('div', { className: 'rpp-grid' },
-            h(Field, { label: '默认模型', hint: '使用 API Key 时请选择标有“DeepSeek 官方 API”的模型。' },
+            h(Field, { label: '默认模型', hint: compact ? '' : '使用 API Key 时请选择标有“DeepSeek 官方 API”的模型。' },
               h('select', {
                 className: 'rpp-select',
                 value: selectionValue,
@@ -1378,11 +1427,11 @@ export function createModelPanel(React, uiDeps = {}) {
                 key: item.value || 'none',
                 value: item.value,
               }, item.label)))),
-            h(Field, { label: '思考强度', hint: currentSelection ? effortHint(currentCapability) : '跟随 DSH 时沿用其默认值。' },
+            h(Field, { label: '思考强度', hint: compact ? '' : currentSelection ? effortHint(currentCapability) : '跟随 DSH 时沿用其默认值。' },
               h('select', {
                 className: 'rpp-select',
                 value: effortValue,
-                disabled: defaultEditDisabled || !currentSelection,
+                disabled: defaultEditDisabled || !currentSelection || (compact && !efforts.length && !effortValue),
                 onChange: (event) => setEffortValue(event.target.value),
               },
                 h('option', { value: '' }, '使用默认值'),
@@ -1422,30 +1471,19 @@ export function createModelPanel(React, uiDeps = {}) {
             h(Button, {
               busy: busy === 'test' && testingFingerprint === currentTargetFingerprint,
               disabled: Boolean(busy) || Boolean(draftIssue) || !keyOf(draftTarget) || loadBusy,
-              title: '会真实请求模型，可能消耗少量额度；只验证连通，不验证思考强度',
+              title: '发送一次真实模型请求，可能计费。仅测试连接。',
               onClick: () => testSelection(null, effortValue || inheritedEffort),
-            }, '连通测试当前模型（可能计费）')),
-          h('div', { className: 'rpp-row' },
-            saveState || !compact
-              ? h(Status, { tone: saveState?.tone || 'unknown' }, saveState?.label || '保存状态未变化')
-              : null,
-            currentTestState
-              ? h(Status, {
-                  tone: currentTestState.tone,
-                }, currentTestState.label)
-              : testState
-                ? h(Status, { tone: 'info' },
-                    `另一模型已测试：${testState.provider} / ${testState.model} · ${testState.label}`)
-              : h(Status, { tone: 'unknown' }, '最近未测试')),
-          currentTestState?.message
-            ? h('div', { className: 'rpp-error' }, currentTestState.message)
-            : null,
-          testState?.checkedAt
-            ? h('div', { className: 'rpp-note' },
-                `来源：模型连通测试 · ${testState.provider} / ${testState.model}`
-                + ` · 测试时思考强度 ${testState.effort || '未指定'}`
-                + ` · ${formatterDate(testState.checkedAt)}`)
-            : null)),
+            }, compact ? '测试连接' : '连通测试当前模型（可能计费）'),
+            compact && h('span', { className: 'rpp-note rpp-test-cost' },
+              rejection ? '每次测试会发送一次模型请求，可能计费。' : '测试可选，会发送一次模型请求，可能计费。')),
+          showFeedback(currentTestState),
+          compact && h('div', { className: 'rpp-row-between rpp-model-refresh' },
+            h('span', { className: 'rpp-note' }, '关闭供应商设置后，模型列表会自动更新。'),
+            h(Button, { icon: 'refresh', variant: 'quiet', busy: loadBusy, disabled: Boolean(busy), onClick: reload }, '重新读取目录')),
+          (saveState || !compact) && h('div', { className: 'rpp-row' },
+            h(Status, { tone: saveState?.tone || 'unknown' }, saveState?.label || '保存状态未变化')),
+          !compact && testState?.checkedAt && h('div', { className: 'rpp-note' },
+            '上次测试 · ' + providerLabel(testState.provider) + ' / ' + testState.model + ' · ' + formatterDate(testState.checkedAt)))),
       !compact ? h(Section, {
         index: '03',
         title: '用途模型',
@@ -1564,12 +1602,12 @@ export function createModelPanel(React, uiDeps = {}) {
         title: '可用模型与测试',
         description: '目录失败时可手填受校验的供应商和模型名称；测试只在用户点击后执行，并与目标、思考强度和能力目录版本绑定。',
       },
-        compact ? h('summary', { className: 'rpp-note' }, '目录缺少目标时手填模型') : null,
+        compact ? h('summary', null, '列表里没有想用的模型？手动填写') : null,
         h('div', { className: 'rpp-surface rpp-card rpp-stack' },
           h('div', { className: 'rpp-grid' },
             h(Field, {
               label: '手填供应商',
-              hint: '仅在模型目录缺失该目标时使用；允许 Unicode 名称。',
+              hint: '使用供应商 ID，例如 deepseek-official。请勿填写密钥。',
             },
               h('input', {
                 className: 'rpp-input rpp-code',
@@ -1584,7 +1622,7 @@ export function createModelPanel(React, uiDeps = {}) {
               })),
             h(Field, {
               label: '手填模型名称',
-              hint: '支持中文、中括号和其他正常模型名称；不能包含空白或控制字符。',
+              hint: '填写供应商提供的模型 ID，不能包含空格。',
             },
               h('input', {
                 className: 'rpp-input rpp-code',
@@ -1670,10 +1708,7 @@ export function createModelPanel(React, uiDeps = {}) {
                     ? h('div', {
                         'data-model-row-feedback': 'test',
                         style: { flex: '1 0 100%' },
-                      },
-                        h('div', { className: 'rpp-stack' },
-                          h(Status, { tone: relatedTest.tone }, relatedTest.label),
-                          relatedTest.message ? h('div', { className: 'rpp-error' }, relatedTest.message) : null))
+                      }, showFeedback(relatedTest))
                     : null,
                   rowDefaultState
                     ? h('div', {

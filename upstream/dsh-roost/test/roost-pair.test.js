@@ -251,6 +251,36 @@ test('关掉：Roost 面板连不上也要把本地开关关掉（否则本地�
   assert.equal(saved.roostHost.enabled, false);
 });
 
+test('直连只使用本机已确认的端口，其他订阅方在线不代表桌面已收到消息', async t => {
+  const { createServer } = await import('node:http');
+  let calls = 0;
+  const server = createServer((req, res) => {
+    calls++;
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(req.url === '/health' ? { connections: 2 } : { ok: true, data: { pong: 1 } }));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  let endpoint = '';
+  let subscribed = false;
+  const pairing = createPairing({
+    setup: fakeSetup({ host: { cfg: { enabled: true, tokenSet: true } } }),
+    cfgOf: () => ({ roostHost: { enabled: true, url: 'http://127.0.0.1:1', token: 'fixture' } }),
+    directUrl: () => endpoint, subscribed: () => subscribed, setCfg() { assert.fail('unexpected write'); },
+  });
+  await assert.rejects(pairing.test(), /尚未接通/);
+  assert.equal(calls, 0);
+  endpoint = 'http://127.0.0.1:' + server.address().port;
+  assert.equal((await pairing.inspect()).step, 'not-subscribed');
+  assert.equal((await pairing.test()).stream.ok, false);
+  subscribed = true;
+  const active = await pairing.inspect();
+  assert.equal(active.step, 'ready');
+  assert.equal(active.self.url, endpoint);
+  assert.equal(active.self.subscribed, true);
+  assert.equal((await pairing.test()).stream.ok, true);
+});
+
 test('测一下：地址能连上就报往返耗时', async () => {
   const { createServer } = await import('node:http');
   const srv = createServer((req, res) => {

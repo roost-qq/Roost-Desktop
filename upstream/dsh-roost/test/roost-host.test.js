@@ -322,6 +322,156 @@ test('事件处理抛错不能把流带崩（后面还有消息要收）', async
 
 /* ---------------- 跨连接重复投递：同一帧只派一次 ---------------- */
 
+const eventFrame = (seq, content) => ({ type: 'event', seq, event: 'message', data: { content } });
+const eventBlock = (...frames) => new TextEncoder().encode(frames.map(f => 'data: ' + JSON.stringify(f) + '\n\n').join(''));
+
+test('SSE：先探活再读取本机地址，只有当前连接收到 welcome 才算已订阅', async (t) => {
+  let url = '';
+  const streams = [];
+  const host = createRoostHost({
+    transport: 'sse', baseUrl: () => url,
+    canConnect: async () => {
+      url = 'http://127.0.0.1:' + (6810 + streams.length);
+      return true;
+    },
+    fetchImpl: async endpoint => new Response(new ReadableStream({
+      start(controller) { streams.push({ endpoint, controller }); },
+    })),
+  });
+  t.after(() => host.stop());
+  assert.equal(host.subscribed, false);
+  host.start();
+  await waitFor(() => streams.length === 1 && host.connected);
+  assert.equal(streams[0].endpoint, 'http://127.0.0.1:6810/events?since=0');
+  assert.equal(host.subscribed, false, '仅返回 HTTP 200 不能当作握手成功');
+  streams[0].controller.enqueue(eventBlock({ type: 'welcome', seq: 8 }));
+  await waitFor(() => host.subscribed);
+  streams[0].controller.close();
+  await waitFor(() => host.status().state === 'reconnecting');
+  assert.equal(host.subscribed, false);
+  await waitFor(() => streams.length === 2 && host.connected);
+  assert.equal(streams[1].endpoint, 'http://127.0.0.1:6811/events?since=8');
+  assert.equal(host.subscribed, false, '重连不能沿用旧握手');
+  streams[1].controller.enqueue(eventBlock({ type: 'welcome', seq: 8 }));
+  await waitFor(() => host.subscribed);
+  host.stop();
+  assert.equal(host.subscribed, false);
+  streams[1].controller.close();
+});
+
+test('SSE：框架重启后 welcome 水位回退，新实例重用旧序号仍投递，过期流不能抬高水位', async (t) => {
+  const streams = [];
+  const seen = [];
+  const host = createRoostHost({
+    baseUrl: 'http://fixture.invalid', transport: 'sse',
+    fetchImpl: async url => new Response(new ReadableStream({
+      start(controller) { streams.push({ url, controller }); },
+    })),
+    onMessage: data => seen.push(data.content),
+  });
+  t.after(() => host.stop());
+  host.start();
+  streams[0].controller.enqueue(eventBlock({ type: 'welcome', seq: 0 }, eventFrame(1, '旧一'), eventFrame(9, '旧九')));
+  await waitFor(() => seen.length === 2);
+  host.stop();
+  host.start();
+  assert.match(streams[1].url, /since=9$/);
+  streams[1].controller.enqueue(eventBlock({ type: 'welcome', seq: 0 }, eventFrame(1, '新一'), eventFrame(1, '重投')));
+  await waitFor(() => host.status().frames === 6);
+  streams[0].controller.enqueue(eventBlock({ type: 'welcome', seq: 90 }, eventFrame(91, '迟到')));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(host.subscribed, true);
+  assert.equal(host.status().seq, 1);
+  assert.deepEqual(seen, ['旧一', '旧九', '新一']);
+  host.stop();
+  host.start();
+  assert.match(streams[2].url, /since=1$/);
+  streams[1].controller.close();
+  streams[2].controller.close();
+});
+
+test('SSE：过期的探活和请求即使晚于新连接成功，也不能重新订阅或派发旧帧', async (t) => {
+  const probe = Promise.withResolvers();
+  const response = Promise.withResolvers();
+  let probes = 0;
+  let requests = 0;
+  let cancelled = false;
+  const host = createRoostHost({
+    baseUrl: 'http://fixture.invalid', transport: 'sse',
+    canConnect: () => ++probes === 1 ? probe.promise : true,
+    fetchImpl: () => ++requests === 1 ? response.promise : new Response(new ReadableStream({
+      start(controller) { controller.enqueue(eventBlock({ type: 'welcome', seq: 2 })); },
+    })),
+  });
+  t.after(() => host.stop());
+  host.start();
+  host.stop();
+  host.start();
+  await waitFor(() => requests === 1);
+  host.stop();
+  host.start();
+  await waitFor(() => host.status().seq === 2);
+  probe.resolve(true);
+  response.resolve(new Response(new ReadableStream({
+    start(controller) { controller.enqueue(eventBlock({ type: 'welcome', seq: 22 })); },
+    cancel() { cancelled = true; },
+  })));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(cancelled, true);
+  assert.equal(requests, 2);
+  assert.equal(host.status().frames, 1);
+  assert.equal(host.status().seq, 2);
+});
+
+test('WS：同一实例重连保留乱序去重，切换实例或机器人后等序号可复用，旧 socket 不能干扰', async (t) => {
+  const WS = fakeWsClass();
+  const seen = [];
+  const host = createRoostHost({
+    baseUrl: 'http://fixture.invalid', transport: 'ws', loadWs: async () => WS,
+    onMessage: data => seen.push(data.content),
+  });
+  t.after(() => host.stop());
+  const connect = async (instanceId, appId, seq) => {
+    const index = WS.made.length;
+    host.start();
+    await waitFor(() => WS.made[index]?.sent.length);
+    assert.equal(host.subscribed, false, '发出 hello 时仍在等本轮 welcome');
+    const send = frame => WS.made[index].handlers.message(JSON.stringify(frame));
+    send({ type: 'welcome', seq, instanceId, bot: { id: 'main', appId } });
+    assert.equal(host.subscribed, true);
+    return send;
+  };
+  const first = await connect('a', 'bot1', 0);
+  first(eventFrame(4, '旧四'));
+  const old = WS.made[0];
+  old.close = () => {}; // stop 后，旧连接的事件和 close 回调仍可能迟到。
+  host.stop();
+  const same = await connect('a', 'bot1', 4);
+  old.handlers.open();
+  first({ type: 'welcome', seq: 0 });
+  first(eventFrame(5, '迟到'));
+  old.handlers.close();
+  assert.equal(host.subscribed, true, '旧 socket 的 close 不得清除本轮订阅');
+  assert.equal(old.sent.length, 1);
+  same(eventFrame(4, '重投'));
+  same(eventFrame(3, '补拉三'));
+  same(eventFrame(5, '新五'));
+  host.stop();
+  assert.equal(host.subscribed, false);
+  assert.ok(WS.made[1].closes > 0);
+  const restart = await connect('b', 'bot1', 5);
+  restart(eventFrame(5, '新实例五'));
+  host.stop();
+  const switched = await connect('b', 'bot2', 5);
+  switched(eventFrame(5, '新账号五'));
+  host.stop();
+  const legacy = await connect(undefined, 'bot2', 0);
+  legacy(eventFrame(5, '旧版重启五'));
+  WS.made.at(-1).close();
+  assert.equal(host.subscribed, false, 'WS 已断开时应立即清除订阅状态');
+  assert.deepEqual(seen, ['旧四', '补拉三', '新五', '新实例五', '新账号五', '旧版重启五']);
+});
+
 test('事件：同一 seq 从两条连接各投一份，下游只收到一次', async (t) => {
   const base = await withFake(t, (req, res) => {
     res.writeHead(200, { 'content-type': 'text/event-stream' });

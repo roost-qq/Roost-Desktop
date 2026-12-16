@@ -1,5 +1,5 @@
 import { createUi, formatterDate, messageOf, outcomeOf, payloadOf } from './ui.js'
-import { createConnectionPanels } from './connection-panels.js'
+import { createConnectionPanels, createQqService } from './connection-panels.js'
 
 export const CONNECTION_PAGES = Object.freeze([
   Object.freeze({ id: 'overview', label: '连接概览' }),
@@ -139,6 +139,127 @@ export function createConnectionView(React, uiDeps = {}) {
         '启动或停止后请以重新读取的状态为准；结果超时会保留“待确认”，不会自动重试。'))
   }
 
+  function RegistrationPanel({ services, onPair, onManage }) {
+    const { api, requestScope, dirtyForms } = services
+    const service = React.useMemo(() => createQqService(api, 'connections:registration'), [api])
+    const [view, setView] = React.useState({ phase: 'reading' })
+    const generation = React.useRef(0)
+    const accountKey = 'connections:registration:account'
+
+    // Open the page read-only. A default bot without an AppID ships with
+    // Roost, so the mere presence of a 'main' entry does not imply setup.
+    const inspect = React.useCallback(async ({ savedId = '', start = false, restartMissing = false } = {}) => {
+      const current = ++generation.current
+      const cancelled = () => current !== generation.current
+      const show = (phase, extra) => {
+        if (!cancelled()) setView({ phase, savedId, ...extra })
+      }
+      show(savedId ? 'checking' : 'reading')
+      let state = await service.read()
+      if (cancelled()) return
+      if (state.kind === 'stopped' && start) {
+        show('starting')
+        state = (await service.startAndCheck(cancelled)).readback
+        if (cancelled()) return
+      }
+      if (state.kind === 'uninstalled') return show('uninstalled')
+      if (state.kind !== 'running' && state.kind !== 'stopped') return show('unavailable')
+      const bots = state.value.bots
+      const main = Array.isArray(bots) && bots.find(bot => bot?.id === 'main')
+      const expected = savedId || String(main?.appId || '').trim()
+      const stopped = state.kind === 'stopped'
+      if (!expected) return show('form', { stopped })
+      if (stopped) return show(start ? 'startFailed' : 'stopped')
+      // A still-running process may be serving the previous credentials.
+      if (restartMissing) return show('restart')
+      show('checking')
+      let result = 'unavailable'
+      const attempts = savedId || start ? 5 : 1
+      for (let attempt = 0; attempt < attempts; attempt++) {
+        if (attempt) await new Promise(resolve => setTimeout(resolve, 1200))
+        if (cancelled()) return
+        let value
+        try {
+          value = payloadOf(await api.get('/account/bots', { key: accountKey, timeoutMs: 4000 }))
+        } catch {}
+        if (cancelled()) return
+        if (!Array.isArray(value?.bots) || value.stale || value.ok === false) {
+          result = 'unavailable'
+          continue
+        }
+        const bot = value.bots.find(item => item?.id === 'main')
+        if (String(bot?.appId || '').trim() !== expected) {
+          result = 'mismatch'
+          continue
+        }
+        if (bot.online === true || (bot.online == null && bot.state === 'online')) return show('online')
+        result = 'offline'
+      }
+      show(result)
+    }, [api, service])
+
+    React.useEffect(() => {
+      void inspect()
+      return () => {
+        generation.current++
+        requestScope?.cancel?.(service.readKey)
+        requestScope?.cancel?.(accountKey)
+      }
+    }, [inspect, service, requestScope])
+
+    const { phase, savedId } = view
+    if (phase === 'form') {
+      return h(panels.RegistrationFlow, {
+        api, requestScope, dirtyForms, service, onManage,
+        stopped: view.stopped, replacing: view.replacing,
+        onCancel: view.replacing ? () => inspect() : null,
+        onSaved: (result, appId, startAfterSave) => inspect({
+          savedId: appId,
+          start: startAfterSave && result.restarted === false,
+          restartMissing: !startAfterSave && result.restarted === false,
+        }),
+      })
+    }
+
+    const [title, detail] = {
+      reading: ['正在检查本机配置', '已有机器人可以直接继续。'],
+      starting: ['正在启动 Roost', '启动后会自动检查机器人是否在线。'],
+      checking: [savedId ? '正在连接 QQ' : '正在检查机器人是否在线', '请稍候，无需重复接入。'],
+      uninstalled: ['尚未安装 Roost', '请先在服务管理中确认安装情况，再回来接入机器人。'],
+      unavailable: ['暂时无法确认机器人状态', '请检查 Roost 服务是否正常，再重新检查。'],
+      stopped: ['Roost 服务未运行', '本机已保存机器人凭证。启动服务后会自动检查在线状态。'],
+      startFailed: ['暂时无法确认服务已启动', '凭证已保存。请先重新检查服务状态，无需重复提交。'],
+      restart: ['需要重启 Roost', '新凭证可能尚未生效。请前往服务管理，停止再启动 Roost 后返回这里。'],
+      mismatch: ['服务尚未加载当前机器人', '请在服务管理中重启 Roost，再检查账号状态。'],
+      offline: ['机器人暂未在线', '连接 QQ 可能需要一点时间。稍后重新检查，若仍离线，请核对网络和机器人凭证。'],
+      online: ['QQ 机器人已在线', '可以继续配置直连，主人可稍后绑定。请在 QQ 里发送一条消息验证实际收发。'],
+    }[phase]
+    const pending = ['reading', 'starting', 'checking'].includes(phase)
+    const online = phase === 'online'
+    const canChange = online || ['offline', 'stopped', 'mismatch'].includes(phase)
+    return h('div', { className: 'rpp-surface rpp-card rpp-stack' },
+      h('div', { role: 'status', className: 'rpp-stack' },
+        h('div', { className: 'rpp-card-title' },
+          h('strong', null, pending && h('span', { className: 'rpp-spinner' }), title),
+          (savedId || online || phase === 'offline') && h(Status, { tone: 'good' }, '凭证已保存')),
+        h('div', { className: 'rpp-registration-copy' }, detail)),
+      !pending && h('div', { className: 'rpp-row' },
+        online && h(Button, { variant: 'primary', trailingIcon: 'arrow', onClick: onPair }, '前往直连与主人'),
+        phase === 'stopped' && h(Button, {
+          variant: 'primary', onClick: () => inspect({ savedId, start: true }),
+        }, '启动并检查'),
+        phase !== 'stopped' && phase !== 'restart' && h(Button, {
+          variant: online || phase === 'uninstalled' ? 'secondary' : 'primary',
+          icon: 'refresh', onClick: () => inspect({ savedId }),
+        }, '重新检查'),
+        !online && h(Button, {
+          variant: ['restart', 'uninstalled'].includes(phase) ? 'primary' : 'secondary', onClick: onManage,
+        }, '前往服务管理'),
+        canChange && h(Button, {
+          variant: 'quiet', onClick: () => setView({ phase: 'form', stopped: phase === 'stopped', replacing: true }),
+        }, '更换机器人凭证')))
+  }
+
   function ConnectionPanel({ panelId, section, route, navigate, services, legacy }) {
     const page = CONNECTION_PAGES.some((item) => item.id === route?.page)
       ? route.page
@@ -150,14 +271,13 @@ export function createConnectionView(React, uiDeps = {}) {
     })
     const body = page === 'registration'
       ? h(Section, {
-          index: '01',
-          title: '真实账号注册',
-          description: '选择宿主提供的接入方式；扫码或手动录入的凭据都会保存到现有机器人配置。',
+          title: '接入 QQ 机器人',
+          description: '这里连接的是 QQ 官方机器人，无需输入个人 QQ 密码。',
         },
-        h(panels.RegistrationFlow, {
-          api: services?.api,
-          requestScope: services?.requestScope,
-          dirtyForms: services?.dirtyForms,
+        h(RegistrationPanel, {
+          services,
+          onPair: () => setPage('pairing'),
+          onManage: () => setPage('management'),
         }))
       : page === 'pairing'
         ? h(Section, {
@@ -203,9 +323,9 @@ export function createConnectionView(React, uiDeps = {}) {
                   h('article', { className: 'rpp-card rpp-surface' },
                     h('h3', null, '接下来做什么'),
                     h('p', { className: 'rpp-note' },
-                      '先注册机器人凭据，再检查账号在线；然后绑定主人并配置直连。'),
+                      '扫码创建机器人，或用已有凭证接入。机器人在线后即可配置直连，主人可稍后绑定。'),
                     h('div', { className: 'rpp-row' },
-                      h(Button, { variant: 'primary', onClick: () => setPage('registration') }, '注册账号'),
+                      h(Button, { variant: 'primary', onClick: () => setPage('registration') }, '接入 QQ 机器人'),
                       h(Button, { onClick: () => setPage('pairing') }, '配置直连')))
                 )),
               h(Section, {
@@ -228,11 +348,10 @@ export function createConnectionView(React, uiDeps = {}) {
 
     return h(Page, {
       title: '连接',
-      description: '管理 QQ 账号、主人、直连和桌面服务生命周期。注册成功、账号在线、协议自测与真实消息发送是四种独立状态。',
-      actions: h(Button, {
-        variant: page === 'registration' ? 'primary' : 'secondary',
+      description: '接入 QQ 机器人，配置直连和主人，管理 Roost 服务。',
+      actions: page !== 'registration' && h(Button, {
         onClick: () => setPage('registration'),
-      }, '注册 / 重新接入'),
+      }, '接入机器人'),
     },
       h(Tabs, {
         items: CONNECTION_PAGES,
@@ -241,7 +360,7 @@ export function createConnectionView(React, uiDeps = {}) {
         label: '连接页内导航',
       }),
       h('div', { style: { marginTop: 14 } }, body),
-      h('div', { className: 'rpp-footer-note' },
+      page !== 'registration' && h('div', { className: 'rpp-footer-note' },
         `页面刷新于 ${formatDate(Date.now())}。每张状态卡片分别显示来源和自己的检查时间。`))
   }
 

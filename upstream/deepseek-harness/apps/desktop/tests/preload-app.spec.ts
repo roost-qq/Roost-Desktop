@@ -82,6 +82,20 @@ it.each(['dsh-app://roost/', 'dsh-app://shell/plugin-manager.html', 'dsh-app://o
   expect(electron.ipcRenderer.on.mock.calls.some(([channel]) => channel === DESKTOP_IPC.browserOpenRequested)).toBe(false)
 })
 
+it('only forwards a boolean startup change during a user gesture', async () => {
+  vi.stubGlobal('location', new URL('dsh-app://app/'))
+  const userActivation = { isActive: false }
+  vi.stubGlobal('navigator', { userActivation })
+  await import('../src/preload-app.ts')
+  const api = electron.contextBridge.exposeInMainWorld.mock.calls.find(([name]) => name === 'dshDesktop')?.[1] as DshDesktopProductApi
+  await expect(api.loginItem.set(true)).rejects.toThrow('user interaction')
+  userActivation.isActive = true
+  await expect(api.loginItem.set('true' as unknown as boolean)).rejects.toThrow('user interaction')
+  await api.loginItem.get()
+  await api.loginItem.set(true)
+  expect(electron.ipcRenderer.invoke.mock.calls).toEqual([[DESKTOP_IPC.loginItemGet], [DESKTOP_IPC.loginItemSet, true]])
+})
+
 it('reads the local machine description only from the application main frame', async () => {
   const description = 'platform=darwin; os=15.6; app_arch=arm64; cpu=Apple M4; memory_gib=32.0'
   vi.stubGlobal('location', new URL('dsh-app://app/index.html'))

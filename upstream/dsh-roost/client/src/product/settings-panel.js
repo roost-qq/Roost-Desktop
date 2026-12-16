@@ -107,6 +107,78 @@ export function createSettingsPanel(React, uiDeps = {}) {
   } = ui
   const h = React.createElement
 
+  function LoginItem({ bridge, metadata }) {
+    const [state, setState] = React.useState(bridge ? 'loading' : 'unsupported')
+    const [saving, setSaving] = React.useState(false)
+    const [error, setError] = React.useState('')
+    const request = React.useRef(0)
+    const writing = React.useRef(false)
+
+    const sync = React.useCallback(async (enabled) => {
+      if (writing.current) return
+      const id = ++request.current
+      const write = typeof enabled === 'boolean'
+      writing.current = write
+      if (write) setSaving(true)
+      try {
+        if (!bridge) {
+          const desktop = await metadata?.read?.()
+          if (id === request.current) setState(desktop ? 'upgrade' : 'unsupported')
+          return
+        }
+        const next = write ? await bridge.set(enabled) : await bridge.get()
+        if (id !== request.current) return
+        if (!['on', 'off', 'blocked', 'conflict', 'unsupported'].includes(next)) {
+          throw new Error('Unknown login item state')
+        }
+        setState(next)
+        setError(write && next !== (enabled ? 'on' : 'off') && (next === 'on' || next === 'off')
+          ? '更改未生效，已显示 Windows 中的实际状态。请检查系统权限后重试。' : '')
+      } catch {
+        if (id !== request.current) return
+        setState('unknown')
+        setError(write ? '无法确认更改是否生效，请重新读取启动状态。' : '无法读取 Windows 启动状态，请重试。')
+      } finally {
+        if (id === request.current) {
+          writing.current = false
+          setSaving(false)
+        }
+      }
+    }, [bridge, metadata])
+
+    React.useEffect(() => {
+      const refresh = () => void sync()
+      refresh()
+      if (bridge) window.addEventListener('focus', refresh)
+      return () => {
+        request.current++
+        writing.current = false
+        if (bridge) window.removeEventListener('focus', refresh)
+      }
+    }, [bridge, sync])
+
+    if (state === 'unsupported') return null
+    const on = state === 'on'
+    const details = {
+      loading: '正在读取 Windows 启动状态…',
+      blocked: 'Windows 已禁用此启动项。可在「设置 → 应用 → 启动」中重新启用 Roost Desktop。',
+      conflict: '检测到其他启动配置。请在 Windows「设置 → 应用 → 启动」中检查 Roost Desktop。',
+      upgrade: '请安装 0.3.0-beta.2 或更高版本的桌面版，单独更新内核无法开启此功能。',
+    }
+    return h('div', { className: 'rpp-surface rpp-card rpp-login-item' },
+      h('div', null,
+        h('h3', null, '开机自启动'),
+        h('div', { className: 'rpp-note', 'aria-live': 'polite' },
+          error || details[state] || '登录 Windows 后在系统托盘运行，不弹出主窗口。')),
+      (on || state === 'off') && h('button', {
+        type: 'button', role: 'switch', className: 'rpp-login-toggle',
+        'aria-label': '开机自启动', 'aria-checked': on, 'aria-disabled': saving, 'aria-busy': saving,
+        onClick: () => void sync(!on),
+      }, saving ? '保存中' : on ? '已开启' : '已关闭', h('span', { 'aria-hidden': true })),
+      state === 'blocked' && h(Button, { busy: saving, onClick: () => void sync(false) }, '移除启动项'),
+      state === 'unknown' && h(Button, { onClick: () => void sync() }, '重新读取'))
+  }
+
   function LegacyCapabilityIndex({ navigate }) {
     const groups = Object.entries(PRODUCT_LEGACY_TAB_MAP).reduce((result, [id, target]) => {
       const section = target.section || 'settings'
@@ -183,7 +255,7 @@ export function createSettingsPanel(React, uiDeps = {}) {
         h('div', { className: 'rpp-row rpp-note' },
           h(Status, { tone: 'info' }, `分类：${selectedEntry ? legacyEntryLabel(selectedEntry) : '扩展'}`),
           h('span', null, '保存后会读回当前设置，失败时保留页面中的修改。')),
-        h('div', { style: { marginTop: 12 } },
+        h('div', { className: 'rpp-settings-legacy' },
           h(legacy.LegacyPage, {
             tab: legacyTab,
             subHint: selectedEntry?.subHint || route?.subHint,
@@ -212,6 +284,7 @@ export function createSettingsPanel(React, uiDeps = {}) {
         onChange: openPage,
         label: '设置页内导航',
       }),
+      h(LoginItem, { bridge: services?.desktopLoginItem, metadata: services?.desktopMetadata }),
       h(Section, {
         index: '01',
         title: '产品设置',
@@ -255,7 +328,7 @@ export function createSettingsPanel(React, uiDeps = {}) {
           : h(Notice, { tone: 'info', title: '这是设置概览' },
               '所有设置分区和原有功能入口都可从上方或能力总表进入。')),
       h('div', { className: 'rpp-footer-note' },
-        '修改设置后会写回 Roost 使用的配置；需要重新测试时请从对应页面显式执行。'))
+        '机器人设置会写回 Roost 配置。如需重新测试，请前往对应页面。'))
   }
 
   return {

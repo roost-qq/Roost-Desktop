@@ -4,21 +4,31 @@ Roost Desktop 是 Windows x64 桌面整合版。可以在一个窗口里接入�
 
 ## 下载与安装
 
-**[下载 v0.3.0-beta.1 安装包](https://github.com/roost-qq/Roost-Desktop/releases/download/v0.3.0-beta.1/roost-desktop-0.3.0-beta.1-win-x64-unsigned.exe)** · [发布说明与校验文件](https://github.com/roost-qq/Roost-Desktop/releases/tag/v0.3.0-beta.1)
+**[下载 v0.3.0-beta.2 安装包](https://github.com/roost-qq/Roost-Desktop/releases/download/v0.3.0-beta.2/roost-desktop-0.3.0-beta.2-win-x64-unsigned.exe)** · [发布说明与校验文件](https://github.com/roost-qq/Roost-Desktop/releases/tag/v0.3.0-beta.2)
 
 首次安装只需下载 `.exe`。从旧版升级时，请先备份重要配置及工作区文件，从系统托盘彻底退出 Roost Desktop，再运行安装包。此 Windows x64 测试版未签名，请核对下载来源和安装包 SHA-256。
 
 ```text
-8b293804f73e9a978763675ad3c889aa863bd8fbe2365857d2fe0a71e855db4b
+bde3d38bd79de3ec91ca00730bf1de8941f48be2615227f90b53db69b4f3b263
 ```
 
 ## 本版更新
 
-- 修复升级或重装后旧 QQ 会话找不到默认工作区的问题。启动和复用会话时会补建缺失的默认目录，保留原会话和自定义路径。补建目录无法恢复已经删除的文件。
-- 配置向导、工作台和模型页会分别检查 DeepSeek 官方 API 密钥与账号登录状态。修复部分旧私聊沿用缺少密钥的官方 API 的问题，QQ 回复不再显示凭据错误详情或本机工作区路径。
-- 支持按群设置响应方式、查看最近判定，并按会话管理人格和记忆。向导允许跳过主人绑定，之后可在「连接 → 直连与主人」补设。
-- 更新安装界面、启动画面、工作台和 Windows 图标。新装默认使用安装目录下的 `workspaces\Roost-QQ`，已有工作区继续沿用。
-- 内置兼容内核 `2026121404`，包含 dsh-roost `1.4.13` 和 qq-bot-roost `1.2.7`。
+- 修复多套 Roost 同时运行时桌面端连到旧端口、QQ 在线却收不到消息的问题。桌面端会向自己启动的框架确认端口，并检查本机是否已订阅消息。
+- 修复框架重启后新消息被误判为重复的问题。重复投递的同一条消息仍只处理一次。
+- 简化 QQ 账号接入和配置向导。已在线的机器人无需重新扫码。主人可以稍后绑定，跳过直连时会提示如何恢复收信。
+- 区分 DeepSeek 官方 API 和账号登录。模型测试会分别提示凭据、权限、额度和限流问题，关闭设置后自动刷新列表。再次测试需手动点击，可能产生费用。
+- 修复鼠标停在设置页的 Roost 面板内时无法用滚轮上下滚动的问题。
+- 新增 Windows 开机自启动，默认关闭。
+- 内置兼容内核 `2026121605`，包含 dsh-roost `1.4.13` 和 qq-bot-roost `1.2.7`。
+
+## 开机自启动
+
+安装新版 Windows 桌面外壳后，在 **设置 → 设置概览** 切换 **开机自启动**。默认关闭，点击后立即保存。仅更新内核的旧版外壳需要通过安装包升级。
+
+开启后，当前 Windows 用户下次登录时，Roost Desktop 会在系统托盘运行。点击托盘图标或再次打开快捷方式即可显示工作台。如果托盘不可用，主窗口会直接显示。主动退出后不会自动重开，QQ 连接仍按原配置工作。
+
+若 Windows 禁用了启动项，可在 **Windows 设置 → 应用 → 启动** 中重新启用，或回到 Roost 设置概览移除启动项。此选择只作用于当前 Windows 账户，不随机器人备份迁移。
 
 ## 如何更新
 
@@ -160,7 +170,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\packaging\run-with-too
 使用已准备好的 Node.js 24 工具链和上面的锁定归档。更新 `product/source-lock.json` 与组件源码，在 `upstream/dsh-roost/src/desktop-kernel.js` 中同步版本并递增 `KERNEL.build`。如修改了前端，先在 `upstream/dsh-roost` 运行 `node scripts/build-client.mjs`。将审核过的新增运行文件纳入 Git 索引后，回到仓库根目录执行以下命令。
 
 ```powershell
-node packaging/build-roost-kernel.mjs --tag v0.3.0-beta.1
+node packaging/build-roost-kernel.mjs --tag v0.3.0-beta.2
 node --test upstream/dsh-roost/test/desktop-kernel.test.js
 ```
 

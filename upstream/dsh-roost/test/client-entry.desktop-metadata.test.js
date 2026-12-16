@@ -131,6 +131,13 @@ async function withAppliedEntry(desktop, run) {
   }
 }
 
+test('passes the native login setting to the product without changing it during setup', async () => {
+  const loginItem = { get: async () => 'off', set: () => assert.fail('must not write during setup') }
+  await withAppliedEntry({ loginItem }, ({ handle }) => {
+    assert.equal(handle.services.desktopLoginItem, loginItem)
+  })
+})
+
 test('source entry preserves the frozen ordinary factory exports', async () => {
   const previousWindow = globalThis.window
   globalThis.window = {

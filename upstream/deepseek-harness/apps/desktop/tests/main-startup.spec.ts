@@ -214,6 +214,8 @@ const harness = await vi.hoisted(async () => {
     getAppPath: (): string => 'desktop-test-app',
     setName: vi.fn(),
     setAppUserModelId: vi.fn(),
+    getLoginItemSettings: vi.fn(() => ({ launchItems: [], executableWillLaunchAtLogin: false })),
+    setLoginItemSettings: vi.fn(),
     setPath: vi.fn(),
     setAppLogsPath: vi.fn(),
     getPath: vi.fn<(name: string) => string>(),
@@ -557,11 +559,11 @@ afterEach(async () => {
 })
 
 describe('desktop main startup', () => {
-  it('shows the isolated Roost splash before launch and hands off to the main window', async () => {
+  async function configureRoost(args: string[] = []) {
     const directory = mkdtempSync(join(tmpdir(), 'roost-startup-'))
     onTestFinished(() => { rmSync(directory, { recursive: true, force: true }) })
     const installation = join(directory, 'Roost Desktop')
-    vi.stubGlobal('process', { ...process, execPath: join(installation, 'Roost Desktop.exe') })
+    vi.stubGlobal('process', { ...process, execPath: join(installation, 'Roost Desktop.exe'), argv: ['desktop', ...args] })
     vi.stubEnv('ROOST_DESKTOP_DATA_ROOT', join(directory, 'data'))
     vi.stubEnv('ROOST_DESKTOP_WORKSPACE_ROOT', join(directory, 'untrusted'))
     const product = await import('../src/roost-product.ts')
@@ -569,9 +571,14 @@ describe('desktop main startup', () => {
     vi.spyOn(product, 'bootstrapDesktopProduct').mockImplementation(options => bootstrap({
       ...options, manifest: {
         dshDesktopAppId: 'com.roost.desktop',
-        roostDesktop: { productRelease: '0.3.0-beta.1', updateMode: 'manual' },
+        roostDesktop: { productRelease: '0.3.0-beta.2', updateMode: 'manual' },
       },
     }))
+    return installation
+  }
+
+  it('shows the isolated Roost splash before launch and hands off to the main window', async () => {
+    const installation = await configureRoost()
     await import('../src/main.ts')
     await harness.preparing.promise
     const [splash, primary] = harness.windows
@@ -592,6 +599,64 @@ describe('desktop main startup', () => {
     expect(primary!.isDestroyed()).toBe(false)
   })
 
+  it('runs the login launch in the tray and only activates on an explicit open', async () => {
+    await configureRoost(['--roost-login'])
+    await readyForUpdate()
+    await invoke(DESKTOP_IPC.boot)
+    expect(harness.windows).toHaveLength(1)
+    const primary = harness.windows[0]!
+    expect(primary.options.show).toBe(false)
+    expect(harness.trays).toHaveLength(1)
+    harness.app.emit('second-instance', {}, ['desktop', '--roost-login'])
+    expect(primary.show).not.toHaveBeenCalled()
+    expect(primary.focus).not.toHaveBeenCalled()
+    expect(harness.app.setLoginItemSettings).not.toHaveBeenCalled()
+    harness.trays[0]!.emit('click')
+    expect(primary.show).toHaveBeenCalledOnce()
+    harness.app.emit('second-instance', {}, ['desktop'])
+    expect(primary.focus).toHaveBeenCalledTimes(2)
+    expect(harness.hosts).toHaveLength(1)
+  })
+
+  it('keeps an explicit open request during background startup', async () => {
+    await configureRoost(['--roost-login'])
+    await import('../src/main.ts')
+    await harness.preparing.promise
+    harness.app.emit('second-instance', {}, ['desktop'])
+    harness.prepared.resolve()
+    await harness.hostStarted.promise
+    harness.hosts[0]!.ready.resolve()
+    await invoke(DESKTOP_IPC.boot)
+    expect(harness.windows[0]!.show).toHaveBeenCalledOnce()
+  })
+
+  it('shows the workspace on login when no tray is available', async () => {
+    await configureRoost(['--roost-login'])
+    vi.spyOn(harness.FakeTray.prototype, 'on').mockImplementationOnce(() => { throw new Error('tray unavailable') })
+    await readyForUpdate()
+    await invoke(DESKTOP_IPC.boot)
+    expect(harness.windows[0]!.show).toHaveBeenCalledOnce()
+  })
+
+  it('requires an owned, focused product frame and a boolean to change startup', async () => {
+    await configureRoost(['--roost-login'])
+    await readyForUpdate()
+    const window = harness.windows[0]!
+    expect(invoke(DESKTOP_IPC.loginItemGet, 'app')).toBe('off')
+    expect(() => invoke(DESKTOP_IPC.loginItemSet, 'roost', true)).toThrow()
+    expect(() => invoke(DESKTOP_IPC.loginItemSet, 'app', { enabled: true })).toThrow()
+    const handler = harness.handlers.get(DESKTOP_IPC.loginItemSet)!
+    expect(() => handler({ sender: window.webContents, senderFrame: { url: 'dsh-app://app/' } }, true)).toThrow()
+    window.focused = false
+    expect(() => invoke(DESKTOP_IPC.loginItemSet, 'app', true)).toThrow()
+    expect(harness.app.setLoginItemSettings).not.toHaveBeenCalled()
+    window.focused = true
+    expect(invoke(DESKTOP_IPC.loginItemSet, 'app', true)).toBe('off')
+    expect(harness.app.setLoginItemSettings).toHaveBeenCalledExactlyOnceWith({
+      name: 'com.roost.desktop', path: process.execPath, args: ['--roost-login'], openAtLogin: true,
+    })
+  })
+
   it('answers the manual Roost status probe without enabling the generic mandatory policy', async () => {
     const dataRoot = mkdtempSync(join(tmpdir(), 'roost-main-'))
     onTestFinished(() => { rmSync(dataRoot, { recursive: true, force: true }) })
@@ -604,6 +669,9 @@ describe('desktop main startup', () => {
 
     expect(roostSeed.materialize).toHaveBeenCalledOnce()
     expect(await invoke(MANDATORY_IPC.status, 'app')).toBeUndefined()
+    expect(invoke(DESKTOP_IPC.loginItemGet, 'app')).toBe('unsupported')
+    expect(invoke(DESKTOP_IPC.loginItemSet, 'app', true)).toBe('unsupported')
+    expect(harness.app.setLoginItemSettings).not.toHaveBeenCalled()
     expect(harness.handlers.has(MANDATORY_IPC.action)).toBe(false)
     expect(() => invoke(MANDATORY_IPC.status, 'roost')).toThrow('unowned renderer')
   })

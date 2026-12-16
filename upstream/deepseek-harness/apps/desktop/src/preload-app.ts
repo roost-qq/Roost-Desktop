@@ -83,6 +83,15 @@ function createProductApi(): DshDesktopProductApi {
     },
     deviceInfo: () => ipcRenderer.invoke(DESKTOP_IPC.deviceInfo) as Promise<string>,
     productMetadata: () => ipcRenderer.invoke(DESKTOP_IPC.productMetadata),
+    loginItem: {
+      get: () => ipcRenderer.invoke(DESKTOP_IPC.loginItemGet),
+      set: (enabled) => {
+        if (!navigator.userActivation.isActive || typeof enabled !== 'boolean') {
+          return Promise.reject(new Error('Roost Desktop: startup changes require user interaction'))
+        }
+        return ipcRenderer.invoke(DESKTOP_IPC.loginItemSet, enabled)
+      },
+    },
     rendererLeave: {
       onRequest(listener) {
         rendererLeaveListeners.add(listener)

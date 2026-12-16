@@ -887,7 +887,10 @@ test('HostBridge 端到端：start → 原生消息旁路推送 → RPC → stop
     }
     throw new Error(`没等到帧，已收到 ${msgs.map((x) => x.type).join(',')}`);
   };
-  await wait((x) => x.type === 'welcome');
+  const handshake = await wait((x) => x.type === 'welcome');
+  assert.equal(handshake.instanceId, bridge.instanceId);
+  assert.ok(handshake.instanceId);
+  assert.notEqual(handshake.instanceId, new HostBridge({ runtime, cfg: {}, botId: 'test-bot' }).instanceId);
 
   /** bot.js 的 onMessage 传进来的原生 Message */
   bridge.onMessage({
