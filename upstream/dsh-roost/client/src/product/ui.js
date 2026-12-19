@@ -88,6 +88,23 @@ const PRODUCT_CSS = `
 /* In Settings the product main owns the scroll. A second viewport here
    would trap the wheel inside Roost even when its content fits. */
 .rpp-settings-legacy { margin-top: 12px; }
+.rpp-appearance { min-width: 0; scroll-margin-top: 12px; }
+.rpp-appearance > .rpp-row-between { margin-bottom: 8px; }
+.rpp-appearance h3 { margin: 0; font-size: 16px; }
+.rpp-appearance .roost-root > .roost-head { display: none; }
+.rpp-appearance .roost-root, .rpp-appearance .roost-scroll-body { background: var(--rpp-bg); }
+.rpp-appearance .roost-body-inner { max-width: none; margin: 0; padding: 0; }
+/* The panel has already opened in place. Don't fade its contents in a second time. */
+.rpp-appearance .roost-fade, .rpp-appearance .roost-sec:not(.roost-plain) { animation: none; }
+.rpp-appearance .roost-root { --radius-card: 8px; --shadow-card: var(--rpp-shadow); }
+.rpp-appearance .roost-sec:not(.roost-plain) { margin-top: 12px; }
+.rpp-appearance .roost-sec:first-child { margin-top: 0; }
+.rpp-appearance .roost-note, .rpp-appearance .roost-g-label small {
+  color: var(--rpp-text-muted); opacity: 1; font-size: 13px;
+}
+.rpp-appearance .roost-pf-grp { margin-block: 10px 12px; }
+.rpp-appearance .roost-pf-grp button { min-height: 32px; }
+.rpp-appearance .roost-pf-order button { width: 30px; height: 30px; }
 .rpp-settings-legacy > .roost-root { height: auto; max-height: none; overflow: clip; }
 .rpp-settings-legacy .roost-scroll-body { overflow: visible; overscroll-behavior-y: auto; }
 .rpp-main:has(.rpp-settings-legacy :is(.cap-modal, .roost-scroll-body.is-locked)) { overflow-y: hidden; }

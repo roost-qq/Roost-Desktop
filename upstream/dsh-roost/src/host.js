@@ -52,6 +52,8 @@ import { createDesktopOnboarding } from './desktop-onboarding.js';
 import { readDesktopComponentUpdates } from './desktop-component-updates.js';
 import { KERNEL, createKernelUpdater } from './desktop-kernel.js';
 import { configuredBot, createMemoryLink } from './memory-link.js';
+import { createDesktopReconnect } from './desktop-reconnect.js';
+import { createPersonaBridge } from './linked-persona.js';
 import { createLinkedMemory, fingerprint as linkedFingerprint, installLinkedContext } from './memory-link-data.js';
 import { createDesktopHostTarget, isDesktopManaged, isDesktopSessionRequest } from './desktop-managed.js';
 import { checkUrlSync } from './ssrf.js';
@@ -4793,10 +4795,32 @@ export function apply(ctx) {
   /** 写日记拆到 `journal-bridge.js`（阶段 8） */
   const journalAdd = createJournalBridge({ journal, memoryOff, log }).add;
 
-  // 配对绑定到同一 AppID 与默认人格。按人、按群和临时切换的人格不混进默认记忆。
+  const reconnectQQ = isDesktopManaged() ? createDesktopReconnect({
+    setup, botOf: () => configuredBot(process.env.ROOST_HOME),
+  }) : null;
+  // Only the default persona is portable. Keep per-chat bindings and isolation local.
   const memoryLink = isDesktopManaged() ? createMemoryLink({
     dataDir: dataDir(),
     botOf: () => configuredBot(process.env.ROOST_HOME),
+    persona: createPersonaBridge({
+      personas,
+      current: () => ({ id: cfg.persona?.current || 'default', fallback: cfg.persona?.text }),
+      activate(id, label) {
+        const snapshot = panelConfigSnapshot();
+        if ((snapshot.config.persona?.current || 'default') !== (cfg.persona?.current || 'default')) {
+          throw new Error('Default persona changed');
+        }
+        const next = commitPanelEntry(snapshot, 'current', '', id);
+        if (!next) throw new Error('Default persona changed');
+        cfg = next;
+        switchNote.set(label);
+      },
+    }),
+    scopeOf: () => {
+      const state = personaScope.state();
+      if (cfg.memory?.enabled === false || (state.wanted && !state.enabled)) return '';
+      return linkedFingerprint('scope', state.enabled, state.policy);
+    },
     profileOf: () => {
       const state = personaScope.state();
       if (cfg.memory?.enabled === false || (state.wanted && !state.enabled)) return '';
@@ -17962,6 +17986,11 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
         ]);
         return send(res, 200, { ...components, kernel: core });
       }),
+      route('/desktop/qq-reconnect', async (req, res) => {
+        if (req.method !== 'POST') return send(res, 405, { ok: false });
+        if (!reconnectQQ || req.headers?.['x-roost-reconnect'] !== '1') return send(res, 403, { ok: false });
+        return send(res, 200, await reconnectQQ());
+      }),
       route('/desktop/memory-sync', async (req, res) => {
         if (!memoryLink) return send(res, 403, { ok: false, message: '仅桌面版支持手机联动。' });
         if (req.method === 'GET') return send(res, 200, await memoryLink.panel());
@@ -20537,7 +20566,10 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
         if (chatId) keywordPick.delete(chatId);
         const label = hit.label || hit.name || hit.id;
         if (chatId) keywordNote.set(chatId, `说话方式刚换成「${label}」，从这一轮起按新的来，别延续之前的语气。`);
-        else if (cfg.persona.current !== prevCurrent) switchNote.set(label);
+        else if (cfg.persona.current !== prevCurrent) {
+          switchNote.set(label);
+          memoryLink?.personaChanged();
+        }
 
         addLog('info', 'persona', chatId
           ? `群 ${chatId.slice(0, 8)}… 指定人格：${id}`
@@ -20634,6 +20666,7 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
         }
         try {
           personas.save(b.id, b.raw ?? '');
+          if (b.id === (cfg.persona?.current || 'default')) memoryLink?.personaChanged();
         } catch (e) {
           return send(res, 400, { ok: false, message: e.message });
         }

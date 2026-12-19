@@ -88,7 +88,7 @@ export async function checkLinkUI(companion) {
     assert.equal(result.overflow, 0)
     if (companion) {
       const invitation = 'ROOST1:' + address + ':' + validation.replaceAll(' ', '').replace('·', ':')
-      result.device = await companion({ invitation, memory, panel, button, tap, settings, route, page, data })
+      result.device = await companion({ invitation, memory, panel, button, tap, settings, route, page, data, desktop })
     } else {
       await tap('取消配对')
       await button('配对手机').waitFor()

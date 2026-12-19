@@ -1,9 +1,9 @@
 {
   "protocol": 1,
-  "build": 2026121901,
+  "build": 2026121902,
   "plugin": "1.4.13",
   "framework": "1.2.7",
-  "tag": "v0.3.0-beta.3",
-  "size": 5391232,
-  "sha256": "78c31ce6c2fb580754afd14296c9e023f25c5bbff8f54ada2805c832e41e28ef"
+  "tag": "v0.3.0-beta.4",
+  "size": 5400868,
+  "sha256": "ab102f4fd0b682a5b9a44ad58b92ef5d991ea33612420d8069577143b7885d5c"
 }

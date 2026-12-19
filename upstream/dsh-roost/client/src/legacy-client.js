@@ -29067,8 +29067,7 @@ export function createLegacyClient(require) {
         /* 01 菜单顺序与显示 */
         h(Sec, { n: '01', title: '菜单顺序与显示' },
           h('div', { className: 'roost-note' },
-            '隐藏只是从这里拿掉入口，功能照常运行；要真关某个功能，去「权限」页改开关。'
-            + '顺序只影响组内，一级分组不跟着变。扩展页跟着它声明的分组一起排、一起藏。'),
+            '先选分组，再用箭头调整组内顺序。隐藏菜单后，功能仍会运行。'),
           h('div', { className: 'roost-pf-grp' },
             NAV_GROUPS.map((x) => h('button', {
               key: x.id, type: 'button',
@@ -29109,8 +29108,7 @@ export function createLegacyClient(require) {
         /* 02 强调色 */
         h(Sec, { n: '02', title: '强调色' },
           h('div', { className: 'roost-note' },
-            '只换面板自己的强调色（选中下划线、药丸底、焦点环），不改宿主的背景与文字。'
-            + '这几个值都算过对比度；「跟随宿主」会跟 DSH 的深浅主题自己变。'),
+            '调整 Roost 面板的选中颜色。选择「跟随宿主」可随应用主题切换。'),
           h('div', { className: 'roost-swatches' },
             ACCENT_PRESETS.map((a) => h('button', {
               key: a.id, type: 'button',
@@ -29128,8 +29126,7 @@ export function createLegacyClient(require) {
         /* 03 卡片背景 */
         h(Sec, { n: '03', title: '卡片背景' },
           h('div', { className: 'roost-note' },
-            '所有页的分节共用这一张卡片底（含本页）。颜色与透明度分开设：'
-            + '「跟随主题」沿用宿主底色 + 强调色淡混，默认透明度 50%。'),
+            '调整 Roost 面板的卡片颜色和透明度，改动会立即生效。'),
           h(GRow, {
             label: '背景颜色',
             hint: '只改卡片底，不动文字与主题；选完立刻生效',
@@ -29156,7 +29153,7 @@ export function createLegacyClient(require) {
             h('span', { className: 'roost-g-unit' }, `${cardBg.alpha}%`)),
           h(GRow, {
             label: '扩展页面跟随主题',
-            hint: '打开后，扩展自带的页面会收到面板的强调色与卡片底色；扩展自己的 CSS 要用这些变量才会变',
+            hint: '支持主题的扩展会使用这里的强调色和卡片背景',
           },
             h(Switch, {
               on: uiPref.extTheme === true, label: '扩展页面跟随主题',
@@ -29169,7 +29166,7 @@ export function createLegacyClient(require) {
         h(Sec, { n: '04', title: '动效' },
           h(GRow, {
             label: '界面动画',
-            hint: '分节入场、切页淡入、指示呼吸圈、按钮回弹；关掉之后全部静止',
+            hint: '控制页面切换、状态指示和按钮动画',
           },
             h(Switch, {
               on: uiPref.anim !== false, label: '界面动画',
@@ -29180,7 +29177,7 @@ export function createLegacyClient(require) {
         /* 05 导出与导入 */
         h(Sec, { n: '05', title: '导出与导入' },
           h('div', { className: 'roost-note' },
-            '偏好只存在这台浏览器。换电脑时把下面这段复制走，粘回来点「导入」。'),
+            '外观偏好仅保存在本机。换设备时，复制下方内容，在新设备上粘贴并点「导入」。'),
           h('textarea', {
             className: 'roost-g-area',
             style: { minHeight: 96, fontFamily: 'ui-monospace,Menlo,Consolas,monospace', fontSize: 11.5 },

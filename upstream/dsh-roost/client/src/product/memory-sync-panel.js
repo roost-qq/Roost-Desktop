@@ -150,6 +150,19 @@ export function createMemorySyncPanel(React, { Button, Status }) {
           paired && !confirm && h(Button, { variant: 'quiet', onClick: () => setConfirm(true) }, '解除配对'),
           !paired && !inviting && button('刷新', 'status', 'quiet'))),
       state.reason && h('div', { className: 'rpp-note' }, state.reason),
+      paired && state.personaSupported && h('div', { className: 'rpp-row-between' },
+        h('div', { className: 'rpp-stack' },
+          h('strong', null, '同步人格'),
+          h('div', { className: 'rpp-note' }, state.personaConflict
+            ? '两端都修改了人格，请在手机上选择保留哪一份。'
+            : state.personaActive
+              ? '双向同步默认人格。关闭后，两端保留已使用的人格。'
+              : state.personaAllowed ? '请在手机“电脑联动”中开启，并选择首次以哪端为准。'
+                : '仅同步默认人格。群聊和好友的专属人设、工具权限留在本机。')),
+        h(Button, { role: 'switch', 'aria-label': '同步人格', 'aria-checked': !!state.personaAllowed,
+          disabled: !!busy, variant: state.personaAllowed ? 'secondary' : 'primary',
+          onClick: () => run(state.personaAllowed ? 'persona-off' : 'persona-on') },
+        state.personaAllowed ? '关闭人格同步' : '允许同步人格')),
       error && h('div', { role: 'alert', className: 'rpp-error' }, error),
       inviting && (state.invitation ? h(Invitation, { value: state.invitation, expires: state.expires, key: state.expires })
         : button('重新生成配对码', 'start')),

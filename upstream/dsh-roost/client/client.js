@@ -31818,7 +31818,7 @@ ${scopesText(scopeAsk.scopes)}`) + (scopeAsk.scopes?.length ? `
         h(
           "div",
           { className: "roost-note" },
-          "\u9690\u85CF\u53EA\u662F\u4ECE\u8FD9\u91CC\u62FF\u6389\u5165\u53E3\uFF0C\u529F\u80FD\u7167\u5E38\u8FD0\u884C\uFF1B\u8981\u771F\u5173\u67D0\u4E2A\u529F\u80FD\uFF0C\u53BB\u300C\u6743\u9650\u300D\u9875\u6539\u5F00\u5173\u3002\u987A\u5E8F\u53EA\u5F71\u54CD\u7EC4\u5185\uFF0C\u4E00\u7EA7\u5206\u7EC4\u4E0D\u8DDF\u7740\u53D8\u3002\u6269\u5C55\u9875\u8DDF\u7740\u5B83\u58F0\u660E\u7684\u5206\u7EC4\u4E00\u8D77\u6392\u3001\u4E00\u8D77\u85CF\u3002"
+          "\u5148\u9009\u5206\u7EC4\uFF0C\u518D\u7528\u7BAD\u5934\u8C03\u6574\u7EC4\u5185\u987A\u5E8F\u3002\u9690\u85CF\u83DC\u5355\u540E\uFF0C\u529F\u80FD\u4ECD\u4F1A\u8FD0\u884C\u3002"
         ),
         h(
           "div",
@@ -31878,7 +31878,7 @@ ${scopesText(scopeAsk.scopes)}`) + (scopeAsk.scopes?.length ? `
         h(
           "div",
           { className: "roost-note" },
-          "\u53EA\u6362\u9762\u677F\u81EA\u5DF1\u7684\u5F3A\u8C03\u8272\uFF08\u9009\u4E2D\u4E0B\u5212\u7EBF\u3001\u836F\u4E38\u5E95\u3001\u7126\u70B9\u73AF\uFF09\uFF0C\u4E0D\u6539\u5BBF\u4E3B\u7684\u80CC\u666F\u4E0E\u6587\u5B57\u3002\u8FD9\u51E0\u4E2A\u503C\u90FD\u7B97\u8FC7\u5BF9\u6BD4\u5EA6\uFF1B\u300C\u8DDF\u968F\u5BBF\u4E3B\u300D\u4F1A\u8DDF DSH \u7684\u6DF1\u6D45\u4E3B\u9898\u81EA\u5DF1\u53D8\u3002"
+          "\u8C03\u6574 Roost \u9762\u677F\u7684\u9009\u4E2D\u989C\u8272\u3002\u9009\u62E9\u300C\u8DDF\u968F\u5BBF\u4E3B\u300D\u53EF\u968F\u5E94\u7528\u4E3B\u9898\u5207\u6362\u3002"
         ),
         h(
           "div",
@@ -31907,7 +31907,7 @@ ${scopesText(scopeAsk.scopes)}`) + (scopeAsk.scopes?.length ? `
         h(
           "div",
           { className: "roost-note" },
-          "\u6240\u6709\u9875\u7684\u5206\u8282\u5171\u7528\u8FD9\u4E00\u5F20\u5361\u7247\u5E95\uFF08\u542B\u672C\u9875\uFF09\u3002\u989C\u8272\u4E0E\u900F\u660E\u5EA6\u5206\u5F00\u8BBE\uFF1A\u300C\u8DDF\u968F\u4E3B\u9898\u300D\u6CBF\u7528\u5BBF\u4E3B\u5E95\u8272 + \u5F3A\u8C03\u8272\u6DE1\u6DF7\uFF0C\u9ED8\u8BA4\u900F\u660E\u5EA6 50%\u3002"
+          "\u8C03\u6574 Roost \u9762\u677F\u7684\u5361\u7247\u989C\u8272\u548C\u900F\u660E\u5EA6\uFF0C\u6539\u52A8\u4F1A\u7ACB\u5373\u751F\u6548\u3002"
         ),
         h(
           GRow,
@@ -31950,7 +31950,7 @@ ${scopesText(scopeAsk.scopes)}`) + (scopeAsk.scopes?.length ? `
           GRow,
           {
             label: "\u6269\u5C55\u9875\u9762\u8DDF\u968F\u4E3B\u9898",
-            hint: "\u6253\u5F00\u540E\uFF0C\u6269\u5C55\u81EA\u5E26\u7684\u9875\u9762\u4F1A\u6536\u5230\u9762\u677F\u7684\u5F3A\u8C03\u8272\u4E0E\u5361\u7247\u5E95\u8272\uFF1B\u6269\u5C55\u81EA\u5DF1\u7684 CSS \u8981\u7528\u8FD9\u4E9B\u53D8\u91CF\u624D\u4F1A\u53D8"
+            hint: "\u652F\u6301\u4E3B\u9898\u7684\u6269\u5C55\u4F1A\u4F7F\u7528\u8FD9\u91CC\u7684\u5F3A\u8C03\u8272\u548C\u5361\u7247\u80CC\u666F"
           },
           h(Switch, {
             on: uiPref.extTheme === true,
@@ -31968,7 +31968,7 @@ ${scopesText(scopeAsk.scopes)}`) + (scopeAsk.scopes?.length ? `
           GRow,
           {
             label: "\u754C\u9762\u52A8\u753B",
-            hint: "\u5206\u8282\u5165\u573A\u3001\u5207\u9875\u6DE1\u5165\u3001\u6307\u793A\u547C\u5438\u5708\u3001\u6309\u94AE\u56DE\u5F39\uFF1B\u5173\u6389\u4E4B\u540E\u5168\u90E8\u9759\u6B62"
+            hint: "\u63A7\u5236\u9875\u9762\u5207\u6362\u3001\u72B6\u6001\u6307\u793A\u548C\u6309\u94AE\u52A8\u753B"
           },
           h(Switch, {
             on: uiPref.anim !== false,
@@ -31984,7 +31984,7 @@ ${scopesText(scopeAsk.scopes)}`) + (scopeAsk.scopes?.length ? `
         h(
           "div",
           { className: "roost-note" },
-          "\u504F\u597D\u53EA\u5B58\u5728\u8FD9\u53F0\u6D4F\u89C8\u5668\u3002\u6362\u7535\u8111\u65F6\u628A\u4E0B\u9762\u8FD9\u6BB5\u590D\u5236\u8D70\uFF0C\u7C98\u56DE\u6765\u70B9\u300C\u5BFC\u5165\u300D\u3002"
+          "\u5916\u89C2\u504F\u597D\u4EC5\u4FDD\u5B58\u5728\u672C\u673A\u3002\u6362\u8BBE\u5907\u65F6\uFF0C\u590D\u5236\u4E0B\u65B9\u5185\u5BB9\uFF0C\u5728\u65B0\u8BBE\u5907\u4E0A\u7C98\u8D34\u5E76\u70B9\u300C\u5BFC\u5165\u300D\u3002"
         ),
         h("textarea", {
           className: "roost-g-area",
@@ -35096,6 +35096,23 @@ var PRODUCT_CSS = `
 /* In Settings the product main owns the scroll. A second viewport here
    would trap the wheel inside Roost even when its content fits. */
 .rpp-settings-legacy { margin-top: 12px; }
+.rpp-appearance { min-width: 0; scroll-margin-top: 12px; }
+.rpp-appearance > .rpp-row-between { margin-bottom: 8px; }
+.rpp-appearance h3 { margin: 0; font-size: 16px; }
+.rpp-appearance .roost-root > .roost-head { display: none; }
+.rpp-appearance .roost-root, .rpp-appearance .roost-scroll-body { background: var(--rpp-bg); }
+.rpp-appearance .roost-body-inner { max-width: none; margin: 0; padding: 0; }
+/* The panel has already opened in place. Don't fade its contents in a second time. */
+.rpp-appearance .roost-fade, .rpp-appearance .roost-sec:not(.roost-plain) { animation: none; }
+.rpp-appearance .roost-root { --radius-card: 8px; --shadow-card: var(--rpp-shadow); }
+.rpp-appearance .roost-sec:not(.roost-plain) { margin-top: 12px; }
+.rpp-appearance .roost-sec:first-child { margin-top: 0; }
+.rpp-appearance .roost-note, .rpp-appearance .roost-g-label small {
+  color: var(--rpp-text-muted); opacity: 1; font-size: 13px;
+}
+.rpp-appearance .roost-pf-grp { margin-block: 10px 12px; }
+.rpp-appearance .roost-pf-grp button { min-height: 32px; }
+.rpp-appearance .roost-pf-order button { width: 30px; height: 30px; }
 .rpp-settings-legacy > .roost-root { height: auto; max-height: none; overflow: clip; }
 .rpp-settings-legacy .roost-scroll-body { overflow: visible; overscroll-behavior-y: auto; }
 .rpp-main:has(.rpp-settings-legacy :is(.cap-modal, .roost-scroll-body.is-locked)) { overflow-y: hidden; }
@@ -36263,6 +36280,9 @@ function shapeDesktopStatus({
       online: qqAccount.online,
       bots: qqAccount.total,
       onlineBots: qqAccount.onlineCount,
+      takenOver: qqAccount.takenOver === true,
+      retrying: qqAccount.retrying === true,
+      quotaWaiting: qqAccount.quotaWaiting === true,
       owners: Number.isSafeInteger(ownerCount) && ownerCount >= 0 ? ownerCount : null
     }
   });
@@ -36353,6 +36373,9 @@ function accountState(setup, qqHealth) {
   if (setup?.hasCreds === false) {
     return { known: qqHealth?.ok === true, state: "unconfigured", online: false, total: 0, onlineCount: 0 };
   }
+  if (setup?.installed === true && setup.running === false && setup.hasCreds === true) {
+    return { known: true, state: "offline", online: false, total: setup.bots?.length || 1, onlineCount: 0 };
+  }
   if (!known) {
     return {
       known: false,
@@ -36364,7 +36387,10 @@ function accountState(setup, qqHealth) {
   }
   return {
     known: true,
-    state: onlineCount > 0 ? "online" : "offline",
+    state: onlineCount > 0 ? "online" : bots.some((bot) => bot?.state === "starting") ? "checking" : "offline",
+    takenOver: !onlineCount && bots.some((bot) => bot?.takenOver === true),
+    retrying: !onlineCount && bots.some((bot) => bot?.retrying === true),
+    quotaWaiting: !onlineCount && bots.some((bot) => bot?.quotaWaiting === true),
     online: onlineCount > 0,
     total: bots.length,
     onlineCount
@@ -39385,6 +39411,48 @@ function createModelPanel(React, uiDeps = {}) {
   };
 }
 
+// client/src/product/qq-reconnect.js
+function createReconnectButton(React, Button) {
+  const h = React.createElement;
+  return function ReconnectButton({ api, refresh, retrying = false }) {
+    const [busy, setBusy] = React.useState(false);
+    const [error, setError] = React.useState("");
+    const pending = React.useRef(false);
+    const connect = async () => {
+      if (pending.current) return;
+      pending.current = true;
+      setError("");
+      setBusy(true);
+      try {
+        const result = payloadOf(await api.post("/desktop/qq-reconnect", {}, {
+          headers: { "x-roost-reconnect": "1" },
+          timeoutMs: 35e3,
+          key: "qq:reconnect"
+        }));
+        if (!result?.ok) setError(result?.message || "\u8FDE\u63A5\u5931\u8D25\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002");
+        else await refresh();
+      } catch {
+        setError("\u6682\u65F6\u65E0\u6CD5\u786E\u8BA4\u8FDE\u63A5\uFF0C\u8BF7\u68C0\u67E5\u7F51\u7EDC\u3002");
+      } finally {
+        pending.current = false;
+        setBusy(false);
+      }
+    };
+    return h(
+      React.Fragment,
+      null,
+      h(Button, {
+        icon: "refresh",
+        variant: "primary",
+        busy,
+        onClick: connect,
+        title: "\u5728\u672C\u673A\u63A5\u6536 QQ \u6D88\u606F\uFF0C\u5176\u4ED6\u8BBE\u5907\u4F1A\u4E0B\u7EBF"
+      }, busy ? "\u8FDE\u63A5\u4E2D" : retrying ? "\u7ACB\u5373\u91CD\u8FDE" : "\u91CD\u65B0\u8FDE\u63A5"),
+      error && h("span", { role: "alert", className: "rpp-note" }, error)
+    );
+  };
+}
+
 // client/src/product/home-pages.js
 var WIZARD_STEPS = Object.freeze([
   Object.freeze({ id: "environment", label: "\u73AF\u5883\u786E\u8BA4", summary: "\u68C0\u67E5\u672C\u673A\u5B89\u88C5" }),
@@ -39642,6 +39710,7 @@ function createHomePages(React, uiDeps = {}) {
     formatterDate: formatterDate2
   } = ui;
   const h = React.createElement;
+  const ReconnectButton = createReconnectButton(React, Button);
   const connections = createConnectionPanels(React, ui);
   const models = createModelPanel(React, ui);
   const UpdateNotice = createUpdateNotice(React);
@@ -39781,6 +39850,54 @@ function createHomePages(React, uiDeps = {}) {
       };
     }, [readRecentChats, services]);
     const value = snapshot.value;
+    React.useEffect(() => {
+      if (!value?.qq?.configured || !services?.api?.get || typeof window === "undefined") return;
+      let closed = false, pending = false;
+      const refresh = async () => {
+        if (document.hidden || closed || pending) return;
+        pending = true;
+        const seq = generation.current;
+        let result;
+        try {
+          result = payloadOf(await services.api.get("/account/bots", { key: "home:qq", timeoutMs: 4e3 }));
+        } catch {
+        } finally {
+          pending = false;
+        }
+        if (closed || seq !== generation.current) return;
+        const status = accountState({ hasCreds: true }, result);
+        setSnapshot((prev) => {
+          const qq2 = prev.value?.qq;
+          if (!qq2?.configured || prev.status !== "ready") return prev;
+          if (!status.known && (qq2.stale || prev.value.service?.running === false)) return prev;
+          const next = status.known ? {
+            ...qq2,
+            state: status.state,
+            online: status.online,
+            onlineBots: status.onlineCount,
+            bots: status.total,
+            takenOver: status.takenOver,
+            retrying: status.retrying,
+            quotaWaiting: status.quotaWaiting,
+            checkedAt: Date.now(),
+            stale: false
+          } : { ...qq2, stale: true, state: "stale" };
+          return { ...prev, value: { ...prev.value, qq: next } };
+        });
+      };
+      const timer = window.setInterval(refresh, value.qq.state === "checking" ? 1500 : 5e3);
+      window.addEventListener("focus", refresh);
+      document.addEventListener("visibilitychange", refresh);
+      return () => {
+        closed = true;
+        window.clearInterval(timer);
+        window.removeEventListener("focus", refresh);
+        document.removeEventListener("visibilitychange", refresh);
+        services?.requestScope?.cancel?.("home:qq");
+      };
+    }, [services, value?.qq?.configured, value?.qq?.state]);
+    const qq = value?.qq;
+    const reconnect = qq?.configured && !qq.quotaWaiting && (qq.stale || !qq.online) && (qq.state !== "checking" || qq.retrying);
     const owners = value?.qq?.owners;
     React.useEffect(() => {
       if (snapshot.status !== "ready" || value?.qq?.stale || !Number.isSafeInteger(owners)) return;
@@ -39884,22 +40001,26 @@ function createHomePages(React, uiDeps = {}) {
                 icon: "account",
                 status: {
                   tone: statusTone2(value?.qq),
-                  label: statusLabel(value?.qq, {
+                  label: qq?.stale ? "\u5F85\u786E\u8BA4" : statusLabel(qq, {
                     online: "\u5728\u7EBF",
-                    offline: "\u5DF2\u914D\u7F6E\u4F46\u79BB\u7EBF",
-                    unconfigured: "\u672A\u914D\u7F6E",
-                    unknown: "\u72B6\u6001\u6682\u672A\u8BFB\u53D6"
+                    offline: qq?.takenOver ? "\u5176\u4ED6\u8BBE\u5907\u5DF2\u63A5\u7BA1" : "\u79BB\u7EBF",
+                    checking: qq?.quotaWaiting ? "\u7B49\u5F85\u989D\u5EA6\u6062\u590D" : qq?.retrying ? "\u81EA\u52A8\u91CD\u8FDE\u4E2D" : "\u8FDE\u63A5\u4E2D",
+                    unconfigured: "\u672A\u8BBE\u7F6E",
+                    unknown: "\u5F85\u786E\u8BA4"
                   })
                 },
-                source: value?.qq?.source || "QQ \u8D26\u53F7\u4E0E\u63A5\u5165\u72B6\u6001",
-                checkedAt: value?.qq?.checkedAt,
-                action: h(Button, { trailingIcon: "next", onClick: () => go("connections", "registration") }, "\u7BA1\u7406\u8D26\u53F7")
+                action: h(
+                  React.Fragment,
+                  null,
+                  reconnect && h(ReconnectButton, { api: services.api, refresh: readStatus, retrying: qq.retrying }),
+                  h(Button, { variant: "quiet", trailingIcon: "next", onClick: () => go("connections", "registration") }, "\u7BA1\u7406\u8D26\u53F7")
+                )
               },
               h(KeyValue, {
                 rows: [
-                  ["\u673A\u5668\u4EBA", value?.qq?.bots == null ? "\u6682\u672A\u8BFB\u53D6" : String(value.qq.bots)],
-                  ["\u4E3B\u4EBA", value?.qq?.owners == null ? "\u6682\u672A\u8BFB\u53D6" : String(value.qq.owners)],
-                  ["\u6D88\u606F\u6536\u53D1", "\u9700\u7528\u771F\u5B9E\u8D26\u53F7\u9A8C\u8BC1"]
+                  ["\u673A\u5668\u4EBA", qq?.bots == null ? "\u2014" : `${qq.bots} \u4E2A`],
+                  ["\u4E3B\u4EBA", qq?.owners == null ? "\u2014" : qq.owners > 0 ? `${qq.owners} \u4EBA` : "\u672A\u7ED1\u5B9A"],
+                  ["\u6D88\u606F", qq?.stale || !qq ? "\u5F85\u786E\u8BA4" : qq.takenOver ? "\u53EF\u5728\u672C\u673A\u63A5\u56DE" : qq.online ? "\u53D1\u6761\u6D88\u606F\u8BD5\u8BD5" : qq.configured ? "\u7B49\u5F85\u8FDE\u63A5" : "\u8BF7\u5148\u6DFB\u52A0\u8D26\u53F7"]
                 ]
               })
             ),
@@ -40699,6 +40820,7 @@ function createConnectionView(React, uiDeps = {}) {
     formatterDate: formatDate
   } = ui;
   const h = React.createElement;
+  const ReconnectButton = createReconnectButton(React, Button);
   const panels = createConnectionPanels(React, ui);
   function LifecycleControls({ services }) {
     const [snapshot, setSnapshot] = React.useState({ value: null, status: "loading", checkedAt: 0, error: "" });
@@ -40870,7 +40992,8 @@ function createConnectionView(React, uiDeps = {}) {
           continue;
         }
         if (bot.online === true || bot.online == null && bot.state === "online") return show("online");
-        result = "offline";
+        result = bot.takenOver ? "takenOver" : bot.quotaWaiting ? "quotaWaiting" : "offline";
+        if (result !== "offline") break;
       }
       show(result);
     }, [api, service]);
@@ -40911,11 +41034,13 @@ function createConnectionView(React, uiDeps = {}) {
       restart: ["\u9700\u8981\u91CD\u542F Roost", "\u65B0\u51ED\u8BC1\u53EF\u80FD\u5C1A\u672A\u751F\u6548\u3002\u8BF7\u524D\u5F80\u670D\u52A1\u7BA1\u7406\uFF0C\u505C\u6B62\u518D\u542F\u52A8 Roost \u540E\u8FD4\u56DE\u8FD9\u91CC\u3002"],
       mismatch: ["\u670D\u52A1\u5C1A\u672A\u52A0\u8F7D\u5F53\u524D\u673A\u5668\u4EBA", "\u8BF7\u5728\u670D\u52A1\u7BA1\u7406\u4E2D\u91CD\u542F Roost\uFF0C\u518D\u68C0\u67E5\u8D26\u53F7\u72B6\u6001\u3002"],
       offline: ["\u673A\u5668\u4EBA\u6682\u672A\u5728\u7EBF", "\u8FDE\u63A5 QQ \u53EF\u80FD\u9700\u8981\u4E00\u70B9\u65F6\u95F4\u3002\u7A0D\u540E\u91CD\u65B0\u68C0\u67E5\uFF0C\u82E5\u4ECD\u79BB\u7EBF\uFF0C\u8BF7\u6838\u5BF9\u7F51\u7EDC\u548C\u673A\u5668\u4EBA\u51ED\u8BC1\u3002"],
+      takenOver: ["\u5176\u4ED6\u8BBE\u5907\u5DF2\u63A5\u7BA1", "\u70B9\u51FB\u201C\u91CD\u65B0\u8FDE\u63A5\u201D\u5373\u53EF\u5728\u672C\u673A\u63A5\u6536\u6D88\u606F\uFF0C\u53E6\u4E00\u53F0\u8BBE\u5907\u4F1A\u4E0B\u7EBF\u3002"],
+      quotaWaiting: ["\u4ECA\u65E5\u8FDE\u63A5\u6B21\u6570\u5DF2\u7528\u5B8C", "QQ \u6062\u590D\u8FDE\u63A5\u989D\u5EA6\u540E\u4F1A\u81EA\u52A8\u91CD\u8BD5\u3002"],
       online: ["QQ \u673A\u5668\u4EBA\u5DF2\u5728\u7EBF", "\u53EF\u4EE5\u7EE7\u7EED\u914D\u7F6E\u76F4\u8FDE\uFF0C\u4E3B\u4EBA\u53EF\u7A0D\u540E\u7ED1\u5B9A\u3002\u8BF7\u5728 QQ \u91CC\u53D1\u9001\u4E00\u6761\u6D88\u606F\u9A8C\u8BC1\u5B9E\u9645\u6536\u53D1\u3002"]
     }[phase];
     const pending = ["reading", "starting", "checking"].includes(phase);
     const online = phase === "online";
-    const canChange = online || ["offline", "stopped", "mismatch"].includes(phase);
+    const canChange = online || ["offline", "takenOver", "quotaWaiting", "stopped", "mismatch"].includes(phase);
     return h(
       "div",
       { className: "rpp-surface rpp-card rpp-stack" },
@@ -40934,12 +41059,16 @@ function createConnectionView(React, uiDeps = {}) {
         "div",
         { className: "rpp-row" },
         online && h(Button, { variant: "primary", trailingIcon: "arrow", onClick: onPair }, "\u524D\u5F80\u76F4\u8FDE\u4E0E\u4E3B\u4EBA"),
+        ["offline", "takenOver"].includes(phase) && h(ReconnectButton, {
+          api,
+          refresh: () => inspect({ savedId, start: true })
+        }),
         phase === "stopped" && h(Button, {
           variant: "primary",
           onClick: () => inspect({ savedId, start: true })
         }, "\u542F\u52A8\u5E76\u68C0\u67E5"),
         phase !== "stopped" && phase !== "restart" && h(Button, {
-          variant: online || phase === "uninstalled" ? "secondary" : "primary",
+          variant: online || ["uninstalled", "offline", "takenOver"].includes(phase) ? "secondary" : "primary",
           icon: "refresh",
           onClick: () => inspect({ savedId })
         }, "\u91CD\u65B0\u68C0\u67E5"),
@@ -45672,6 +45801,28 @@ function createMemorySyncPanel(React, { Button, Status }) {
         )
       ),
       state.reason && h("div", { className: "rpp-note" }, state.reason),
+      paired && state.personaSupported && h(
+        "div",
+        { className: "rpp-row-between" },
+        h(
+          "div",
+          { className: "rpp-stack" },
+          h("strong", null, "\u540C\u6B65\u4EBA\u683C"),
+          h("div", { className: "rpp-note" }, state.personaConflict ? "\u4E24\u7AEF\u90FD\u4FEE\u6539\u4E86\u4EBA\u683C\uFF0C\u8BF7\u5728\u624B\u673A\u4E0A\u9009\u62E9\u4FDD\u7559\u54EA\u4E00\u4EFD\u3002" : state.personaActive ? "\u53CC\u5411\u540C\u6B65\u9ED8\u8BA4\u4EBA\u683C\u3002\u5173\u95ED\u540E\uFF0C\u4E24\u7AEF\u4FDD\u7559\u5DF2\u4F7F\u7528\u7684\u4EBA\u683C\u3002" : state.personaAllowed ? "\u8BF7\u5728\u624B\u673A\u201C\u7535\u8111\u8054\u52A8\u201D\u4E2D\u5F00\u542F\uFF0C\u5E76\u9009\u62E9\u9996\u6B21\u4EE5\u54EA\u7AEF\u4E3A\u51C6\u3002" : "\u4EC5\u540C\u6B65\u9ED8\u8BA4\u4EBA\u683C\u3002\u7FA4\u804A\u548C\u597D\u53CB\u7684\u4E13\u5C5E\u4EBA\u8BBE\u3001\u5DE5\u5177\u6743\u9650\u7559\u5728\u672C\u673A\u3002")
+        ),
+        h(
+          Button,
+          {
+            role: "switch",
+            "aria-label": "\u540C\u6B65\u4EBA\u683C",
+            "aria-checked": !!state.personaAllowed,
+            disabled: !!busy,
+            variant: state.personaAllowed ? "secondary" : "primary",
+            onClick: () => run(state.personaAllowed ? "persona-off" : "persona-on")
+          },
+          state.personaAllowed ? "\u5173\u95ED\u4EBA\u683C\u540C\u6B65" : "\u5141\u8BB8\u540C\u6B65\u4EBA\u683C"
+        )
+      ),
       error && h("div", { role: "alert", className: "rpp-error" }, error),
       inviting && (state.invitation ? h(Invitation, { value: state.invitation, expires: state.expires, key: state.expires }) : button("\u91CD\u65B0\u751F\u6210\u914D\u5BF9\u7801", "start")),
       paired && h(
@@ -45908,10 +46059,46 @@ function createSettingsPanel(React, uiDeps = {}) {
   }
   function SettingsPanel({ panelId, section: section2, route, navigate, services, legacy }) {
     const page = PRODUCT_PAGES.settings.includes(route?.page) ? route.page : PRODUCT_PAGES.settings[0];
+    const [appearance, setAppearance] = React.useState(page === "appearance");
+    const inlineRef = React.useRef(null);
+    const reveal = React.useRef(false);
+    const focusAppearance = () => {
+      inlineRef.current?.scrollIntoView?.({ block: "start" });
+      inlineRef.current?.focus?.({ preventScroll: true });
+    };
+    React.useEffect(() => {
+      setAppearance(page === "appearance");
+    }, [page]);
+    React.useEffect(() => {
+      if (appearance && reveal.current) {
+        reveal.current = false;
+        focusAppearance();
+      }
+    }, [appearance]);
+    const revealAppearance = () => {
+      if (appearance) focusAppearance();
+      else {
+        reveal.current = true;
+        setAppearance(true);
+      }
+    };
+    const collapseAppearance = () => {
+      const tab = inlineRef.current?.previousElementSibling?.querySelector("[role=tab][aria-selected=true]");
+      setAppearance(false);
+      tab?.focus();
+    };
     const entries = legacyEntriesForPage(page);
     const requestedTab = String(route?.tab || "");
     const selectedEntry = entries.find((entry) => entry.tab === requestedTab) || entries[0] || null;
     const openPage = (nextPage) => {
+      if (nextPage === "appearance") {
+        setAppearance(true);
+        return;
+      }
+      if (nextPage === "overview" && (page === "overview" || page === "appearance")) {
+        setAppearance(false);
+        return;
+      }
       const nextEntries = legacyEntriesForPage(nextPage);
       navigate?.({
         section: "settings",
@@ -45926,7 +46113,7 @@ function createSettingsPanel(React, uiDeps = {}) {
       if (typeof bridge !== "function") return;
       await bridge(services?.navigationAdapters);
     };
-    if (page !== "overview" && (selectedEntry || page === "extensions")) {
+    if (page !== "overview" && page !== "appearance" && (selectedEntry || page === "extensions")) {
       if (typeof legacy?.LegacyPage !== "function") {
         return h(
           Page,
@@ -45995,10 +46182,27 @@ function createSettingsPanel(React, uiDeps = {}) {
       },
       h(Tabs, {
         items: SETTINGS_PAGES,
-        value: page,
+        value: appearance ? "appearance" : "overview",
         onChange: openPage,
         label: "\u8BBE\u7F6E\u9875\u5185\u5BFC\u822A"
       }),
+      appearance && h(
+        "div",
+        {
+          ref: inlineRef,
+          className: "rpp-settings-legacy rpp-appearance",
+          role: "tabpanel",
+          tabIndex: -1,
+          "aria-label": PAGE_LABELS.appearance
+        },
+        h(
+          "div",
+          { className: "rpp-row-between" },
+          h("h3", null, PAGE_LABELS.appearance),
+          h(Button, { variant: "quiet", onClick: collapseAppearance }, "\u6536\u8D77")
+        ),
+        typeof legacy?.LegacyPage === "function" ? h(legacy.LegacyPage, { tab: "personalize", embedded: true, navigate }) : h(Notice, { tone: "warn", title: "\u5916\u89C2\u8BBE\u7F6E\u6682\u65F6\u65E0\u6CD5\u52A0\u8F7D" }, "\u8BF7\u91CD\u65B0\u6253\u5F00\u8BBE\u7F6E\u3002")
+      ),
       h(LoginItem, { bridge: services?.desktopLoginItem, metadata: services?.desktopMetadata }),
       h(MemorySyncPanel, { api: services?.api }),
       h(
@@ -46031,7 +46235,12 @@ function createSettingsPanel(React, uiDeps = {}) {
                 { className: "rpp-note" },
                 itemEntries.map(legacyEntryLabel).join("\u3001") || "\u5B89\u88C5\u6269\u5C55\u540E\u53EF\u5728\u6B64\u8FDB\u5165"
               ),
-              h(Button, { variant: "quiet", trailingIcon: "arrow", "aria-label": `\u6253\u5F00${item.label}`, onClick: () => openPage(item.id) }, "\u6253\u5F00")
+              h(Button, {
+                variant: "quiet",
+                trailingIcon: "arrow",
+                "aria-label": `\u6253\u5F00${item.label}`,
+                onClick: item.id === "appearance" ? revealAppearance : () => openPage(item.id)
+              }, "\u6253\u5F00")
             );
           })
         )
@@ -46043,7 +46252,7 @@ function createSettingsPanel(React, uiDeps = {}) {
           title: "\u80FD\u529B\u5165\u53E3\u603B\u8868",
           description: "\u6309\u529F\u80FD\u67E5\u627E\u5BF9\u5E94\u7684\u8BBE\u7F6E\u9875\u3002"
         },
-        h(LegacyCapabilityIndex, { navigate })
+        h(LegacyCapabilityIndex, { navigate: (target) => target.page === "appearance" ? revealAppearance() : navigate?.(target) })
       ),
       h(
         Section,

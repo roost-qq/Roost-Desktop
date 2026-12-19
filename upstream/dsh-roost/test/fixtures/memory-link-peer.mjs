@@ -8,6 +8,8 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { createLinkedMemory } from '../../src/memory-link-data.js';
 import { createMemoryLink } from '../../src/memory-link.js';
+import { createPersonaBridge } from '../../src/linked-persona.js';
+import { createPersonas } from '../../src/personas.js';
 import { createMemory } from '../../src/memory.js';
 import { createPayloadBuilder } from '../../src/roost-payload.js';
 import { chatOf } from '../../src/inbound.js';
@@ -23,8 +25,12 @@ export async function testPeer() {
   memory.add('', '桌面通用事实 🍵', 'global');
   memory.add('open_a', '桌面私聊事实', 'chat');
   memory.add('room_a', '群共享事实', 'chat');
+  const personas = createPersonas({ dataDir: dir, log() {} });
+  let id = 'test-pc';
+  personas.save(id, '---\nlabel: 测试小茶\nselfName: 茶\ntools: [admin]\n---\n桌面设定 🍵\n## 说话示例\n今天喝茶吗？');
+  const persona = createPersonaBridge({ personas, current: () => ({ id }), activate(next) { id = next; } });
   const desktop = createMemoryLink({
-    dataDir: dir, botOf: () => '123456789', profileOf: () => 'default',
+    dataDir: dir, botOf: () => '123456789', profileOf: () => id, scopeOf: () => 'scope', persona,
     memory: createLinkedMemory({ memory, sessions: () => people }),
     adapters: () => [{ name: 'test', ip: '127.0.0.1', mask: '255.0.0.0' }],
     local: (_, remote) => remote === '127.0.0.1',
@@ -43,6 +49,11 @@ export async function testPeer() {
       case 'edit':
         memory.add('', '电脑新增事实', 'global');
         break;
+      case 'persona-edit':
+        personas.save(id, '---\nlabel: 电脑修改\n---\n电脑第二份设定');
+        desktop.personaChanged();
+        break;
+      case 'persona-on': case 'persona-off':
       case 'sync': case 'pause': case 'resume': case 'unpair':
         await desktop.panel(action);
         break;
@@ -52,6 +63,7 @@ export async function testPeer() {
     }
     const s = await desktop.panel();
     return { paired: s.paired, received: s.received, pending: s.pending, enabled: s.enabled,
+      persona: persona.read().card.text, tools: personas.read(id).tools, active: s.personaActive, conflict: s.personaConflict,
       hasPhoneTurn: desktop.context(chat, payload).includes('手机上的回复'),
       facts: memory.listFull('').global.filter(f => !f.archivedAt).map(f => f.text),
       archived: memory.listFull('').global.filter(f => f.archivedAt).map(f => f.text) };

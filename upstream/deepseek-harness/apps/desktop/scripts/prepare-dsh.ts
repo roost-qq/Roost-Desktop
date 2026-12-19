@@ -100,6 +100,8 @@ function runPnpm(args: readonly string[]): Promise<void> {
       '--config.enable-global-virtual-store=false',
       `--config.userconfig=${userConfig}`,
       command,
+      // Local Roost rebuilds can reuse the populated, integrity-checked store.
+      ...(process.env.DSH_DESKTOP_PRODUCT === 'roost' && process.env.ROOST_DESKTOP_OFFLINE === '1' ? ['--offline'] : []),
       ...commandArgs,
     ], {
       cwd: BUILD_ROOT,

@@ -214,10 +214,41 @@ export function createSettingsPanel(React, uiDeps = {}) {
     const page = PRODUCT_PAGES.settings.includes(route?.page)
       ? route.page
       : PRODUCT_PAGES.settings[0]
+    const [appearance, setAppearance] = React.useState(page === 'appearance')
+    const inlineRef = React.useRef(null)
+    const reveal = React.useRef(false)
+    const focusAppearance = () => {
+      inlineRef.current?.scrollIntoView?.({ block: 'start' })
+      inlineRef.current?.focus?.({ preventScroll: true })
+    }
+    React.useEffect(() => { setAppearance(page === 'appearance') }, [page])
+    React.useEffect(() => {
+      if (appearance && reveal.current) {
+        reveal.current = false
+        focusAppearance()
+      }
+    }, [appearance])
+    const revealAppearance = () => {
+      if (appearance) focusAppearance()
+      else { reveal.current = true; setAppearance(true) }
+    }
+    const collapseAppearance = () => {
+      const tab = inlineRef.current?.previousElementSibling?.querySelector('[role=tab][aria-selected=true]')
+      setAppearance(false)
+      tab?.focus()
+    }
     const entries = legacyEntriesForPage(page)
     const requestedTab = String(route?.tab || '')
     const selectedEntry = entries.find((entry) => entry.tab === requestedTab) || entries[0] || null
     const openPage = (nextPage) => {
+      if (nextPage === 'appearance') {
+        setAppearance(true)
+        return
+      }
+      if (nextPage === 'overview' && (page === 'overview' || page === 'appearance')) {
+        setAppearance(false)
+        return
+      }
       const nextEntries = legacyEntriesForPage(nextPage)
       navigate?.({
         section: 'settings',
@@ -233,7 +264,7 @@ export function createSettingsPanel(React, uiDeps = {}) {
       await bridge(services?.navigationAdapters)
     }
 
-    if (page !== 'overview' && (selectedEntry || page === 'extensions')) {
+    if (page !== 'overview' && page !== 'appearance' && (selectedEntry || page === 'extensions')) {
       if (typeof legacy?.LegacyPage !== 'function') {
         return h(Page, {
           title: PAGE_LABELS[page] || page,
@@ -282,10 +313,20 @@ export function createSettingsPanel(React, uiDeps = {}) {
     },
       h(Tabs, {
         items: SETTINGS_PAGES,
-        value: page,
+        value: appearance ? 'appearance' : 'overview',
         onChange: openPage,
         label: '设置页内导航',
       }),
+      appearance && h('div', {
+        ref: inlineRef, className: 'rpp-settings-legacy rpp-appearance',
+        role: 'tabpanel', tabIndex: -1, 'aria-label': PAGE_LABELS.appearance,
+      },
+        h('div', { className: 'rpp-row-between' },
+          h('h3', null, PAGE_LABELS.appearance),
+          h(Button, { variant: 'quiet', onClick: collapseAppearance }, '收起')),
+        typeof legacy?.LegacyPage === 'function'
+          ? h(legacy.LegacyPage, { tab: 'personalize', embedded: true, navigate })
+          : h(Notice, { tone: 'warn', title: '外观设置暂时无法加载' }, '请重新打开设置。')),
       h(LoginItem, { bridge: services?.desktopLoginItem, metadata: services?.desktopMetadata }),
       h(MemorySyncPanel, { api: services?.api }),
       h(Section, {
@@ -303,14 +344,16 @@ export function createSettingsPanel(React, uiDeps = {}) {
                   itemEntries.length ? `${itemEntries.length} 个入口` : '动态扩展入口')),
               h('div', { className: 'rpp-note' },
                 itemEntries.map(legacyEntryLabel).join('、') || '安装扩展后可在此进入'),
-              h(Button, { variant: 'quiet', trailingIcon: 'arrow', 'aria-label': `打开${item.label}`, onClick: () => openPage(item.id) }, '打开'))
+              h(Button, { variant: 'quiet', trailingIcon: 'arrow', 'aria-label': `打开${item.label}`,
+                onClick: item.id === 'appearance' ? revealAppearance : () => openPage(item.id) }, '打开'))
           }))),
       h(Section, {
         index: '02',
         title: '能力入口总表',
         description: '按功能查找对应的设置页。',
       },
-        h(LegacyCapabilityIndex, { navigate })),
+        h(LegacyCapabilityIndex, { navigate: target => target.page === 'appearance'
+          ? revealAppearance() : navigate?.(target) })),
       h(Section, {
         index: '03',
         title: '主题与桌面约定',

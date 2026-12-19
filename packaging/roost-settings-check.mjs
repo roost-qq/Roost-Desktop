@@ -1,0 +1,136 @@
+/** Exercise the packaged settings in a disposable, hidden profile.
+ * Requires one private IPv4 adapter. The temporary invitation is cancelled
+ * before testing settings. No QQ or model credentials are used.
+ * Usage: node packaging/roost-settings-check.mjs [new output directory]
+ */
+import assert from 'node:assert/strict'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
+import { checkLinkUI } from './memory-link-smoke.mjs'
+
+const output = process.argv[2] && resolve(process.argv[2])
+if (output) await mkdir(output)
+const result = await checkLinkUI(async ({ tap, page, panel, desktop, route, button }) => {
+  await tap('取消配对')
+  await button('配对手机').waitFor()
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Page.setWebLifecycleState', { state: 'active' })
+  const resize = async dimensions => {
+    const size = await desktop.evaluate(({ BrowserWindow }, [width, height]) => {
+      const win = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().startsWith('dsh-app://app/'))
+      win.webContents.setBackgroundThrottling(false)
+      win.setSize(width, height)
+      return win.getSize()
+    }, dimensions)
+    await delay(500)
+    return size
+  }
+  async function screenshot(name) {
+    if (!output) return
+    // The first frame of a hidden Electron window can predate the last layout.
+    const data = await desktop.evaluate(async ({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().startsWith('dsh-app://app/'))
+      const capture = () => win.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })
+      for (let i = 0; i < 3; i++) {
+        await capture()
+        await new Promise(r => setTimeout(r, 450))
+      }
+      return (await capture()).toPNG().toString('base64')
+    })
+    await writeFile(join(output, name), Buffer.from(data, 'base64'), { flag: 'wx' })
+  }
+
+  const tab = page.getByRole('tab', { name: '外观与个性化', exact: true })
+  const inline = page.getByRole('tabpanel', { name: '外观与个性化', exact: true })
+  const main = page.locator('.rpp-main').first()
+  const y = () => main.evaluate(e => e.scrollTop)
+  const reset = () => main.evaluate(e => { e.scrollTop = 0 })
+  const click = target => target.evaluate(e => e.click())
+  const collapse = async () => {
+    await click(inline.getByRole('button', { name: '收起', exact: true }))
+    await inline.waitFor({ state: 'detached' })
+    assert.equal(await panel.count(), 1)
+    assert.equal(await tab.getAttribute('aria-selected'), 'false')
+    assert.equal(await tab.evaluate(e => e === document.activeElement), true)
+  }
+  const checks = []
+  const base = page.url()
+  for (const request of [[1360, 880], [1024, 720]]) {
+    const size = await resize(request)
+    assert.deepEqual(size, request)
+    await reset()
+    const before = await y()
+    await click(tab)
+    await inline.waitFor()
+    const title = inline.getByText('菜单顺序与显示', { exact: true }).first()
+    await title.waitFor()
+    const layout = await inline.evaluate(e => {
+      const main = e.closest('.rpp-main')
+      const tabs = e.previousElementSibling
+      const body = e.querySelector('.roost-scroll-body')
+      const section = body.querySelector('.roost-sec')
+      const bounds = e.getBoundingClientRect()
+      const box = main.getBoundingClientRect()
+      return {
+        gap: Math.round(bounds.top - tabs.getBoundingClientRect().bottom),
+        opacity: getComputedStyle(body).opacity,
+        sectionOpacity: getComputedStyle(section).opacity,
+        overflow: Math.max(...[e, main, body, section].map(el => el.scrollWidth - el.clientWidth)),
+        visible: Math.round(box.bottom - bounds.top),
+        belowTabs: tabs.getAttribute('aria-label') === '设置页内导航',
+      }
+    })
+    layout.shift = (await y()) - before
+    assert.equal(page.url(), base)
+    assert.ok(layout.belowTabs && layout.visible > 110)
+    assert.equal(layout.opacity, '1')
+    assert.equal(layout.sectionOpacity, '1')
+    assert.ok(layout.overflow <= 1 && Math.abs(layout.shift) < 5)
+    assert.ok(layout.gap >= 0 && layout.gap < 50)
+    assert.equal(await panel.count(), 1)
+    assert.equal(await tab.getAttribute('aria-selected'), 'true')
+    await screenshot('appearance-' + size[0] + '.png')
+    const b = await title.boundingBox()
+    assert.ok(b?.width > 10 && b?.height > 10)
+    await cdp.send('Input.dispatchMouseEvent', {
+      type: 'mouseWheel', x: b.x + 8, y: b.y + b.height / 2, deltaX: 0, deltaY: 260,
+    })
+    await page.waitForFunction(top => document.querySelector('.rpp-main').scrollTop > top + 25, before)
+    layout.wheel = (await y()) - before
+    await reset()
+    await collapse()
+    checks.push({ size, layout })
+  }
+  const choice = inline.locator('.roost-swatch:not(.host)').first()
+  for (const name of ['打开外观与个性化', '个性化']) {
+    const entry = page.getByRole('button', { name, exact: true })
+    await entry.evaluate(el => { el.scrollIntoView({ block: 'center' }); el.click() })
+    await inline.waitFor()
+    await page.waitForFunction(() => document.activeElement?.classList.contains('rpp-appearance'))
+    assert.equal(page.url(), base)
+    assert.ok(await inline.evaluate(el =>
+      Math.abs(el.getBoundingClientRect().top - el.closest('.rpp-main').getBoundingClientRect().top) < 55))
+    if (name === '打开外观与个性化') {
+      await click(choice)
+      await inline.locator('.roost-swatch:not(.host)[aria-pressed=true]').waitFor()
+    } else {
+      assert.equal(await choice.getAttribute('aria-pressed'), 'true')
+      await click(inline.locator('.roost-swatch.host'))
+    }
+    await collapse()
+  }
+  await resize([1360, 880])
+  await route('home', 'dashboard')
+  await panel.waitFor({ state: 'detached' })
+  const card = page.locator('article').filter({ hasText: 'QQ 账号' }).first()
+  await card.waitFor()
+  await delay(1100)
+  await screenshot('home.png')
+  const home = await card.innerText()
+  assert.match(home, /重新连接/)
+  assert.doesNotMatch(home, /需用真实账号验证|已配置但离线/)
+  return { checks, catalog: true, index: true, preferenceRetained: true, home }
+})
+if (output) await writeFile(join(output, 'report.json'), JSON.stringify(result, null, 2), { flag: 'wx' })
+console.log(JSON.stringify(result))

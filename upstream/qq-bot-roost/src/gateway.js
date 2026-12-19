@@ -36,9 +36,7 @@ const FATAL_CLOSE_CODES = new Set(Object.keys(CLOSE_HINTS).map(Number));
  *   4902                         — 同一 AppID 被另一条连接顶掉
  *
  * 不清的话会带着旧 session_id 去 RESUME，被服务端再拒一次（又 close 4006/4007），
- * 表现为「一直重连但始终不上线」。注意**不能**把它们加进 CLOSE_HINTS：
- * FATAL_CLOSE_CODES 是从 CLOSE_HINTS 的 key 派生的，加进去就变成「停止重连」了。
- * 与 botrs close.rs 的 cannot_resume_close_code 同口径。
+ * 4006/4007 可以自动重连。4902 等用户主动接回，避免两台设备反复把对方挤下线。
  */
 const SESSION_INVALID_CLOSE_CODES = new Set([4006, 4007, 4902]);
 /**
@@ -52,17 +50,19 @@ const SESSION_INVALID_CLOSE_CODES = new Set([4006, 4007, 4902]);
  *   5. 断线后若 session 未失效，发 op6 Resume 补发漏掉的事件
  */
 export class Gateway {
-    constructor({ api, tokens, intents, onDispatch, shard = [0, 1], metrics = null }) {
+    constructor({ api, tokens, intents, onDispatch, onState = null, shard = [0, 1], metrics = null }) {
         this.api = api;
         this.tokens = tokens;
         this.intents = intents;
         this.shard = shard;
         this.onDispatch = onDispatch;
+        this.onState = onState;
         // 连接态写进该机器人自己的指标；没传就建个空的兜底，避免 LHS 赋值报错
         this.metrics = metrics ?? new BotMetrics();
         this.ws = null;
         this.sessionId = '';
         this.lastSeq = null;
+        this.connectTimer = null;
         this.heartbeatTimer = null;
         this.reconnectTimer = null;
         this.attempt = 0;
@@ -111,6 +111,8 @@ export class Gateway {
     async restart() {
         const old = this.ws;
         this.stop(); // stopped=true，此时旧连接的 close 事件会被忽略
+        const epoch = this.epoch;
+        this.onState?.('starting');
         // 等旧连接真正关闭再继续，否则 close 回调会再安排一次重连，建出两条连接
         if (old) {
             await new Promise((resolve) => {
@@ -130,15 +132,27 @@ export class Gateway {
         else {
             await new Promise((r) => setTimeout(r, 300));
         }
+        if (epoch !== this.epoch)
+            return;
         this.stopped = false;
+        this.fatal = false;
         // 面板上残留的旧会话也要清，否则重启后到 READY 之间显示的是已废的 id
         this.#clearSession();
         this.lastAckAt = 0;
         this.attempt = 0;
         await this.#connect();
     }
+    retryNow() {
+        if (!this.reconnectTimer || this.quotaWaiting || this.stopped || this.fatal)
+            return false;
+        clearTimeout(this.reconnectTimer);
+        this.reconnectTimer = null;
+        this.#connect().catch((e) => log.error('重连失败:', e.message));
+        return true;
+    }
     stop() {
         this.stopped = true;
+        this.metrics.connected = this.ready = false;
         /** 作废所有在飞的 `#connect()`，并把 connecting 复位，别让 restart() 被卡住 */
         this.epoch += 1;
         this.connecting = false;
@@ -152,10 +166,13 @@ export class Gateway {
         this.readyResolve?.(this);
     }
     #clearTimers() {
+        if (this.connectTimer)
+            clearTimeout(this.connectTimer);
         if (this.heartbeatTimer)
             clearInterval(this.heartbeatTimer);
         if (this.reconnectTimer)
             clearTimeout(this.reconnectTimer);
+        this.connectTimer = null;
         this.heartbeatTimer = null;
         this.reconnectTimer = null;
     }
@@ -172,7 +189,7 @@ export class Gateway {
         this.metrics.sessionId = '';
     }
     async #connect() {
-        if (this.stopped)
+        if (this.stopped || this.fatal)
             return;
         // 防止重连定时器和手动重连撞在一起，建出两条连接
         if (this.connecting) {
@@ -191,6 +208,8 @@ export class Gateway {
         let url;
         try {
             gw = await this.api.getGateway();
+            if (epoch !== this.epoch)
+                return;
             url = gw?.url;
             if (!url)
                 throw new Error('网关接口未返回 url');
@@ -198,6 +217,8 @@ export class Gateway {
             log.info(`网关地址: ${url}`);
         }
         catch (e) {
+            if (epoch !== this.epoch)
+                return;
             this.connecting = false;
             log.error('获取网关地址失败:', e.message);
             return this.#scheduleReconnect();
@@ -210,7 +231,8 @@ export class Gateway {
          * 会永久停在 true。
          */
         if (this.stopped || epoch !== this.epoch) {
-            this.connecting = false;
+            if (epoch === this.epoch)
+                this.connecting = false;
             log.debug('停机中，放弃建立连接');
             return;
         }
@@ -233,24 +255,33 @@ export class Gateway {
                 `跳过本次 IDENTIFY 等配额重置`);
             return this.#scheduleReconnect(limit.reset_after);
         }
-        const ws = new WebSocket(url);
+        let ws;
+        try {
+            ws = new WebSocket(url);
+        }
+        catch {
+            this.connecting = false;
+            return this.#scheduleReconnect();
+        }
+        this.retryScheduledFor = null;
         this.ws = ws;
-        /**
-         * 连接超时兜底：握手阶段卡住（网络半开、DNS 慢）时 open / error / close
-         * 可能都不来，不设超时就会永远停在「上线中」。
-         */
-        const connectTimer = setTimeout(() => {
-            if (this.ws === ws && ws.readyState !== 1) {
-                log.warn('WebSocket 连接超时（20 秒未建立）');
+        // WebSocket 打开后仍可能等不到 HELLO 或登录确认。
+        // 一直等到 READY / RESUMED，停机、换连接或重试时也会取消计时。
+        this.connectTimer = setTimeout(() => {
+            if (this.ws === ws && epoch === this.epoch && !this.ready) {
+                log.warn('QQ 网关连接超时（20 秒未就绪）');
                 this.#failAndRetry(ws, 'connect timeout');
             }
         }, 20000);
         ws.addEventListener('open', () => {
-            clearTimeout(connectTimer);
+            if (this.ws !== ws || epoch !== this.epoch)
+                return;
             this.connecting = false;
             log.debug('WebSocket 已连接');
         });
         ws.addEventListener('message', (ev) => {
+            if (this.ws !== ws || epoch !== this.epoch)
+                return;
             let payload;
             try {
                 payload = JSON.parse(typeof ev.data === 'string' ? ev.data : ev.data.toString());
@@ -261,6 +292,8 @@ export class Gateway {
             this.#handle(payload).catch((e) => log.error('处理下行消息出错:', e.message));
         });
         ws.addEventListener('error', (ev) => {
+            if (this.ws !== ws || epoch !== this.epoch)
+                return;
             const err = ev?.error;
             const detail = err
                 ? [err.code, err.message || err.errno || err.name].filter(Boolean).join(' ')
@@ -273,7 +306,6 @@ export class Gateway {
             if (this.retryScheduledFor !== ws) {
                 log.warn(`WebSocket 错误: ${detail}`);
             }
-            clearTimeout(connectTimer);
             /**
              * 关键：握手失败时**只发 error、不发 close**（Node 内置 WebSocket 的行为）。
              * 不在这里兜底，`connecting` 会永远停在 true，
@@ -282,7 +314,11 @@ export class Gateway {
             this.#failAndRetry(ws, detail);
         });
         ws.addEventListener('close', (ev) => {
-            clearTimeout(connectTimer);
+            // 旧连接的迟到事件不能中断新会话。error 先到时仍要处理同一连接的 4902。
+            if (this.stopped || epoch !== this.epoch ||
+                (this.ws !== ws && (this.ws || this.retryScheduledFor !== ws)))
+                return;
+            this.retryScheduledFor = null;
             this.#clearTimers();
             this.ready = false;
             this.connecting = false;
@@ -301,10 +337,18 @@ export class Gateway {
             log.warn(`WebSocket 关闭 code=${ev.code} reason=${ev.reason || '-'}`);
             if (hint)
                 log.error(`原因: ${hint}`);
+            if (ev.code === 4902) {
+                this.fatal = true;
+                const msg = '机器人已在其他设备登录。要在这里接收消息，请点击“重新连接”。';
+                this.onState?.('offline', msg, ev.code);
+                this.readyReject?.(new Error(msg));
+                return;
+            }
             if (FATAL_CLOSE_CODES.has(ev.code)) {
                 this.fatal = true;
                 const msg = `连接被平台拒绝（code=${ev.code}）${hint ? `：${hint}` : ''}`;
                 log.error(`${msg}。这类错误重连没用，已停止重连，请按上面的提示改配置`);
+                this.onState?.('error', msg, ev.code);
                 this.readyReject?.(new Error(msg));
                 return;
             }
@@ -347,7 +391,11 @@ export class Gateway {
                 log.debug(`Hello，心跳间隔 ${interval}ms`);
                 this.#startHeartbeat(interval);
                 if (this.sessionId && this.lastSeq !== null) {
-                    this.#send({ op: OP.RESUME, d: { token: await this.#authToken(), session_id: this.sessionId, seq: this.lastSeq } });
+                    const socket = this.ws;
+                    const token = await this.#authToken();
+                    if (this.ws !== socket)
+                        return;
+                    this.#send({ op: OP.RESUME, d: { token, session_id: this.sessionId, seq: this.lastSeq } });
                     log.info('尝试 Resume 恢复会话');
                 }
                 else {
@@ -384,6 +432,10 @@ export class Gateway {
                  * READY / RESUMED 是连接生命周期事件，必须放过，否则重连后卡在 starting。
                  */
                 const lifecycle = t === 'READY' || t === 'RESUMED';
+                if (lifecycle) {
+                    clearTimeout(this.connectTimer);
+                    this.connectTimer = null;
+                }
                 if (typeof p.s === 'number') {
                     if (!lifecycle && this.lastSeq !== null && p.s <= this.lastSeq) {
                         log.debug(`跳过重复事件 t=${t} s=${p.s}（已处理到 ${this.lastSeq}）`);
@@ -430,6 +482,7 @@ export class Gateway {
                     this.metrics.botName = name;
                     this.metrics.platformId = p.d?.user?.id ?? '';
                     this.metrics.sessionId = this.sessionId;
+                    this.onState?.('online');
                     log.info(`已就绪，机器人: ${name}`);
                     this.readyResolve?.(this);
                 }
@@ -438,6 +491,7 @@ export class Gateway {
                     this.attempt = 0;
                     this.metrics.connected = true;
                     log.info('会话已恢复');
+                    this.onState?.('online');
                     this.readyResolve?.(this);
                 }
                 else {
@@ -463,6 +517,10 @@ export class Gateway {
         return `QQBot ${await this.tokens.get()}`;
     }
     async #identify() {
+        const socket = this.ws;
+        const token = await this.#authToken();
+        if (this.ws !== socket)
+            return;
         /**
          * 全新会话的 seq 从 1 重新开始。
          * 不清掉 lastSeq 的话，上一段连接攒到 500，新会话前 500 个事件
@@ -472,7 +530,7 @@ export class Gateway {
         this.#send({
             op: OP.IDENTIFY,
             d: {
-                token: await this.#authToken(),
+                token,
                 intents: this.intents,
                 shard: this.shard,
                 properties: { $os: process.platform, $browser: 'douluo-bot', $device: 'douluo-bot' },
@@ -530,6 +588,8 @@ export class Gateway {
         // 所以用「是否走过配额路径」决定分支，不能拿参数有效性当判断——
         // 否则 reset_after=0/undefined 会落进下面的指数退避，平白把 attempt 推高。
         const quotaMode = arguments.length > 0;
+        this.quotaWaiting = quotaMode;
+        this.onState?.('starting');
         if (quotaMode) {
             // reset_after 单位是 ms，官方给的是「计数重置还需多久」。
             // 非法/缺失时用 30s 兜底；setTimeout 上限约 24.8 天，

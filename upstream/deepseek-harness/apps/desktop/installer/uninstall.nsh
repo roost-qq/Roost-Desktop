@@ -1,5 +1,8 @@
 ; Electron user data and updater downloads leave with the application; the Harness home is never touched.
 !include FileFunc.nsh
+!ifdef ROOST_DESKTOP_MANUAL_PRODUCT
+  !include "${__FILEDIR__}\roost-uninstall-quit.nsh"
+!endif
 Var UnTarget
 Var UnHome
 Var UnSession
@@ -73,6 +76,11 @@ Function un.BeginCleanup
   ${EndIf}
   SetOutPath $TEMP
   cleanupRetry:
+  !ifdef ROOST_DESKTOP_MANUAL_PRODUCT
+    ${IfNot} ${isUpdated}
+      !insertmacro RoostWaitForExit
+    ${EndIf}
+  !endif
   System::Call '$PLUGINSDIR\window-frame.dll::UninstallPayload(p $UnSession, w "$INSTDIR", w "${APP_EXECUTABLE_FILENAME}", w "${UNINSTALL_FILENAME}") i.r0 ?c'
   ${If} $0 != 0
     StrCpy $UnMode 4

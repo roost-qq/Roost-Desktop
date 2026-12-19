@@ -10,6 +10,8 @@ import { createMemory } from '../src/memory.js';
 import { address, checkBatch, createLinkedMemory, emptyLinkedData, fingerprint, installLinkedContext, recent, WINDOW } from '../src/memory-link-data.js';
 import { configuredBot, createMemoryLink, lanIPv4, sameLan } from '../src/memory-link.js';
 import { linkPin } from '../src/memory-link-tls.js';
+import { createPersonas } from '../src/personas.js';
+import { createPersonaBridge, portablePersona } from '../src/linked-persona.js';
 import { createPayloadBuilder } from '../src/roost-payload.js';
 import { chatOf } from '../src/inbound.js';
 
@@ -105,9 +107,10 @@ function setup(t, options = {}) {
     return out.response;
   };
   const turn = (id = 'msg', chat = alice, at = now()) => link.makeTurn(app, chat, id, '问题 ' + id, '回答 ' + id, at);
-  const start = () => {
+  const start = (extra = {}) => {
     const desktop = createMemoryLink({
       dataDir: dir, memory: link, now, botOf: () => state.app, profileOf: () => state.profile,
+      ...extra,
       adapters: () => [{ name: 'test', ip: '127.0.0.1', mask: '255.0.0.0' }],
       local: (_, ip) => ip === '127.0.0.1',
     });
@@ -377,6 +380,65 @@ test('pinned TLS pair, first sync, host payload, wait wake, pause/resume, restar
   assert.equal((await next.panel()).paired, false);
   assert.equal(existsSync(file), false);
   assert.equal(createMemory().listFull('').global.some(f => f.text === '双向同步'), true);
+});
+
+test('persona consent, profile isolation, revoked offers, conflicts and restoration use the paired TLS session', async t => {
+  const { dir, state, now, batch, turn, start } = setup(t);
+  const personas = createPersonas({ dataDir: dir });
+  const initial = '---\nlabel: 小雨\nselfName: 雨\ntools: [read]\nprivate: never-link\n---\n原人格\n## 世界书\n雨 | 喜欢小雨';
+  personas.save('original', initial);
+  const persona = createPersonaBridge({ personas, current: () => ({ id: state.profile }),
+    activate(id) { state.profile = id; } });
+  let scope = 'private';
+  const options = { persona, scopeOf: () => scope };
+  let pc = start(options);
+  const { send, code } = await invite(pc);
+  const local = portablePersona({ label: '手机自定义', text: '来自手机\n## 说话示例\n你好' });
+  const ask = (source, more = {}) => send('persona', { at: now(), source, local: local.hash, ...more });
+  assert.equal((await send('pair', { code })).ok, true);
+  assert.deepEqual(await ask('pc'), { ok: true, status: 'off' });
+  const ordinary = await send('sync', batch([], [turn()]));
+  assert.equal(ordinary.personaAllowed, false);
+  assert.ok(!JSON.stringify(ordinary).includes('原人格'));
+  assert.equal((await pc.panel()).received, 1);
+  assert.equal((await pc.panel('persona-on')).personaAllowed, true);
+  const desktop = await ask('pc');
+  assert.equal(desktop.status, 'pull');
+  assert.deepEqual(desktop.card, { label: '小雨', selfName: '雨', text: '原人格\n## 世界书\n雨 | 喜欢小雨' });
+  assert.doesNotMatch(JSON.stringify(desktop), /tools|never-link/);
+  const offer = await ask('phone');
+  assert.equal(offer.status, 'upload');
+  const upload = { permit: offer.permit, expected: offer.expected, card: local.card };
+  await pc.panel('persona-off');
+  assert.equal((await ask('phone', upload)).status, 'off');
+  await pc.panel('persona-on');
+  assert.equal((await ask('phone', upload)).status, 'conflict');
+  assert.equal(state.profile, 'original');
+  const fresh = await ask('phone');
+  const fields = { permit: fresh.permit, expected: fresh.expected, card: { ...local.card, tools: null, path: '../original' } };
+  assert.equal((await ask('phone', { ...fields, pending: true })).status, 'pending');
+  assert.equal((await ask('phone', { ...fields, card: { ...local.card, label: 'bad\ntools: null' } })).error, 'persona');
+  assert.equal((await ask('phone', fields)).status, 'saved');
+  assert.match(state.profile, /^phone-/);
+  assert.deepEqual(personas.read(state.profile).tools, []);
+  assert.equal(personas.read('original').raw, initial);
+  assert.equal((await pc.panel()).received, 0, 'old phone turns stay out of the new profile');
+  assert.equal((await send('sync', batch([add('不可以写入')]))).error, 'profile');
+  assert.equal((await send('sync', { ...batch(), personaHead: local.hash })).ok, true);
+  assert.equal((await ask('auto', { base: local.hash })).status, 'same');
+  pc.close();
+  pc = start(options);
+  await pc.restore();
+  assert.equal((await pc.panel()).personaActive, true);
+  state.profile = 'original';
+  assert.equal((await send('sync', { ...batch(), personaHead: local.hash })).error, 'profile');
+  assert.equal((await ask('auto', { base: local.hash })).status, 'pull');
+  scope = 'different';
+  state.profile = 'other';
+  assert.equal((await ask('pc')).error, 'account');
+  state.app = '9000000';
+  assert.equal((await ask('pc')).error, 'account');
+  await pc.panel('unpair');
 });
 
 test('expired, cancelled and five failed invitations cannot be redeemed', async t => {

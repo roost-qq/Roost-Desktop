@@ -38,6 +38,25 @@ async function open(handler) {
 }
 const click = (root, label) => act(async () => { fireEvent.click(root.getByText(label)) })
 
+test('personality is separately opt-in and can be revoked without pausing memory', async () => {
+  let permission = false
+  const calls = []
+  const root = await open(({ action }) => {
+    calls.push(action)
+    if (action === 'persona-on') permission = true
+    if (action === 'persona-off') permission = false
+    return { ...initial, paired: true, personaSupported: true, personaAllowed: permission, enabled: true, ip }
+  })
+  const toggle = root.getByRole('switch', { name: '同步人格' })
+  assert.equal(toggle.getAttribute('aria-checked'), 'false')
+  await click(root, '允许同步人格')
+  assert.equal(toggle.getAttribute('aria-checked'), 'true')
+  await click(root, '关闭人格同步')
+  assert.equal(toggle.getAttribute('aria-checked'), 'false')
+  assert.ok(root.getByText('立即同步'))
+  assert.deepEqual(calls, ['status', 'persona-on', 'persona-off'])
+})
+
 test('local QR rendering creates only integer SVG geometry, with a four-module quiet zone', () => {
   const source = readFileSync(new URL('../../qq-bot-roost/web/vendor/qrcode.js', import.meta.url), 'utf8')
   const generate = runInNewContext(source + '\nqrcode')

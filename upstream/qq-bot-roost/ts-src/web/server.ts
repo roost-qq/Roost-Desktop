@@ -2158,6 +2158,9 @@ async function startWebServerInstance({
               appId: r?.cfg.appId ?? '',
               plugins: r?.plugins ? r.plugins.loaded.size : 0,
               enabled: r ? true : false,
+              takenOver: r?.takenOver === true,
+              retrying: Boolean(r?.gateway?.reconnectTimer),
+              quotaWaiting: Boolean(r?.gateway?.reconnectTimer && r.gateway.quotaWaiting),
               error: r?.lastError ?? '',
             };
           });
@@ -2327,11 +2330,19 @@ async function startWebServerInstance({
         /* ---------------- 上下线 ---------------- */
 
         // 面板的上下线按钮。只动网关连接，不卸载插件、不清存档
-        const bo = pathname.match(/^\/api\/bots\/([^/]+)\/(online|offline)$/);
+        const bo = pathname.match(/^\/api\/bots\/([^/]+)\/(online|offline|reconnect)$/);
         if (bo && req.method === 'POST') {
           const target = runtimes.find((r) => r.id === decodeURIComponent(bo[1]));
           if (!target) return json(res, 404, { error: '没有这个机器人' });
           try {
+            if (bo[2] === 'reconnect') {
+              if (target.state === 'starting') target.gateway?.retryNow();
+              else if (!target.online) void target.goOnline().catch(() => {
+                if (target.state === 'starting' && !target.gateway) target.state = 'error';
+              });
+              // 网络中断时 goOnline 可能持续等待。真正上线由 /api/bots 回读确认。
+              return json(res, 200, { ok: true, state: target.state, online: target.online });
+            }
             const state =
               bo[2] === 'online' ? await target.goOnline() : await target.goOffline();
             return json(res, 200, {

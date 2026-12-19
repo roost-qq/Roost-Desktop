@@ -6,6 +6,7 @@
  * restart the owned panel and the direct bridge between the two messages.
  * --control keeps the configured port valid to compare older builds.
  * --memory-link exercises a local, temporary TLS pairing on a private adapter.
+ * --reconnect checks the packaged host and framework routes with a displaced fixture bot.
  * --local-kernel also loads the locally built .rku after verifying it against product/kernel.json.
  */
 import assert from 'node:assert/strict'
@@ -30,6 +31,7 @@ const runtime = join(resources, 'runtime')
 const report = process.argv[3] || join(repo, 'reports/phase5-inbound.json')
 const restart = process.argv.includes('--restart')
 const memoryLink = process.argv.includes('--memory-link')
+const reconnect = process.argv.includes('--reconnect')
 const localKernel = process.argv.includes('--local-kernel')
 const drift = !process.argv.includes('--control')
 const stage = join(repo, 'staging/phase5')
@@ -59,18 +61,33 @@ const waitFor = async (fn, label, ms = 15000) => {
 // server, including its IPC session, access checks, directory identity,
 // /api/host, /healthz and shutdown. A fixture bot points it to our real bridge.
 const panelLauncher = `
-import { appendFileSync, readFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readFileSync } from 'node:fs'
 import { startWebServer } from './web/server.js'
 process.once('disconnect', () => process.exit(0))
 globalThis.fetch = async () => { throw new Error('Offline fixture panel') }
-const { globalCfg, direct, marker } = JSON.parse(readFileSync('panel-fixture.json', 'utf8'))
+const { globalCfg, direct, marker, displace } = JSON.parse(readFileSync('panel-fixture.json', 'utf8'))
 const bot = {
-  id: 'main', name: 'Isolated bot', state: 'online', online: true,
-  cfg: { id: 'main', host: { enabled: true, port: 0, token: 'fixture-present' } },
+  id: 'main', name: 'Isolated bot', state: 'online', online: true, takenOver: false,
+  cfg: { id: 'main', appId: '123456789', host: { enabled: true, port: 0, token: 'fixture-present' } },
+  async goOnline() {
+    appendFileSync(marker + '.logins', '1')
+    this.state = 'online'
+    this.online = true
+    this.takenOver = false
+    return this.state
+  },
   host: { snapshot: () => direct, capability: () => ({}) },
 }
 const panel = await startWebServer({ globalCfg, runtimes: [bot], mock: true })
 if (!panel) throw new Error('Fixture panel did not start')
+// QQ takes over an already connected session, after the managed panel and
+// direct bridge have completed startup. Only simulate this once per process.
+let displaced = false
+panel.server.prependListener('request', request => {
+  if (displaced || !displace || !request.url.startsWith('/api/bots') || !existsSync(displace)) return
+  displaced = true
+  Object.assign(bot, { state: 'offline', online: false, takenOver: true })
+})
 panel.server.on('request', (request, response) => {
   if (!request.url.startsWith('/api/host') || request.method !== 'GET') return
   response.once('finish', () => {
@@ -177,21 +194,23 @@ async function exercise(transport, { buildMessage, HostBridge, createHostServer 
       timer = setTimeout(() => reject(new Error('Packaged host readiness timeout')), 90000)
     })])
     clearTimeout(timer)
-    const request = async (path, body) => {
+    const request = async (path, body, headers = {}, expectedStatus = 200) => {
       const endpoint = new URL('/roost/api' + path, ready.url)
       assert.ok(['localhost', '127.0.0.1', '[::1]'].includes(endpoint.hostname))
       const response = await fetch(endpoint, {
-        redirect: 'error', signal: AbortSignal.timeout(10000),
-        headers: { cookie: ready.authenticationCookie, 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' },
+        redirect: 'error', signal: AbortSignal.timeout(path === '/setup/start' ? 35000 : 16000),
+        headers: { cookie: ready.authenticationCookie, 'sec-fetch-site': 'same-origin', 'content-type': 'application/json', ...headers },
         ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}),
-      })
-      assert.equal(response.status, 200, path)
+      }).catch(error => { throw new Error('Local fixture request ' + path + ' failed: ' + error.name) })
+      assert.equal(response.status, expectedStatus, path)
       return response.json()
     }
     const { build } = await request('/desktop/kernel')
     assert.ok(build)
+    let explicitLogins = 0
     const startOwned = async () => {
-      await writeFile(join(roost, 'panel-fixture.json'), JSON.stringify({ globalCfg, marker, direct: bridge.snapshot() }))
+      const displace = reconnect ? marker + '.displace-' + explicitLogins : null
+      await writeFile(join(roost, 'panel-fixture.json'), JSON.stringify({ globalCfg, marker, direct: bridge.snapshot(), displace }))
       const previousReads = await panelReads()
       const start = await request('/setup/start', {})
       assert.equal(start.ok, true, 'Owned Roost panel must start')
@@ -208,6 +227,24 @@ async function exercise(transport, { buildMessage, HostBridge, createHostServer 
       assert.equal(pair.self.url, 'http://127.0.0.1:' + bridge.port)
       assert.equal(pair.step, 'ready')
       assert.equal(staleConnections, 0)
+      if (reconnect) {
+        await writeFile(displace, 'takeover', { flag: 'wx' })
+        const account = async () => (await request('/account/bots')).bots.find(b => b.id === 'main')
+        const before = await account()
+        assert.equal(before?.online, false)
+        assert.equal(before?.takenOver, true)
+        const path = '/desktop/qq-reconnect'
+        assert.equal((await request(path, {}, {}, 403)).ok, false)
+        assert.equal((await account()).takenOver, true)
+        const connect = () => request(path, {}, { 'x-roost-reconnect': '1' })
+        const attempts = await Promise.all([connect(), connect()])
+        assert.ok(attempts.every(r => r.ok), 'explicit reconnect through the managed Roost session')
+        const after = await account()
+        assert.equal(after?.online, true)
+        assert.equal(after?.takenOver, false)
+        assert.equal((await connect()).ok, true)
+        assert.equal((await readFile(marker + '.logins', 'utf8')).length, ++explicitLogins, 'one login per takeover')
+      }
     }
     if (drift) {
       assert.equal((await request('/roost/pair/test', {})).ok, false, 'Cannot test the saved port before the owned panel starts')
@@ -294,6 +331,7 @@ async function exercise(transport, { buildMessage, HostBridge, createHostServer 
     const saved = JSON.parse(await readFile(join(data, 'config.json'), 'utf8'))
     assert.equal(saved.roostHost.url, 'http://127.0.0.1:' + (drift ? stalePort : bridge.port))
     return { build, requestedTransport: transport, actualTransport: via[0], modelRequests: model.requests.length,
+      ...(reconnect ? { explicitLogins, takeoverRecovered: true, duplicateLoginSuppressed: true } : {}),
       ...(linked ? { memoryLink: await linked.finish() } : {}),
       portDrift: drift, staleConnections, authenticatedPanelReads: await panelReads(), pairingPreserved: true,
       replies: replies.length, replayDeduplicated: true, bridgeRestart: restart, cases }
@@ -324,7 +362,7 @@ try {
     receipt.externalKernel = { build: meta.build, sha256: meta.sha256 }
   }
   await materializeRoostSeed(join(localKernel ? join(work, 'kernel') : resources, 'roost-seed'), roost)
-  if (memoryLink) {
+  if (memoryLink || reconnect) {
     await mkdir(join(roost, 'config/bots'), { recursive: true })
     await writeFile(join(roost, 'config/bots/main.json'), JSON.stringify({ id: 'main', enabled: true, appId: '123456789' }), { flag: 'wx' })
   }

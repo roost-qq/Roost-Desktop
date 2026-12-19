@@ -126,6 +126,41 @@ extern "C" __declspec(dllexport) int __cdecl InstallerFindProcess(LPCWSTR execut
     return result;
 }
 
+#ifdef ROOST_DESKTOP_MANUAL_PRODUCT
+namespace roost_quit {
+// EnumWindows limits requests to our desktop, including hidden tray windows.
+// The path check excludes other installations and development builds.
+struct Request { LPCWSTR path; bool sent; };
+static BOOL CALLBACK Visit(HWND window, LPARAM parameter) {
+    auto& request = *reinterpret_cast<Request*>(parameter);
+    WCHAR name[64] = {};
+    if (!GetClassNameW(window, name, ARRAYSIZE(name)) || wcsncmp(name, L"Chrome_WidgetWin_", 17) != 0) return TRUE;
+    DWORD pid = 0;
+    if (!GetWindowThreadProcessId(window, &pid) || !pid) return TRUE;
+    HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!process) return TRUE;
+    WCHAR path[32768];
+    DWORD size = ARRAYSIZE(path);
+    DWORD owner = 0;
+    if (QueryFullProcessImageNameW(process, 0, path, &size) && _wcsicmp(path, request.path) == 0 &&
+        GetWindowThreadProcessId(window, &owner) && owner == pid &&
+        PostMessageW(window, WM_APP + 0x52D, 0x524F5354, static_cast<LPARAM>(pid))) request.sent = true;
+    CloseHandle(process);
+    return TRUE;
+}
+}
+
+// Only the main window handles this message. Normal quit confirmations still apply.
+extern "C" __declspec(dllexport) int __cdecl InstallerRequestRoostQuit(LPCWSTR executable) {
+    WCHAR path[32768];
+    const DWORD size = GetLongPathNameW(executable, path, ARRAYSIZE(path));
+    if (!size || size >= ARRAYSIZE(path)) return 0;
+    roost_quit::Request request{path, false};
+    EnumWindows(roost_quit::Visit, reinterpret_cast<LPARAM>(&request));
+    return request.sent ? 1 : 0;
+}
+#endif
+
 struct ProgressPage {
     InstallProgress progress{GetTickCount64()};
     bool dark;

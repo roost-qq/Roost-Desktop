@@ -1,7 +1,7 @@
 {
   "sources": {
     "api.ts": "51d19f71df50053cfe83a7c35490f52917407864e964323f327aeb245cc74449",
-    "bot.ts": "d0c5561236da6658bca6c23fd99ef93397dceb87c73e154ef0217fd102af021e",
+    "bot.ts": "1e51a02502a3f3cfa5f02aecd8144ad6df4e7dbef0647db0e33d60ccf0c12499",
     "browser.ts": "1d8909659e69336ea6228ffa418e12b2e64f7dc242aa050655efce36879fe56a",
     "check.ts": "8368e9c26394bc179eb06a7a448e72bb580bc8829ed743a6d53a7e7f299608de",
     "command-perm.ts": "977b98a3967f80fa871e23572fa32988594991d9b7e0066d90e2747b116ad00e",
@@ -22,7 +22,7 @@
     "faces/table.ts": "8a3edba01c06f1b1e8c0a5af7aed4eabc1b5fc96e1205e7a6865f883f7ab2479",
     "fsutil.ts": "e56b62571a39e9ac64dadb4f29917d02160a56cf9497b106b50ed2637dd5f8cf",
     "gate.ts": "df7b0b307ecb98b31b3ca86792a3d309bdc6151b5aa4aa58e7a616e1ec517aa6",
-    "gateway.ts": "d6aaff577ee2f6804e7df283dca53c859f2659794570811b5c8ff8e7155da79b",
+    "gateway.ts": "10c76769d67bca29d297d112929cf7ff3e0a5a1f900bef31aec8f98c9637937d",
     "gitee.ts": "e06c63eac6c511ae91a8ec4646f95ccdb1fb354f314e487302de4495dc61719a",
     "groups.ts": "a2c52ca247150ca154c1f47b1c8de832a27fe55b683d9bf33d0d02449fc2a8fe",
     "hashdir.ts": "ce30a4734dbd561e803547ebde673d5262f951511c0fbb1ef170db1808c739cc",
@@ -132,7 +132,7 @@
     "web/media.ts": "5cbcdb71b51bea3e7c82c5de887701693d8701ba44efd854525c7abdbee73e9e",
     "web/page-theme.ts": "acb691888406289f69c845c889f218dfc38d167fbd0eac0d0d788de1f43b3873",
     "web/qq-call.ts": "7508c5da807ffbf733f666d12c3807f1efd836df82a4cc68265b7e4dff5269e7",
-    "web/server.ts": "dad103f1ded80738ae25dc20c421e92c125f4d02ba8d9791a546b783bb90a0fa",
+    "web/server.ts": "4f740a84d1573f620a0fd4a5591fd4c9d6221fca59edb780e39e2daa206602ba",
     "webhook.ts": "acde2b8de8a236564de3663e7523f1e7d2105f69ad37724ea12e307d1a53141f"
   }
 }

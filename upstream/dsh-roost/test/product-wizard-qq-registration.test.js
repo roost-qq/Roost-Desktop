@@ -819,6 +819,29 @@ test('QQ still checks main while owner binding is optional and a reminder appear
   }
 })
 
+test('QQ card offers takeover reconnect, does not claim delivery, and waits for live readback', async () => {
+  const { HomePanel } = createHomePages(React)
+  const posts = []
+  let online = false
+  const home = render(React.createElement(HomePanel, { services: {
+    desktopStatus: { read: async () => ({ qq: { configured: true, owners: 0, bots: 1,
+      takenOver: !online, state: online ? 'online' : 'offline', online } }) },
+    api: { get: async () => ({ chats: [] }), post: async (path, body, options) => {
+      posts.push({ path, body, header: options.headers['x-roost-reconnect'] })
+      online = true
+      return { kind: 'ok', value: { ok: true } }
+    } },
+  } }))
+  await screen.findByText('其他设备已接管')
+  assert.equal(screen.queryByText('需用真实账号验证'), null)
+  assert.equal(posts.length, 0)
+  fireEvent.click(button('重新连接'))
+  await screen.findByText('发条消息试试')
+  assert.equal(screen.queryByText('重新连接'), null)
+  assert.deepEqual(posts, [{ path: '/desktop/qq-reconnect', body: {}, header: '1' }])
+  home.unmount()
+})
+
 test('an unread owner state defers the reminder and a bound owner suppresses it', async () => {
   const preference = 'roost.ownerTip.v1'
   window.localStorage.setItem(preference, 'pending')
@@ -1007,13 +1030,18 @@ test('wizard QQ registration verifies online automatically and retries without r
     assert.ok(rig.saves.every(({ next }) => next.appSecret === undefined))
     assert.ok(screen.getByText('检测未通过'))
 
+    // The registration flow releases its busy flag after the saved check
+    // is rendered. Retry only when the user can actually click the button.
+    const next = await waitFor(() => {
+      const button = screen.getByRole('button', { name: '下一步' })
+      assert.equal(button.disabled, false)
+      return button
+    }, { timeout: 3_000 })
     const accountReadsBefore = rig.calls.filter(
       ([methodName, path]) => methodName === 'GET' && path === '/account/bots',
     ).length
-    fireEvent.click(screen.getByRole('button', {
-      name: '下一步',
-    }))
-    await waitFor(() => assert.equal(rig.saves.length, 2))
+    fireEvent.click(next)
+    await waitFor(() => assert.equal(rig.saves.length, 2), { timeout: 3_000 })
     const accountReadsAfter = rig.calls.filter(
       ([methodName, path]) => methodName === 'GET' && path === '/account/bots',
     ).length

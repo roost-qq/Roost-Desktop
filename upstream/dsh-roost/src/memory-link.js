@@ -2,12 +2,13 @@
 import { createServer } from 'node:tls';
 import { isIPv4 } from 'node:net';
 import { networkInterfaces } from 'node:os';
-import { createHash, randomInt, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { join } from 'node:path';
 import { lstatSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { writeJsonAtomic } from './atomic.js';
 import { createLinkIdentity, linkPin } from './memory-link-tls.js';
 import { address, emptyLinkedData, fingerprint, ID, recent } from './memory-link-data.js';
+import { resolvePersona } from './linked-persona.js';
 
 const MAX_BYTES = 2 * 1024 * 1024;
 const digest = value => createHash('sha256').update(value).digest('hex');
@@ -96,7 +97,8 @@ function sendFrame(socket, result) {
 }
 
 export function createMemoryLink({
-  dataDir, botOf, profileOf, memory, adapters = lanAdapters, local = sameLan, now = Date.now,
+  dataDir, botOf, profileOf, scopeOf = () => '', persona = null, memory,
+  adapters = lanAdapters, local = sameLan, now = Date.now,
 }) {
   const folder = join(dataDir, 'secrets');
   const file = join(folder, 'memory-link-v1.json');
@@ -109,7 +111,8 @@ export function createMemoryLink({
     // Only an opaque revision is returned. Idle polls need no sessions, facts or conversation text.
     try {
       const stat = lstatSync(join(dataDir, 'memory.json'), { throwIfNoEntry: false });
-      return fingerprint('revision', revision, stat?.mtimeMs || 0, stat?.size || 0, stat?.ino || 0);
+      return fingerprint('revision', revision, stat?.mtimeMs || 0, stat?.size || 0, stat?.ino || 0,
+        peer?.persona ? personaHash() : '');
     } catch { return ''; }
   }
   function store(next) {
@@ -118,9 +121,23 @@ export function createMemoryLink({
     peer = next;
     revision++;
   }
+  function personaHash() {
+    try { return persona?.read().hash || ''; } catch { return ''; }
+  }
+  function sameScope(target) {
+    return Boolean(persona && target?.scope && target.scope === scopeOf());
+  }
   function valid(target) {
     const app = botOf();
-    return Boolean(target && app && target.bot === fingerprint('bot', app) && target.profile === profileOf());
+    const profile = profileOf();
+    return Boolean(target && app && target.bot === fingerprint('bot', app) && profile &&
+      (target.profile === profile || (target.persona && sameScope(target))));
+  }
+  // The control channel can negotiate a new default. Memory may only ever
+  // cross the exact profile that both ends have acknowledged.
+  function aligned() {
+    return valid(peer) && peer.profile === profileOf() &&
+      (!peer.persona?.head || (sameScope(peer) && peer.persona.head === personaHash()));
   }
   function wake() {
     const current = waiter;
@@ -160,7 +177,9 @@ export function createMemoryLink({
       enabled: Boolean(server?.listening), paused: Boolean(peer?.paused),
       online: Boolean(peer && !peer.paused && liveAt && now() - liveAt < 60000 && valid(peer)),
       last: peer?.data.last || 0, facts: peer?.data.count || 0,
-      received: peer && !peer.paused && valid(peer) ? memory.preview(peer.data, app).length : 0,
+      received: peer && !peer.paused && aligned() ? memory.preview(peer.data, app).length : 0,
+      personaSupported: Boolean(persona), personaAllowed: Boolean(peer?.persona),
+      personaActive: Boolean(peer?.persona?.head && aligned()), personaConflict: peer?.persona?.conflict === true,
       waitingFacts: peer?.data.waiting.length || 0,
       pending: requestAt > 0 && now() - requestAt < 60000, reason };
   }
@@ -180,7 +199,7 @@ export function createMemoryLink({
       const { ip, port, bot, profile, identity } = invite;
       const data = emptyLinkedData();
       data.local = memory.initialTurns(botOf());
-      store({ version: 1, ip, port, bot, profile, identity, tokenHash, data, paused: false });
+      store({ version: 1, ip, port, bot, profile, identity, tokenHash, data, paused: false, scope: scopeOf() });
       invite = null;
       clearTimeout(timer);
       liveAt = now();
@@ -212,14 +231,41 @@ export function createMemoryLink({
       waiter = release;
       return;
     }
-    if (message.op !== 'sync') return sendFrame(socket, failure('invalid'));
+    if (!['sync', 'persona'].includes(message.op)) return sendFrame(socket, failure('invalid'));
     if (Math.abs(Number(message.at) - now()) > 120_000 || !Number.isSafeInteger(message.at)) {
       return sendFrame(socket, failure('clock'));
+    }
+    if (message.op === 'persona') {
+      if (!peer.persona || !sameScope(peer)) return sendFrame(socket, { ok: true, status: 'off' });
+      let result;
+      try {
+        result = resolvePersona(persona, peer.persona,
+          peer.data.waiting.length ? { ...message, pending: true } : message);
+      }
+      catch { return sendFrame(socket, failure('persona')); }
+      if (result.status === 'conflict') {
+        if (!peer.persona.conflict) store({ ...peer, persona: { ...peer.persona, conflict: true } });
+      } else if (result.hash) {
+        const profile = profileOf();
+        if (!profile || !sameScope(peer)) return sendFrame(socket, failure('account'));
+        const switched = peer.profile !== profile || (peer.persona.head && peer.persona.head !== result.hash);
+        const data = switched ? emptyLinkedData() : peer.data;
+        if (switched || result.hash !== peer.persona.head || peer.persona.conflict) {
+          store({ ...peer, data, profile, persona: { permit: peer.persona.permit, head: result.hash } });
+        }
+      }
+      return sendFrame(socket, { ok: true, ...result });
+    }
+    if (peer.persona && message.personaOff === true && (peer.persona.head || peer.persona.conflict)) {
+      store({ ...peer, persona: { permit: peer.persona.permit } });
+    }
+    if (!aligned() || (peer.persona?.head && message.personaHead !== peer.persona.head)) {
+      return sendFrame(socket, failure('profile'));
     }
     const { next, response } = memory.exchange(peer.data, botOf(), message);
     store({ ...peer, data: next });
     requestAt = 0;
-    sendFrame(socket, { ...response, revision: version() });
+    sendFrame(socket, { ...response, revision: version(), ...(persona ? { personaAllowed: !!peer.persona } : {}) });
   }
 
   async function listen(target) {
@@ -258,7 +304,7 @@ export function createMemoryLink({
   async function panel(action = 'status', ip = '') {
     if (action === 'status') return status();
     if (action === 'history') {
-      if (!peer || peer.paused || !valid(peer) || disposed) return { ok: false, message: '请先恢复联动。' };
+      if (!peer || peer.paused || !aligned() || disposed) return { ok: false, message: '请先恢复联动。' };
       return { ...status(), history: memory.preview(peer.data, botOf()) };
     }
     if (starting || disposed) return { ok: false, message: '正在切换联动状态，请稍后重试。' };
@@ -281,6 +327,14 @@ export function createMemoryLink({
         timer = setTimeout(() => { if (invite) stop(); }, 300_000);
         timer.unref?.();
         return { ...status(), invitation: ['ROOST1', ip, candidate.port, linkPin(identity.cert), code].join(':') };
+      } else if (action === 'persona-on' && peer && !peer.persona && persona && scopeOf()
+          && profileOf() && (valid(peer) || (sameScope(peer) && peer.bot === fingerprint('bot', botOf())))) {
+        store({ ...peer, scope: scopeOf(), persona: { permit: randomBytes(32).toString('base64url') } });
+        if (!peer.paused && !server?.listening) await listen(peer);
+        wake();
+      } else if (action === 'persona-off' && peer?.persona) {
+        store({ ...peer, persona: null });
+        wake();
       } else if (action === 'pause' && peer) {
         store({ ...peer, paused: true });
         stop();
@@ -323,6 +377,8 @@ export function createMemoryLink({
       if (saved?.version !== 1 || !/^[a-f0-9]{64}$/.test(saved.tokenHash) || !ID.test(saved.bot) ||
           !Number.isInteger(saved.port) || saved.port <= 1024 || saved.port > 65535 ||
           !['done', 'waiting', 'phone', 'local'].every(k => Array.isArray(saved.data?.[k]))) throw new Error('Bad state');
+      if (saved.persona && (!ID.test(saved.persona.permit) || !saved.scope ||
+          (saved.persona.head && !ID.test(saved.persona.head)))) throw new Error('Bad persona grant');
       peer = saved;
       if (!peer.paused && valid(peer)) await panel('resume');
     } catch { problem = '无法读取已有的配对，请解除配对后重新连接。'; }
@@ -331,10 +387,11 @@ export function createMemoryLink({
   function usable(chat, payload) {
     return peer && !peer.paused && !disposed && payload?.adapter === 'roost-host' &&
       !(payload?.eventIds?.length > 1 || payload?.batch?.count > 1) &&
-      !/^api-|^sim:/i.test(String(payload.id)) && valid(peer) && address(botOf(), chat)?.thread;
+      !/^api-|^sim:/i.test(String(payload.id)) && aligned() && address(botOf(), chat)?.thread;
   }
   return {
     restore, panel,
+    personaChanged() { if (peer?.persona) wake(); },
     context(chat, payload) {
       try {
         return usable(chat, payload) ? memory.context(peer.data, botOf(), chat, payload.qqMessageId) : '';

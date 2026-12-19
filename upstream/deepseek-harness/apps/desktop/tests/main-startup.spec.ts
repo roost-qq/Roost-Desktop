@@ -166,6 +166,7 @@ const harness = await vi.hoisted(async () => {
     getContentBounds() { return { x: 0, y: 0, width: 900, height: 650 } }
     setBounds() {}
     setTitle = vi.fn()
+    hookWindowMessage = vi.fn<(message: number, fn: (marker: Buffer, pid: Buffer) => void) => void>()
     destroy() { this.destroyed = true; this.emit('closed') }
     close() {
       const event = { preventDefault: vi.fn() }
@@ -571,7 +572,7 @@ describe('desktop main startup', () => {
     vi.spyOn(product, 'bootstrapDesktopProduct').mockImplementation(options => bootstrap({
       ...options, manifest: {
         dshDesktopAppId: 'com.roost.desktop',
-        roostDesktop: { productRelease: '0.3.0-beta.3', updateMode: 'manual' },
+        roostDesktop: { productRelease: '0.3.0-beta.4', updateMode: 'manual' },
       },
     }))
     return installation
@@ -597,6 +598,23 @@ describe('desktop main startup', () => {
     await primary!.shown.promise
     expect(splash!.isDestroyed()).toBe(true)
     expect(primary!.isDestroyed()).toBe(false)
+  })
+
+  it('routes an uninstall request for this tray process through the normal quit decision', async () => {
+    await configureRoost(['--roost-login'])
+    await readyForUpdate()
+    await invoke(DESKTOP_IPC.boot)
+    const hook = harness.windows[0]!.hookWindowMessage.mock.calls.find(([message]) => message === 0x852d)![1]
+    const marker = Buffer.alloc(8)
+    const pid = Buffer.alloc(8)
+    marker.writeUInt32LE(0x524f5354)
+    pid.writeUInt32LE(process.pid)
+    hook(marker, Buffer.alloc(8))
+    hook(Buffer.alloc(8), pid)
+    hook(Buffer.alloc(1), Buffer.alloc(1))
+    expect(harness.app.quit).not.toHaveBeenCalled()
+    hook(marker, pid)
+    expect(harness.app.quit).toHaveBeenCalledOnce()
   })
 
   it('runs the login launch in the tray and only activates on an explicit open', async () => {

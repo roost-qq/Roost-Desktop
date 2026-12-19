@@ -2,27 +2,35 @@
 
 Roost Desktop 是 Windows x64 桌面整合版。可以在一个窗口里接入模型和 QQ 机器人，管理工作区、会话、人格、记忆、权限和插件。
 
-## 下载与安装 · 0.3.0-beta.3
+## 0.3.0-beta.4 · 人格同步与快捷重连
 
-**[下载 Windows x64 安装包](https://github.com/roost-qq/Roost-Desktop/releases/download/v0.3.0-beta.3/roost-desktop-0.3.0-beta.3-win-x64-unsigned.exe)** · [发布说明与校验文件](https://github.com/roost-qq/Roost-Desktop/releases/tag/v0.3.0-beta.3) · [配套 Android 版](https://github.com/roost-qq/Roost-apk/releases/tag/v0.1.0-alpha.5)
+- **设置 → 外观与个性化** 会在分区栏下方直接展开。改完点「收起」或「设置概览」，无需离开当前页面。
+- **工作台 → QQ 账号** 显示在线、离线或「其他设备已接管」。普通断网会自动重试。被另一端接管后，先停止那一端的自动回复，在这里点「重新连接」。
+- **设置 → 手机联动** 可选择同步默认人格，默认关闭。搭配手机版 `0.1.0-alpha.6`，首次在手机上选择以哪端为准。[查看联动范围和操作](docs/电脑联动.md)。
+- 卸载程序会先请求本安装目录中的托盘应用退出。若有未保存的内容，可以取消退出。请安装完整 Windows 包获取此修复，单独更新内核不会替换卸载程序。
 
-首次安装只需下载 `.exe`，已包含兼容内核 `2026121901`。从旧版升级时，请先备份重要配置及工作区文件，从系统托盘彻底退出 Roost Desktop，再运行安装包。此 Windows x64 测试版未签名，请核对下载来源和安装包 SHA-256。
+## 下载与安装
+
+**[下载 Windows x64 安装包](https://github.com/roost-qq/Roost-Desktop/releases/download/v0.3.0-beta.4/roost-desktop-0.3.0-beta.4-win-x64-unsigned.exe)** · [发布说明与校验文件](https://github.com/roost-qq/Roost-Desktop/releases/tag/v0.3.0-beta.4) · [配套 Android 版](https://github.com/roost-qq/Roost-apk/releases/tag/v0.1.0-alpha.6)
+
+首次安装只需下载 `.exe`，已包含兼容内核 `2026121902`。从旧版升级时，请先备份重要配置及工作区文件，从系统托盘彻底退出 Roost Desktop，再运行安装包。此 Windows x64 测试版未签名，请核对下载来源和安装包 SHA-256。
 
 ```text
-37fdc5459735fc46708c35131a31337381a7f00ecc0e8538e0054013864a8724
+a3da97fe1564948e0939e7d867ca06edb2b4614313f07f162261ce6168204183
 ```
 
 ## 电脑和手机联动
 
-配套使用 [Roost Android 0.1.0-alpha.5](https://github.com/roost-qq/Roost-apk/releases/download/v0.1.0-alpha.5/roost-android-0.1.0-alpha.5-universal.apk)。只想让电脑回复时，手机向导可以选「先保存，稍后启动」。
+配套使用 [Roost Android 0.1.0-alpha.6](https://github.com/roost-qq/Roost-apk/releases/download/v0.1.0-alpha.6/roost-android-0.1.0-alpha.6-universal.apk)。只想让电脑回复时，手机向导可以选「先保存，稍后启动」。
 
 1. 电脑和手机接入同一可信局域网，配置同一个机器人的 AppID。电脑只启用这一个机器人并打开记忆功能。
 2. 在电脑 **设置 → 设置概览 → 手机联动** 选择与手机同网段的网卡，点 **配对手机**。手机进入 **设置 → 电脑联动**，扫码或手动输入，核对地址后点 **配对并同步**。配对码仅使用一次，5 分钟后失效。
 3. 电脑保持运行，手机打开应用或运行机器人服务时自动联动。两端都能点 **立即同步**。可从电脑版暂停或解除配对。换设备接管回复前，先停止原设备的自动回复。
+4. 想同步默认人格时，电脑点 **允许同步人格**，再到手机 **电脑联动 → 开启人格同步**，选择使用哪端的人格。两端都改过时再由你选择。关闭后保留当前人格。专属绑定和工具权限留在原设备。
 
 联动默认关闭，一台电脑配一部手机。长期事实按通用、私聊、群共享区分。最近 30 分钟内已送达的普通文字问答按私聊或群成员匹配，每人最多 5 轮，合计最多 60 轮。同步内容不会触发 QQ 重发。日记、关系图、插件配置和凭据保留在原设备。传输使用 TLS 1.3 和设备证书绑定。使用在线模型时，相关记忆会随上下文发给配置的模型服务商。详见[电脑联动说明](docs/电脑联动.md)。
 
-## 上一版 0.3.0-beta.2 更新
+## 0.3.0-beta.2 更新
 
 - 修复多套 Roost 同时运行时桌面端连到旧端口、QQ 在线却收不到消息的问题。桌面端会向自己启动的框架确认端口，并检查本机是否已订阅消息。
 - 修复框架重启后新消息被误判为重复的问题。重复投递的同一条消息仍只处理一次。
@@ -180,7 +188,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\packaging\run-with-too
 使用已准备好的 Node.js 24 工具链和上面的锁定归档。更新 `product/source-lock.json` 与组件源码，在 `upstream/dsh-roost/src/desktop-kernel.js` 中同步版本并递增 `KERNEL.build`。如修改了前端，先在 `upstream/dsh-roost` 运行 `node scripts/build-client.mjs`。将审核过的新增运行文件纳入 Git 索引后，回到仓库根目录执行以下命令。
 
 ```powershell
-node packaging/build-roost-kernel.mjs --tag v0.3.0-beta.3
+node packaging/build-roost-kernel.mjs --tag v0.3.0-beta.4
 node --test upstream/dsh-roost/test/desktop-kernel.test.js
 ```
 

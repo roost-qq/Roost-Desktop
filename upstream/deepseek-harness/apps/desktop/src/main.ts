@@ -1534,6 +1534,15 @@ async function main(desktopProduct: DesktopProduct, launch: { toTray: boolean },
       else backgroundNotice.close(hide)
     })
     if (process.platform === 'win32') {
+      if (isRoost && app.isPackaged) {
+        // Native uninstaller targets this installation's hidden or visible main window.
+        // WM_CLOSE would just hide it again. Go through the tray's normal quit path.
+        window.hookWindowMessage(0x852d, (marker, pid) => {
+          if (marker.length < 4 || pid.length < 4 || marker.readUInt32LE() !== 0x524f5354
+            || pid.readUInt32LE() !== process.pid || quitting || quitAttempt || shellInstallerOwnsQuit) return
+          app.quit()
+        })
+      }
       // Shutdown, restart, and log-off must not wait on a confirmation. query-session-end is only a
       // question that another application can veto without any follow-up message, so it does not count.
       window.on('session-end', () => { sessionEnding = true })

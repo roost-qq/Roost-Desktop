@@ -30,6 +30,47 @@ const click = async element => {
 const button = text => [...document.querySelectorAll('button')].find(el => el.textContent.trim() === text)
 const flush = () => act(async () => { await Promise.resolve() })
 
+test('appearance opens inside Settings from the tabs, catalog and index without navigation', async () => {
+  const { SettingsPanel } = createSettingsPanel(React)
+  const legacy = createLegacyClient(() => React)
+  globalThis.fetch = async () => new Response(JSON.stringify({ ok: true }), { status: 200 })
+  const routes = []
+  const { container } = render(h(SettingsPanel, { legacy, route: { page: 'overview' }, navigate: value => routes.push(value) }))
+  const tabs = container.querySelector('[aria-label="设置页内导航"]')
+  const inline = () => container.querySelector('[role=tabpanel][aria-label="外观与个性化"]')
+  const tab = button('外观与个性化')
+  assert.equal(inline(), null)
+  for (const entry of [tab, container.querySelector('[aria-label="打开外观与个性化"]'), button('个性化')]) {
+    await click(entry)
+    assert.equal(tabs.nextElementSibling, inline())
+    assert.equal(tab.getAttribute('aria-selected'), 'true')
+    assert.match(inline().textContent, /菜单顺序与显示/)
+    assert.ok(button('设置概览'))
+    if (entry !== tab) assert.equal(document.activeElement, inline())
+    await click(button('收起'))
+    assert.equal(inline(), null)
+    assert.equal(document.activeElement, tab)
+  }
+  assert.deepEqual(routes, [])
+})
+
+test('appearance deep links use the same settings layout and keep preferences after closing', async () => {
+  const { SettingsPanel } = createSettingsPanel(React)
+  const legacy = createLegacyClient(() => React)
+  globalThis.fetch = async () => new Response(JSON.stringify({ ok: true }), { status: 200 })
+  const { container } = render(h(SettingsPanel, { legacy, route: { page: 'appearance', tab: 'personalize' } }))
+  const swatch = () => container.querySelector('.rpp-appearance .roost-swatch:not(.host)')
+  assert.ok(button('设置概览'))
+  assert.ok(swatch())
+  await click(swatch())
+  assert.equal(swatch().getAttribute('aria-pressed'), 'true')
+  await click(button('设置概览'))
+  assert.equal(swatch(), null)
+  await click(button('外观与个性化'))
+  assert.equal(swatch().getAttribute('aria-pressed'), 'true')
+  await click(container.querySelector('.roost-swatch.host'))
+})
+
 test('embedded Roost settings use the page scroll and lock it only while a modal is open', async () => {
   const { SettingsPanel } = createSettingsPanel(React)
   const legacy = createLegacyClient(() => React)

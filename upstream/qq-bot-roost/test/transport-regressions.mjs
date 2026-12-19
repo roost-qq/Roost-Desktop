@@ -210,6 +210,16 @@ test('网关：会话失效码清 session，普通断线码保留 session', asyn
     assert.equal(gw.lastSeq, 7, `${code}: 前置条件 READY 应写入 seq`);
     assert.equal(gw.metrics.sessionId, 'sess-A', `${code}: 前置条件 READY 应写入面板 session`);
     ws.emit('close', { code, reason: 'test' });
+    if (code === 4902) {
+      assert.equal(gw.fatal, true);
+      assert.equal(gw.reconnectTimer, null, '顶号后等用户接回');
+      assert.equal(gw.retryNow(), false);
+      assert.equal(gw.metrics.connected, false);
+      assert.equal(gw.sessionId, '');
+      await gw.restart();
+      ws.emit('close', { code: 4902, reason: 'late close' });
+      assert.equal(gw.fatal, false, '旧会话的延迟通知不能踢下新连接');
+    }
     /** 等重连定时器（指数退避首轮 500~1000ms），看新连接第一帧发的是什么 */
     await new Promise((r) => setTimeout(r, 1600));
     await tick();

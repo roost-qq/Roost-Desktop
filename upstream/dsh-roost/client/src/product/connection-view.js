@@ -1,5 +1,6 @@
 import { createUi, formatterDate, messageOf, outcomeOf, payloadOf } from './ui.js'
 import { createConnectionPanels, createQqService } from './connection-panels.js'
+import { createReconnectButton } from './qq-reconnect.js'
 
 export const CONNECTION_PAGES = Object.freeze([
   Object.freeze({ id: 'overview', label: '连接概览' }),
@@ -23,6 +24,7 @@ export function createConnectionView(React, uiDeps = {}) {
     formatterDate: formatDate,
   } = ui
   const h = React.createElement
+  const ReconnectButton = createReconnectButton(React, Button)
   const panels = createConnectionPanels(React, ui)
 
   function LifecycleControls({ services }) {
@@ -193,7 +195,8 @@ export function createConnectionView(React, uiDeps = {}) {
           continue
         }
         if (bot.online === true || (bot.online == null && bot.state === 'online')) return show('online')
-        result = 'offline'
+        result = bot.takenOver ? 'takenOver' : bot.quotaWaiting ? 'quotaWaiting' : 'offline'
+        if (result !== 'offline') break
       }
       show(result)
     }, [api, service])
@@ -232,11 +235,13 @@ export function createConnectionView(React, uiDeps = {}) {
       restart: ['需要重启 Roost', '新凭证可能尚未生效。请前往服务管理，停止再启动 Roost 后返回这里。'],
       mismatch: ['服务尚未加载当前机器人', '请在服务管理中重启 Roost，再检查账号状态。'],
       offline: ['机器人暂未在线', '连接 QQ 可能需要一点时间。稍后重新检查，若仍离线，请核对网络和机器人凭证。'],
+      takenOver: ['其他设备已接管', '点击“重新连接”即可在本机接收消息，另一台设备会下线。'],
+      quotaWaiting: ['今日连接次数已用完', 'QQ 恢复连接额度后会自动重试。'],
       online: ['QQ 机器人已在线', '可以继续配置直连，主人可稍后绑定。请在 QQ 里发送一条消息验证实际收发。'],
     }[phase]
     const pending = ['reading', 'starting', 'checking'].includes(phase)
     const online = phase === 'online'
-    const canChange = online || ['offline', 'stopped', 'mismatch'].includes(phase)
+    const canChange = online || ['offline', 'takenOver', 'quotaWaiting', 'stopped', 'mismatch'].includes(phase)
     return h('div', { className: 'rpp-surface rpp-card rpp-stack' },
       h('div', { role: 'status', className: 'rpp-stack' },
         h('div', { className: 'rpp-card-title' },
@@ -245,11 +250,14 @@ export function createConnectionView(React, uiDeps = {}) {
         h('div', { className: 'rpp-registration-copy' }, detail)),
       !pending && h('div', { className: 'rpp-row' },
         online && h(Button, { variant: 'primary', trailingIcon: 'arrow', onClick: onPair }, '前往直连与主人'),
+        ['offline', 'takenOver'].includes(phase) && h(ReconnectButton, {
+          api, refresh: () => inspect({ savedId, start: true }),
+        }),
         phase === 'stopped' && h(Button, {
           variant: 'primary', onClick: () => inspect({ savedId, start: true }),
         }, '启动并检查'),
         phase !== 'stopped' && phase !== 'restart' && h(Button, {
-          variant: online || phase === 'uninstalled' ? 'secondary' : 'primary',
+          variant: online || ['uninstalled', 'offline', 'takenOver'].includes(phase) ? 'secondary' : 'primary',
           icon: 'refresh', onClick: () => inspect({ savedId }),
         }, '重新检查'),
         !online && h(Button, {

@@ -223,6 +223,9 @@ export function shapeDesktopStatus({
       online: qqAccount.online,
       bots: qqAccount.total,
       onlineBots: qqAccount.onlineCount,
+      takenOver: qqAccount.takenOver === true,
+      retrying: qqAccount.retrying === true,
+      quotaWaiting: qqAccount.quotaWaiting === true,
       owners: Number.isSafeInteger(ownerCount) && ownerCount >= 0 ? ownerCount : null,
     },
   });
@@ -310,7 +313,7 @@ function section(previousValue, { checkedAt, now, staleAfterMs, source, availabl
   });
 }
 
-function accountState(setup, qqHealth) {
+export function accountState(setup, qqHealth) {
   const bots = Array.isArray(qqHealth?.bots) ? qqHealth.bots : [];
   const indicators = bots.map((bot) => {
     if (typeof bot?.online === 'boolean') return bot.online;
@@ -324,6 +327,9 @@ function accountState(setup, qqHealth) {
   if (setup?.hasCreds === false) {
     return { known: qqHealth?.ok === true, state: 'unconfigured', online: false, total: 0, onlineCount: 0 };
   }
+  if (setup?.installed === true && setup.running === false && setup.hasCreds === true) {
+    return { known: true, state: 'offline', online: false, total: setup.bots?.length || 1, onlineCount: 0 };
+  }
   if (!known) {
     return {
       known: false,
@@ -335,7 +341,10 @@ function accountState(setup, qqHealth) {
   }
   return {
     known: true,
-    state: onlineCount > 0 ? 'online' : 'offline',
+    state: onlineCount > 0 ? 'online' : bots.some(bot => bot?.state === 'starting') ? 'checking' : 'offline',
+    takenOver: !onlineCount && bots.some(bot => bot?.takenOver === true),
+    retrying: !onlineCount && bots.some(bot => bot?.retrying === true),
+    quotaWaiting: !onlineCount && bots.some(bot => bot?.quotaWaiting === true),
     online: onlineCount > 0,
     total: bots.length,
     onlineCount,

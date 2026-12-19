@@ -233,6 +233,8 @@ export class BotRuntime {
     });
 
     this.state = 'idle'; // idle | starting | online | offline | stopped | error
+    this.connectionEpoch = 0;
+    this.takenOver = false;
     this.lastError = '';
     this.startedAt = 0;
   }
@@ -488,6 +490,8 @@ export class BotRuntime {
   async goOnline() {
     if (this.state === 'online' || this.state === 'starting') return this.state;
     const { cfg } = this;
+    const epoch = ++this.connectionEpoch;
+    this.takenOver = false;
     this.state = 'starting';
     this.lastError = '';
 
@@ -533,7 +537,12 @@ export class BotRuntime {
     }
 
     // 同一个 AppID 不能有两个实例连网关
-    const claimed = await claimInstance({ appId: cfg.appId });
+    if (this.releasing) await this.releasing;
+    if (this.connectionEpoch !== epoch) return this.state;
+    const claim = this.claiming = claimInstance({ appId: cfg.appId });
+    const claimed = await claim;
+    if (this.claiming === claim) this.claiming = null;
+    if (this.connectionEpoch !== epoch) return this.state;
     if (!claimed.ok) {
       this.state = 'error';
       /**
@@ -554,20 +563,33 @@ export class BotRuntime {
       return this.state;
     }
 
-    this.gateway = new Gateway({
+    const gateway = this.gateway = new Gateway({
       api: this.api,
       tokens: this.tokens,
       intents: cfg.intents,
       metrics: this.metrics,
       onDispatch: (event, d, p) => this.dispatch(event, d, 'gateway'),
+      onState: (state, message = '', code = 0) => {
+        if (this.gateway !== gateway || this.connectionEpoch !== epoch) return;
+        this.state = state;
+        this.takenOver = code === 4902;
+        this.lastError = message;
+        if (state === 'error' || state === 'offline') {
+          this.gateway = null;
+          this.releasing = releaseInstance(cfg.appId).catch(() => {});
+        }
+      },
     });
 
     try {
-      await this.gateway.start();
-      this.state = 'online';
+      await gateway.start();
+      if (this.gateway !== gateway || !gateway.ready) return this.state;
       if (!this.startedAt) this.startedAt = Date.now();
       this.log.info('已上线');
     } catch (e: any) {
+      if (this.gateway !== gateway || epoch !== this.connectionEpoch) return this.state;
+      this.gateway = null;
+      gateway.stop();
       this.state = 'error';
       this.lastError = e.message;
       this.log.error(`连接失败: ${e.message}`);
@@ -577,7 +599,8 @@ export class BotRuntime {
        * 不还的话会留下一条「我这个 pid 还占着这个 AppID」的记录——而实际上
        * 我根本没连上网关。那个 pid 之后被系统复用，就变成一条永远清不掉的脏记录。
        */
-      if (!this.mock) await releaseInstance(cfg.appId).catch(() => {});
+      this.releasing = releaseInstance(cfg.appId).catch(() => {});
+      await this.releasing;
     }
     return this.state;
   }
@@ -588,6 +611,8 @@ export class BotRuntime {
    */
   async goOffline() {
     if (this.state === 'offline') return this.state;
+    ++this.connectionEpoch;
+    this.takenOver = false;
     try {
       this.gateway?.stop();
     } catch {}
@@ -596,8 +621,12 @@ export class BotRuntime {
     try {
       this.webhook?.unregister(this.cfg.appId);
     } catch {}
-    if (!this.mock) await releaseInstance(this.cfg.appId).catch(() => {});
     this.state = 'offline';
+    if (!this.mock) {
+      this.releasing = Promise.resolve(this.claiming || this.releasing)
+        .then(() => releaseInstance(this.cfg.appId)).catch(() => {});
+      await this.releasing;
+    }
     this.log.info('已下线（插件与存档保留）');
     return this.state;
   }
@@ -914,6 +943,7 @@ export class BotRuntime {
   }
 
   async stop() {
+    ++this.connectionEpoch;
     try {
       this.gateway?.stop();
     } catch {}
@@ -932,6 +962,7 @@ export class BotRuntime {
     await this.gate?.flush().catch(() => {});
     this.stats?.close();
     this.ledger?.close();
+    if (this.claiming || this.releasing) await (this.claiming || this.releasing).catch(() => {});
     if (!this.mock) await releaseInstance(this.cfg.appId).catch(() => {});
     /**
      * 释放这只鸟的日志文件句柄。

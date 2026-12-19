@@ -33,12 +33,14 @@ function releasedLauncher() {
   const asar = createRequire(import.meta.url)(resolve(asarPath))
   const entry = file => asar.extractFile(archive, file.split('/').join(sep))
   const version = JSON.parse(entry('package.json')).roostDesktop.productRelease
-  const installationRoot = 'v' + version === metadata.tag
+  const sameRelease = 'v' + version === metadata.tag
+  const fromLink = version === '0.3.0-beta.3' && metadata.tag === 'v0.3.0-beta.4'
+  const installationRoot = sameRelease || fromLink
   const previous = process.argv.includes('--from-ui3')
   if (previous) assert.ok(installationRoot && metadata.build === 2026121404)
-  const bundled = installationRoot && !previous
+  const bundled = sameRelease && !previous
   if (!installationRoot) assert.equal(version, '0.2.0-beta.2')
-  const shellBuild = bundled ? metadata.build : previous ? 2026121403 : 2026121202
+  const shellBuild = bundled ? metadata.build : fromLink ? 2026121901 : previous ? 2026121403 : 2026121202
   const main = entry('lib/main.js').toString()
   const imports = main.match(/^import [^\r\n]+ from "node:(?:fs|fs\/promises|path|crypto|https|zlib)";$/gm)
   const region = name => {

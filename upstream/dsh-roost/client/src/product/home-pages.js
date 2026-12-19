@@ -4,6 +4,8 @@ import { inspectWizardStep } from './wizard-checks.js'
 import { createUpdateNotice } from './update-notice.js'
 import { createConnectionPanels, createQqService } from './connection-panels.js'
 import { createModelPanel } from './model-panel.js'
+import { accountState } from '../../../src/desktop-status.js'
+import { createReconnectButton } from './qq-reconnect.js'
 
 export const WIZARD_STEPS = Object.freeze([
   Object.freeze({ id: 'environment', label: '环境确认', summary: '检查本机安装' }),
@@ -317,6 +319,7 @@ export function createHomePages(React, uiDeps = {}) {
     formatterDate,
   } = ui
   const h = React.createElement
+  const ReconnectButton = createReconnectButton(React, Button)
   const connections = createConnectionPanels(React, ui)
   const models = createModelPanel(React, ui)
   const UpdateNotice = createUpdateNotice(React)
@@ -454,6 +457,47 @@ export function createHomePages(React, uiDeps = {}) {
     }, [readRecentChats, services])
 
     const value = snapshot.value
+    // Refresh only QQ while the workbench is visible. Never start the service
+    // from a timer or reconnect on focus after another device took over.
+    React.useEffect(() => {
+      if (!value?.qq?.configured || !services?.api?.get || typeof window === 'undefined') return
+      let closed = false, pending = false
+      const refresh = async () => {
+        if (document.hidden || closed || pending) return
+        pending = true
+        const seq = generation.current
+        let result
+        try {
+          result = payloadOf(await services.api.get('/account/bots', { key: 'home:qq', timeoutMs: 4000 }))
+        } catch {} finally { pending = false }
+        if (closed || seq !== generation.current) return
+        const status = accountState({ hasCreds: true }, result)
+        setSnapshot(prev => {
+          const qq = prev.value?.qq
+          if (!qq?.configured || prev.status !== 'ready') return prev
+          if (!status.known && (qq.stale || prev.value.service?.running === false)) return prev
+          const next = status.known ? {
+            ...qq, state: status.state, online: status.online, onlineBots: status.onlineCount,
+            bots: status.total, takenOver: status.takenOver, retrying: status.retrying,
+            quotaWaiting: status.quotaWaiting, checkedAt: Date.now(), stale: false,
+          } : { ...qq, stale: true, state: 'stale' }
+          return { ...prev, value: { ...prev.value, qq: next } }
+        })
+      }
+      const timer = window.setInterval(refresh, value.qq.state === 'checking' ? 1500 : 5000)
+      window.addEventListener('focus', refresh)
+      document.addEventListener('visibilitychange', refresh)
+      return () => {
+        closed = true
+        window.clearInterval(timer)
+        window.removeEventListener('focus', refresh)
+        document.removeEventListener('visibilitychange', refresh)
+        services?.requestScope?.cancel?.('home:qq')
+      }
+    }, [services, value?.qq?.configured, value?.qq?.state])
+    const qq = value?.qq
+    const reconnect = qq?.configured && !qq.quotaWaiting && (qq.stale || !qq.online)
+      && (qq.state !== 'checking' || qq.retrying)
     const owners = value?.qq?.owners
     React.useEffect(() => {
       if (snapshot.status !== 'ready' || value?.qq?.stale || !Number.isSafeInteger(owners)) return
@@ -534,22 +578,24 @@ export function createHomePages(React, uiDeps = {}) {
             icon: 'account',
             status: {
               tone: statusTone(value?.qq),
-              label: statusLabel(value?.qq, {
+              label: qq?.stale ? '待确认' : statusLabel(qq, {
                 online: '在线',
-                offline: '已配置但离线',
-                unconfigured: '未配置',
-                unknown: '状态暂未读取',
+                offline: qq?.takenOver ? '其他设备已接管' : '离线',
+                checking: qq?.quotaWaiting ? '等待额度恢复' : qq?.retrying ? '自动重连中' : '连接中',
+                unconfigured: '未设置',
+                unknown: '待确认',
               }),
             },
-            source: value?.qq?.source || 'QQ 账号与接入状态',
-            checkedAt: value?.qq?.checkedAt,
-            action: h(Button, { trailingIcon: 'next', onClick: () => go('connections', 'registration') }, '管理账号'),
+            action: h(React.Fragment, null,
+              reconnect && h(ReconnectButton, { api: services.api, refresh: readStatus, retrying: qq.retrying }),
+              h(Button, { variant: 'quiet', trailingIcon: 'next', onClick: () => go('connections', 'registration') }, '管理账号')),
           },
             h(KeyValue, {
               rows: [
-                ['机器人', value?.qq?.bots == null ? '暂未读取' : String(value.qq.bots)],
-                ['主人', value?.qq?.owners == null ? '暂未读取' : String(value.qq.owners)],
-                ['消息收发', '需用真实账号验证'],
+                ['机器人', qq?.bots == null ? '—' : `${qq.bots} 个`],
+                ['主人', qq?.owners == null ? '—' : qq.owners > 0 ? `${qq.owners} 人` : '未绑定'],
+                ['消息', qq?.stale || !qq ? '待确认' : qq.takenOver ? '可在本机接回'
+                  : qq.online ? '发条消息试试' : qq.configured ? '等待连接' : '请先添加账号'],
               ],
             })),
           h(StatusCard, {
