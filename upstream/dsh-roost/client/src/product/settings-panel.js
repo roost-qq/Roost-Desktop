@@ -1,5 +1,6 @@
 import { createUi } from './ui.js'
 import { createUpdateNotice } from './update-notice.js'
+import { createMemorySyncPanel } from './memory-sync-panel.js'
 import {
   PRODUCT_LEGACY_TAB_MAP,
   PRODUCT_PAGES,
@@ -95,6 +96,7 @@ export function legacyEntriesForPage(page) {
 export function createSettingsPanel(React, uiDeps = {}) {
   const ui = uiDeps.Page ? uiDeps : createUi(React)
   const UpdateNotice = createUpdateNotice(React)
+  const MemorySyncPanel = createMemorySyncPanel(React, ui)
   const {
     Page,
     Section,
@@ -285,6 +287,7 @@ export function createSettingsPanel(React, uiDeps = {}) {
         label: '设置页内导航',
       }),
       h(LoginItem, { bridge: services?.desktopLoginItem, metadata: services?.desktopMetadata }),
+      h(MemorySyncPanel, { api: services?.api }),
       h(Section, {
         index: '01',
         title: '产品设置',

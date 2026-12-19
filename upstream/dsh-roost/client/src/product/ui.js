@@ -115,6 +115,15 @@ const PRODUCT_CSS = `
 .rpp-login-item { display: flex; gap: 12px; align-items: center; justify-content: space-between; margin-top: 12px; }
 .rpp-login-item .rpp-note { margin-top: 3px; }
 .rpp-login-item > button { flex: none; }
+.rpp-memory-link { margin-top: 12px; }
+.rpp-memory-link .rpp-select { width: auto; max-width: min(320px, 100%); }
+.rpp-link-invite { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; padding-top: 16px; border-top: 1px solid var(--rpp-line); }
+.rpp-link-invite > svg { display: block; background: white; border-radius: 10px; }
+.rpp-link-invite > div { flex: 1 1 285px; min-width: 0; }
+.rpp-link-code { font: 600 15px/1.7 "Cascadia Mono", Consolas, monospace; letter-spacing: .025em; user-select: text; }
+.rpp-link-history { display: grid; gap: 8px; max-height: min(42vh, 440px); overflow: auto; padding-right: 4px; }
+.rpp-link-history article { gap: 6px; padding: 12px 14px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.rpp-link-history strong { font-weight: 500; color: var(--rpp-accent); }
 .rpp-root .rpp-login-toggle {
   display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 2px;
   border: 0; border-radius: 6px; background: transparent; cursor: pointer;

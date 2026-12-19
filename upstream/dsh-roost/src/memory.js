@@ -1296,7 +1296,7 @@ export function createMemory({ now = () => Date.now(), capacityOf = null, factFi
    *   调用方拿得到它，才能说「这条没能进库」，而不是让 `save()` 成功
    *   就以为一切正常——写盘成功 ≠ 这条还在库里。
    */
-  function addInto(list, metaMap, fact, opts = {}, dropped = null) {
+  function addInto(list, metaMap, fact, opts = {}, dropped = null, replaceSimilar = true) {
     const f = clean(fact);
     if (!f) return list;
     const t = Number(opts.at) > 0 ? Number(opts.at) : now();
@@ -1470,7 +1470,7 @@ export function createMemory({ now = () => Date.now(), capacityOf = null, factFi
     /** 新建就带出处＝第一条证据；老调用点不传 evidence，这一行是空操作 */
     if (opts.evidence) writeEvidence(fresh, applyEvidence({}, 'reinforce', opts.evidence));
     metaMap[f] = fresh;
-    supersede();
+    if (replaceSimilar) supersede();
 
     /**
      * 容量（面板「记忆库」可调）。
@@ -1836,6 +1836,42 @@ export function createMemory({ now = () => Date.now(), capacityOf = null, factFi
        * 的调用方传 `dropped` 数组进来，见上面 A3 的说明。
        */
       return save();
+    },
+
+    /**
+     * 手机只提交显式新增，或对刚读到的某个版本作精确归档。先在副本上
+     * 检查容量和遗忘规则，避免重试增加权重、替换相似事实或挤掉旧记忆。
+     * chatId 由宿主从本地会话及人格归属解析，空串只代表通用事实。
+     */
+    linkedFact(chatId, text, archiveAt = null) {
+      const m = load();
+      if (ioFailed) throw new Error('Memory unavailable');
+      if (typeof text !== 'string' || !text || clean(text) !== text ||
+          Object.hasOwn(Object.prototype, text) || Object.hasOwn(Object.prototype, chatId)) return false;
+      const list = [...((chatId ? m.chats[chatId] : m.global) || [])];
+      const mm = { ...((chatId ? m.meta.chats[chatId] : m.meta.global) || {}) };
+      const old = mm[text] || {};
+      if (archiveAt !== null) {
+        if (!list.includes(text) || !visible(text, old) || old.until || old.archivedAt ||
+            (Number(old.at) || 0) !== archiveAt) return false;
+        mm[text] = { ...old, archivedAt: now() };
+      } else {
+        if (list.includes(text)) return false;
+        const dropped = [];
+        addInto(list, mm, text, { src: { manual: true, by: 'phone' }, tier: 'long' }, dropped, false);
+        if (dropped.length || !list.includes(text)) return false;
+      }
+      if (chatId) {
+        m.chats[chatId] = list;
+        m.meta.chats[chatId] = mm;
+      } else {
+        m.global = list;
+        m.meta.global = mm;
+      }
+      if (save()) return true;
+      cache = null;
+      snapshot = null;
+      throw new Error('Memory write failed');
     },
 
     /**

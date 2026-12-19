@@ -15,18 +15,18 @@ const environmentTypesPath = join(
   'upstream/deepseek-harness/apps/desktop/scripts/roost-product-environment.d.mts',
 )
 
-test('Windows maintenance product identity is 0.3.0-beta.2 and manual-update only', async () => {
+test('Windows maintenance product identity is 0.3.0-beta.3 and manual-update only', async () => {
   const environment = await import(pathToFileURL(environmentModulePath).href)
 
   assert.deepEqual(environment.ROOST_DESKTOP_PRODUCT, {
     product: 'roost',
     appId: 'com.roost.desktop',
     productName: 'Roost Desktop',
-    productRelease: '0.3.0-beta.2',
+    productRelease: '0.3.0-beta.3',
     updateMode: 'manual',
   })
   assert.deepEqual(environment.ROOST_DESKTOP_METADATA, {
-    productRelease: '0.3.0-beta.2',
+    productRelease: '0.3.0-beta.3',
     updateMode: 'manual',
   })
   assert.equal(
@@ -48,7 +48,7 @@ test('product selection keeps the fixed Windows x64 unsigned contract', async ()
       { platform: 'win32', arch: 'x64' },
       { unsigned: true },
     ).productRelease,
-    '0.3.0-beta.2',
+    '0.3.0-beta.3',
   )
   assert.throws(
     () => environment.validateRoostDesktopProduct(
@@ -80,9 +80,9 @@ test('declared product versions and source-lock candidate evidence agree', () =>
   )
   const typeDeclarations = readFileSync(environmentTypesPath, 'utf8')
 
-  assert.equal(packageJson.version, '0.3.0-beta.2')
-  assert.equal(sourceLock.integration.candidateProductRelease, '0.3.0-beta.2')
-  assert.equal(sourceLock.integration.baselineProductRelease, '0.3.0-beta.1')
+  assert.equal(packageJson.version, '0.3.0-beta.3')
+  assert.equal(sourceLock.integration.candidateProductRelease, '0.3.0-beta.3')
+  assert.equal(sourceLock.integration.baselineProductRelease, '0.3.0-beta.2')
   assert.equal(typeof sourceLock.integration.candidateStatus, 'string')
   assert.notEqual(sourceLock.integration.candidateStatus.trim(), '')
   assert.ok(['partial', 'in-progress', 'passed'].includes(
@@ -125,5 +125,5 @@ test('declared product versions and source-lock candidate evidence agree', () =>
   ))
   assert.match(sourceLock.qualification, /phase1-user-accepted/u)
   assert.match(sourceLock.qualification, /phase2-0\.2\.0-beta\.1/u)
-  assert.match(typeDeclarations, /'0\.3\.0-beta\.2'/u)
+  assert.match(typeDeclarations, /'0\.3\.0-beta\.3'/u)
 })

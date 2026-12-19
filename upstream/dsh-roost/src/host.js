@@ -51,6 +51,8 @@ import { createSetup } from './setup.js';
 import { createDesktopOnboarding } from './desktop-onboarding.js';
 import { readDesktopComponentUpdates } from './desktop-component-updates.js';
 import { KERNEL, createKernelUpdater } from './desktop-kernel.js';
+import { configuredBot, createMemoryLink } from './memory-link.js';
+import { createLinkedMemory, fingerprint as linkedFingerprint, installLinkedContext } from './memory-link-data.js';
 import { createDesktopHostTarget, isDesktopManaged, isDesktopSessionRequest } from './desktop-managed.js';
 import { checkUrlSync } from './ssrf.js';
 import { shouldRegisterQqTools } from './qq-tools.js';
@@ -4605,11 +4607,12 @@ export function apply(ctx) {
    * 日记是"发生过什么"（成千条，要检索）。混在 memory.json 里，
    * 一个是文件会无限长，另一个是每轮读全量会拖慢。
    */
-  const journal = personaScope.wrapJournal(createJournal({
+  const journalRaw = createJournal({
     file: join(dataDir(), 'journal.sqlite'),
     embed: embedder,
     log: (m) => log.warn(m),
-  }));
+  });
+  const journal = personaScope.wrapJournal(journalRaw);
 
   /**
    * 账本只读视图（`chat_look` 的默认源）。
@@ -4789,6 +4792,41 @@ export function apply(ctx) {
 
   /** 写日记拆到 `journal-bridge.js`（阶段 8） */
   const journalAdd = createJournalBridge({ journal, memoryOff, log }).add;
+
+  // 配对绑定到同一 AppID 与默认人格。按人、按群和临时切换的人格不混进默认记忆。
+  const memoryLink = isDesktopManaged() ? createMemoryLink({
+    dataDir: dataDir(),
+    botOf: () => configuredBot(process.env.ROOST_HOME),
+    profileOf: () => {
+      const state = personaScope.state();
+      if (cfg.memory?.enabled === false || (state.wanted && !state.enabled)) return '';
+      return linkedFingerprint('profile', cfg.persona?.current || 'default', state.enabled, state.policy);
+    },
+    memory: createLinkedMemory({
+      memory: memoryRaw,
+      sessions: () => sessions.list().map(c => ({
+        chatId: unscopeKey(c.chatId), kind: c.kind || kindFromPreset(c.preset),
+      })),
+      chatKey: chat => {
+        const current = cfg.persona?.current || 'default';
+        const senderId = chat.senderId || (chat.kind === 'c2c' ? chat.chatId : '');
+        const selected = pickPersonaId({ persona: cfg.persona, chatId: chat.chatId, senderId,
+          sessionKey: chatSessionKey(chat), runtimePick: keywordPick.get(chatSessionKey(chat)) || '' });
+        return selected === current ? scopeKey(chat.chatId, current, personaScope.state().enabled) : '';
+      },
+      allowed: chat => {
+        const sender = chat.senderId || (chat.kind === 'c2c' ? chat.chatId : '');
+        return !memoryOff(chat.chatId, sender) && (!sender || forgetFilter.remembers(sender));
+      },
+      hide: text => forgetFilter.mentions(text),
+      recentPrivate: physical => journalRaw.recent(physical, 16, 'chat'),
+    }),
+  }) : null;
+  if (memoryLink) installLinkedContext(ctx, (sid, source) => {
+    const current = speaker.get(sid);
+    return current?.chat && current.chat.chatId === source.chatId && current.payload.id === source.msgId
+      ? memoryLink.context(current.chat, current.payload) : '';
+  });
 
   /**
    * 3.3/3.4：召回走**同一个函数**——轮次注入和面板预览不允许各走各的，
@@ -10570,7 +10608,7 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
        * （见 `onInbound` 的收尾），计数**随轮次自动清零**，不用额外的清理逻辑，
        * 也不会被上一轮污染。上限由 `chat.lookMaxCalls` 控制。
        */
-      speaker.set(sid, { payload, bucket, system: payload.system || '', lookCalls: 0 });
+      speaker.set(sid, { payload, chat, bucket, system: payload.system || '', lookCalls: 0 });
       /**
        * 出站那一层（`resolveImage`）拿不到会话，记一份最近的给它算发图额度。
        * 和 `speaker` 是同一条假设：同一时刻只有一轮在跑。
@@ -11074,6 +11112,7 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
         // 分几段发的每一段都已经单独发成功过了（`qq_send` 一次一成功），
         // 这里的空文本只是收尾——收尾失败也不影响"话已经说出去了"。
         journalAdd(payload, chat, journalText, 'bot');
+        if (used.texts?.length) memoryLink?.record(chat, payload, used.texts.join('\n'), started);
         await postReply(payload, '', true);
       } else if (used?.closed && !reply) {
         /**
@@ -11104,7 +11143,8 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
          * 不看的话，断线时日记里照样留下「我说过这句话」，下一轮拼
          * 【刚才说到】就把它捞出来当既定事实——正是上面注释要避免的形态。
          */
-        const sent = await postReply(payload, guardOutbound(reply, chat), true, { requestId: `${payload.id}:main` });
+        const deliveredText = guardOutbound(reply, chat);
+        const sent = await postReply(payload, deliveredText, true, { requestId: `${payload.id}:main` });
         if (sent?.ok === false) {
           log.warn(`主回复没发出去（${sent.message || sent.code || '未知原因'}），这一轮不写日记`);
           /**
@@ -11120,6 +11160,7 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
           if (fileNote) journalAdd({ ...payload, id: `${payload.id}:file` }, chat, fileNote, 'bot');
         } else {
           journalAdd(payload, chat, journalText, 'bot');
+          if (sent?.ok === true && sent.sent === true) memoryLink?.record(chat, payload, deliveredText, started);
         }
 
         /**
@@ -11764,6 +11805,7 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
   });
 
   ctx.effect(() => {
+    void memoryLink?.restore();
     startServer();
     /**
      * 随 DSH 启动 GPT-SoVITS（tts.gptSovits.autoStart）。
@@ -11818,6 +11860,7 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
       }
     }
     const cleanupResources = () => {
+      memoryLink?.close();
       /** 只清定时器不发送：插件都卸了，不该再往外说话 */
       roostMerger.dispose();
       server?.close();
@@ -15055,6 +15098,7 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
               if (!chatId) return send(res, 400, { ok: false, message: '不知道是哪个会话：缺 chatId，先选一个会话' });
               /** §5.6：ext 记忆是跨会话的，按 chatId 清没有意义，默认不动。 */
               const extClear = await extMemory.onClear('memory.clear', { clearExtMemory: arg?.clearExtMemory === true });
+              memoryLink?.clear(chatId);
               memory.clearChat(chatId, aliasesOf(chatId));
               /** D3：召回日志随本会话记忆一起清（只留本群那段，别把别处的排障记录抹了） */
               recallLog.clear();
@@ -15111,6 +15155,7 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
               if (!chatId) return send(res, 400, { ok: false, message: '不知道是哪个会话：缺 chatId，先选一个会话' });
               /** §5.6：彻底删同样默认不动 ext 记忆，面板另有单独清空入口。 */
               const extClear = await extMemory.onClear('memory.purge', { clearExtMemory: arg?.clearExtMemory === true });
+              memoryLink?.clear(chatId);
               memory.clearChat(chatId, aliasesOf(chatId));
               let j = 0;
               try {
@@ -17916,6 +17961,15 @@ function memoryStatic(chat = null, deepOverride = null, { live = false } = {}) {
           kernel?.status(force).catch(() => ({ current: KERNEL, state: 'unavailable' })),
         ]);
         return send(res, 200, { ...components, kernel: core });
+      }),
+      route('/desktop/memory-sync', async (req, res) => {
+        if (!memoryLink) return send(res, 403, { ok: false, message: '仅桌面版支持手机联动。' });
+        if (req.method === 'GET') return send(res, 200, await memoryLink.panel());
+        if (req.method !== 'POST') return send(res, 405, { ok: false });
+        if (req.headers?.['x-roost-link'] !== '1') return send(res, 403, { ok: false });
+        const body = await bodyOf(req);
+        const result = await memoryLink.panel(body?.action, body?.ip);
+        return send(res, result.ok ? 200 : 409, result);
       }),
       route('/desktop/kernel', async (req, res) => {
         if (!kernel) return send(res, 403, { ok: false, message: '仅受管桌面版可更新内核' });

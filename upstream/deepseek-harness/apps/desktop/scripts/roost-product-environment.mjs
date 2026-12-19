@@ -17,7 +17,7 @@ export const ROOST_DESKTOP_PRODUCT = Object.freeze({
   product: 'roost',
   appId: 'com.roost.desktop',
   productName: 'Roost Desktop',
-  productRelease: '0.3.0-beta.2',
+  productRelease: '0.3.0-beta.3',
   updateMode: 'manual',
 })
 

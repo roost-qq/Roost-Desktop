@@ -5,6 +5,8 @@
  * Arguments: win-unpacked directory, JSON report, optional --restart to
  * restart the owned panel and the direct bridge between the two messages.
  * --control keeps the configured port valid to compare older builds.
+ * --memory-link exercises a local, temporary TLS pairing on a private adapter.
+ * --local-kernel also loads the locally built .rku after verifying it against product/kernel.json.
  */
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
@@ -27,6 +29,8 @@ const resources = join(folder, 'resources')
 const runtime = join(resources, 'runtime')
 const report = process.argv[3] || join(repo, 'reports/phase5-inbound.json')
 const restart = process.argv.includes('--restart')
+const memoryLink = process.argv.includes('--memory-link')
+const localKernel = process.argv.includes('--local-kernel')
 const drift = !process.argv.includes('--control')
 const stage = join(repo, 'staging/phase5')
 await mkdir(stage, { recursive: true })
@@ -102,7 +106,7 @@ async function exercise(transport, { buildMessage, HostBridge, createHostServer 
   const via = []
   const bot = {
     id: 'main', name: 'Local fixture', state: 'running', online: true, mock: true,
-    cfg: { id: 'main', appId: 'test-only', owners: [] },
+    cfg: { id: 'main', appId: memoryLink ? '123456789' : 'test-only', owners: [] },
     api: { sendC2C: async () => ({ id: 'fixture-typing' }) },
     outbound: { send: async params => {
       replies.push(params)
@@ -159,6 +163,7 @@ async function exercise(transport, { buildMessage, HostBridge, createHostServer 
       APPDATA: join(sandbox, 'roaming'), LOCALAPPDATA: join(sandbox, 'local'),
       NARB_NATIVE_CACHE_DIR: join(sandbox, 'cache'), TEMP: temp, TMP: temp,
       ROOST_HOME: roost, DSH_ROOST_DATA: data, ROOST_DESKTOP_WORKSPACE_ROOT: workspace, ROOST_DESKTOP_MANAGED: '1',
+      ...(localKernel ? { ROOST_DESKTOP_KERNEL_ROOT: join(work, 'kernel') } : {}),
     }
     // DesktopHostProcess launches only the Node-mode plugin host, not the GUI.
     host = new DesktopHostProcess(join(folder, 'Roost Desktop.exe'), join(resources, 'app.asar/dsh'), profile, {
@@ -216,13 +221,18 @@ async function exercise(transport, { buildMessage, HostBridge, createHostServer 
     const chats = async () => (await request('/chats')).chats
     assert.equal((await chats()).length, 0)
     assert.equal(model.requests.length, 0)
+    const linked = memoryLink ? await (await import('./memory-link-check.mjs')).openTestLink(ready) : null
     const cases = []
     const events = ['C2C_MESSAGE_CREATE', 'GROUP_AT_MESSAGE_CREATE']
     // Both message types should be the first new event after a sequence reset.
     if (transport === 'sse') events.reverse()
+    // The next member uses the same desktop group session. A prior member's phone
+    // transcript must not have been committed into that session's message history.
+    if (linked) events.push('GROUP_AT_MESSAGE_CREATE')
     for (const event of events) {
       const group = event === 'GROUP_AT_MESSAGE_CREATE'
-      const afterRestart = restart && cases.length > 0
+      const otherMember = group && cases.length === 2
+      const afterRestart = restart && cases.length === 1
       if (afterRestart) {
         const previous = bridge.snapshot()
         assert.ok(previous.seq >= 2)
@@ -246,7 +256,8 @@ async function exercise(transport, { buildMessage, HostBridge, createHostServer 
       const chatId = group ? 'fixture-group' : 'fixture-friend'
       const marker = 'offline-' + randomUUID()
       const msg = buildMessage(event, {
-        id: randomUUID(), author: { user_openid: 'fixture-friend', member_openid: 'fixture-member' },
+        id: randomUUID(), author: { user_openid: 'fixture-friend',
+          member_openid: otherMember ? 'different-member' : 'fixture-member' },
         content: marker, ...(group ? { group_openid: chatId } : {}),
       }, bot)
       msg.eventId = randomUUID()
@@ -264,6 +275,7 @@ async function exercise(transport, { buildMessage, HostBridge, createHostServer 
       assert.equal(reply.payload.msgId, msg.id)
       assert.equal(reply.payload.markdown?.content ?? reply.payload.content, 'hello')
       assert.ok(JSON.stringify(model.requests[index]?.messages).includes(marker), 'Inbound message reached local model')
+      await linked?.verify({ group, otherMember, marker, modelMessages: model.requests[index]?.messages, messageId: msg.id, waitFor })
       const disk = JSON.parse(await readFile(join(data, 'sessions.json'), 'utf8'))
       assert.ok(Object.values(disk.chats).some(row => row.sessionId === inPanel.sessionId))
       cases.push({ event, afterRestart, ownerConfigured: false, inPanel: true, persisted: true, modelSawInput: true, replyMatchesSource: true })
@@ -271,14 +283,18 @@ async function exercise(transport, { buildMessage, HostBridge, createHostServer 
     await delay(350)
     assert.equal(model.requests.length, cases.length)
     assert.equal(replies.length, cases.length)
-    assert.equal((await chats()).length, cases.length)
+    assert.equal((await chats()).length, 2)
     assert.equal(bridge.snapshot().connections, 1)
     assert.equal(via.length, restart ? 2 : 1)
-    for (const channel of via) assert.equal(channel, transport === 'sse' ? 'sse' : 'ws')
+    // The .rku has no optional node_modules/ws. Its automatic mode must fall
+    // back to SSE. The installer itself includes ws and must use it in auto mode.
+    const expectedTransport = transport === 'sse' || localKernel ? 'sse' : 'ws'
+    for (const channel of via) assert.equal(channel, expectedTransport)
     assert.equal(staleConnections, 0, 'No TCP connections should reach the stale listener')
     const saved = JSON.parse(await readFile(join(data, 'config.json'), 'utf8'))
     assert.equal(saved.roostHost.url, 'http://127.0.0.1:' + (drift ? stalePort : bridge.port))
     return { build, requestedTransport: transport, actualTransport: via[0], modelRequests: model.requests.length,
+      ...(linked ? { memoryLink: await linked.finish() } : {}),
       portDrift: drift, staleConnections, authenticatedPanelReads: await panelReads(), pairingPreserved: true,
       replies: replies.length, replayDeduplicated: true, bridgeRestart: restart, cases }
   } finally {
@@ -296,7 +312,22 @@ const output = process.stdout.write
 process.stdout.write = () => true
 try {
   process.env.ROOST_HOME = roost
-  await materializeRoostSeed(join(resources, 'roost-seed'), roost)
+  if (localKernel) {
+    const { unpackKernel } = await import('../upstream/dsh-roost/src/desktop-kernel.js')
+    const meta = JSON.parse(await readFile(join(repo, 'product/kernel.json')))
+    const asset = await readFile(join(repo, 'staging/kernel/roost-kernel-' + meta.build + '.rku'))
+    for (const [name, bytes] of unpackKernel(asset, meta)) {
+      const path = join(work, 'kernel', name)
+      await mkdir(dirname(path), { recursive: true })
+      await writeFile(path, bytes, { flag: 'wx' })
+    }
+    receipt.externalKernel = { build: meta.build, sha256: meta.sha256 }
+  }
+  await materializeRoostSeed(join(localKernel ? join(work, 'kernel') : resources, 'roost-seed'), roost)
+  if (memoryLink) {
+    await mkdir(join(roost, 'config/bots'), { recursive: true })
+    await writeFile(join(roost, 'config/bots/main.json'), JSON.stringify({ id: 'main', enabled: true, appId: '123456789' }), { flag: 'wx' })
+  }
   await writeFile(join(roost, 'src/main.js'), panelLauncher)
   const seed = name => import(pathToFileURL(join(roost, 'src', name)))
   const { buildMessage } = await seed('message.js')

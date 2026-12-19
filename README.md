@@ -2,17 +2,27 @@
 
 Roost Desktop 是 Windows x64 桌面整合版。可以在一个窗口里接入模型和 QQ 机器人，管理工作区、会话、人格、记忆、权限和插件。
 
-## 下载与安装
+## 下载与安装 · 0.3.0-beta.3
 
-**[下载 v0.3.0-beta.2 安装包](https://github.com/roost-qq/Roost-Desktop/releases/download/v0.3.0-beta.2/roost-desktop-0.3.0-beta.2-win-x64-unsigned.exe)** · [发布说明与校验文件](https://github.com/roost-qq/Roost-Desktop/releases/tag/v0.3.0-beta.2)
+**[下载 Windows x64 安装包](https://github.com/roost-qq/Roost-Desktop/releases/download/v0.3.0-beta.3/roost-desktop-0.3.0-beta.3-win-x64-unsigned.exe)** · [发布说明与校验文件](https://github.com/roost-qq/Roost-Desktop/releases/tag/v0.3.0-beta.3) · [配套 Android 版](https://github.com/roost-qq/Roost-apk/releases/tag/v0.1.0-alpha.5)
 
-首次安装只需下载 `.exe`。从旧版升级时，请先备份重要配置及工作区文件，从系统托盘彻底退出 Roost Desktop，再运行安装包。此 Windows x64 测试版未签名，请核对下载来源和安装包 SHA-256。
+首次安装只需下载 `.exe`，已包含兼容内核 `2026121901`。从旧版升级时，请先备份重要配置及工作区文件，从系统托盘彻底退出 Roost Desktop，再运行安装包。此 Windows x64 测试版未签名，请核对下载来源和安装包 SHA-256。
 
 ```text
-bde3d38bd79de3ec91ca00730bf1de8941f48be2615227f90b53db69b4f3b263
+37fdc5459735fc46708c35131a31337381a7f00ecc0e8538e0054013864a8724
 ```
 
-## 本版更新
+## 电脑和手机联动
+
+配套使用 [Roost Android 0.1.0-alpha.5](https://github.com/roost-qq/Roost-apk/releases/download/v0.1.0-alpha.5/roost-android-0.1.0-alpha.5-universal.apk)。只想让电脑回复时，手机向导可以选「先保存，稍后启动」。
+
+1. 电脑和手机接入同一可信局域网，配置同一个机器人的 AppID。电脑只启用这一个机器人并打开记忆功能。
+2. 在电脑 **设置 → 设置概览 → 手机联动** 选择与手机同网段的网卡，点 **配对手机**。手机进入 **设置 → 电脑联动**，扫码或手动输入，核对地址后点 **配对并同步**。配对码仅使用一次，5 分钟后失效。
+3. 电脑保持运行，手机打开应用或运行机器人服务时自动联动。两端都能点 **立即同步**。可从电脑版暂停或解除配对。换设备接管回复前，先停止原设备的自动回复。
+
+联动默认关闭，一台电脑配一部手机。长期事实按通用、私聊、群共享区分。最近 30 分钟内已送达的普通文字问答按私聊或群成员匹配，每人最多 5 轮，合计最多 60 轮。同步内容不会触发 QQ 重发。日记、关系图、插件配置和凭据保留在原设备。传输使用 TLS 1.3 和设备证书绑定。使用在线模型时，相关记忆会随上下文发给配置的模型服务商。详见[电脑联动说明](docs/电脑联动.md)。
+
+## 上一版 0.3.0-beta.2 更新
 
 - 修复多套 Roost 同时运行时桌面端连到旧端口、QQ 在线却收不到消息的问题。桌面端会向自己启动的框架确认端口，并检查本机是否已订阅消息。
 - 修复框架重启后新消息被误判为重复的问题。重复投递的同一条消息仍只处理一次。
@@ -170,7 +180,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\packaging\run-with-too
 使用已准备好的 Node.js 24 工具链和上面的锁定归档。更新 `product/source-lock.json` 与组件源码，在 `upstream/dsh-roost/src/desktop-kernel.js` 中同步版本并递增 `KERNEL.build`。如修改了前端，先在 `upstream/dsh-roost` 运行 `node scripts/build-client.mjs`。将审核过的新增运行文件纳入 Git 索引后，回到仓库根目录执行以下命令。
 
 ```powershell
-node packaging/build-roost-kernel.mjs --tag v0.3.0-beta.2
+node packaging/build-roost-kernel.mjs --tag v0.3.0-beta.3
 node --test upstream/dsh-roost/test/desktop-kernel.test.js
 ```
 
@@ -179,6 +189,18 @@ node --test upstream/dsh-roost/test/desktop-kernel.test.js
 ```powershell
 node --experimental-transform-types packaging/verify-roost-kernel.mjs <win-unpacked目录> <内核包路径>
 ```
+
+### 记忆联动回归
+
+以下命令在桌面源码根目录运行。后两项分别使用打包版插件宿主和隐藏的 Electron 窗口，在独立临时目录创建虚构机器人。运行时需要一张可信局域网网卡，配对期间会短暂监听选中的私有 IPv4 地址。测试不会使用实际 QQ 凭据和在线模型。
+
+```powershell
+node --test upstream/dsh-roost/test/memory-link.test.js upstream/dsh-roost/test/product-memory-sync.test.js
+node --experimental-transform-types packaging/phase5-inbound-check.mjs <win-unpacked目录> <报告路径> --restart --memory-link
+node packaging/memory-link-smoke.mjs
+```
+
+给上述 `phase5-inbound-check.mjs` 命令加上 `--local-kernel`，可改为从 `staging/kernel` 加载与 `product/kernel.json` 匹配的内核做同样检查。外部内核不包含可选的 `ws` 模块，自动传输会使用 SSE。完整安装包的自动传输使用 WebSocket。
 
 发布时将内核包作为本仓库对应版本的 Release 附件，并将匹配的清单和源码提交至 `main`。兼容协议和宿主依赖不变时，无需重新构建桌面外壳。若协议或宿主依赖变更，请先发布包含适配逻辑的新外壳。
 

@@ -571,7 +571,7 @@ describe('desktop main startup', () => {
     vi.spyOn(product, 'bootstrapDesktopProduct').mockImplementation(options => bootstrap({
       ...options, manifest: {
         dshDesktopAppId: 'com.roost.desktop',
-        roostDesktop: { productRelease: '0.3.0-beta.2', updateMode: 'manual' },
+        roostDesktop: { productRelease: '0.3.0-beta.3', updateMode: 'manual' },
       },
     }))
     return installation

@@ -109,6 +109,18 @@ const result = await build({
   platform: 'browser',
   target: ['es2022'],
   external: ['react', 'react/jsx-runtime'],
+  plugins: [{
+    name: 'roost-local-qr',
+    setup(bundle) {
+      // The locked framework already contains the MIT QR generator in UMD format.
+      bundle.onLoad({ filter: /[\\/]web[\\/]vendor[\\/]qrcode\.js$/ }, async ({ path }) => {
+        const source = await readFile(path, 'utf8')
+        const footer = source.lastIndexOf('(function (factory)')
+        if (footer < 0) throw new Error('Expected the locked QR generator UMD footer')
+        return { contents: source.slice(0, footer) + '\nexport default qrcode;\n', loader: 'js' }
+      })
+    },
+  }],
   sourcemap: true,
   sourcesContent: true,
   legalComments: 'none',

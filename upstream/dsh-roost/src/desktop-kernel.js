@@ -7,7 +7,7 @@ import { lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 
 import { gunzipSync } from 'node:zlib';
 
 export const KERNEL = Object.freeze({
-  protocol: 1, build: 2026121605, plugin: '1.4.13', framework: '1.2.7',
+  protocol: 1, build: 2026121901, plugin: '1.4.13', framework: '1.2.7',
 });
 const REPO = 'roost-qq/Roost-Desktop';
 const FEED = 'https://raw.githubusercontent.com/' + REPO + '/main/product/kernel.json';

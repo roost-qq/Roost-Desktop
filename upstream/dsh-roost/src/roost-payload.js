@@ -637,6 +637,8 @@ export function createPayloadBuilder({
       id,
       trace: String(evt?.traceId || ''),
       adapter: 'roost-host',
+      // The LAN memory link hashes this identifier with the same namespace as Android.
+      qqMessageId: String(evt?.msgId || ''),
       eventIds: [evt?.eventId].filter(Boolean),
       chat: {
         kind,

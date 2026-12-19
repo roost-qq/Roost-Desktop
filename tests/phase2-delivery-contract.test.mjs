@@ -230,8 +230,8 @@ test('candidate verifier maps the rebuilt client and key business sources', () =
     },
     {
       version: 2,
-      packagedSourceCount: 48,
-      clientSourceFileCount: 32,
+      packagedSourceCount: 49,
+      clientSourceFileCount: 33,
     },
   )
   assert.deepEqual(
@@ -241,6 +241,8 @@ test('candidate verifier maps the rebuilt client and key business sources', () =
     },
     { version: 2, includesContentPanels: true },
   )
+  assert.ok(packagedSourceFiles(projectRoot).some(file =>
+    file.asar === 'dsh/node_modules/dsh-roost/client/src/product/memory-sync-panel.js'))
 
   assert.equal(
     normalizeAsarPath('\\dsh\\node_modules\\dsh-roost\\package.json'),
