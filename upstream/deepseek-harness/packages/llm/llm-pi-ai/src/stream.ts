@@ -76,16 +76,37 @@ function classifyPiAiError(message: string): BuiltinLlmFailureCode {
 }
 
 /**
+ * Provider-requested wait, in milliseconds, for an HTTP retry.
+ * pi-ai flattens the SDK error to a message string and discards response
+ * headers, so the adapter captures them at the fetch boundary instead.
+ * @param headers - headers from the rejected response.
+ * @returns a positive delay for a numeric or HTTP-date Retry-After.
+ */
+export function retryAfterMs(headers?: Headers): number | undefined {
+  const retry = headers?.get('retry-after')
+  const delay = retry == null ? NaN : /^\d+(?:\.\d+)?$/u.test(retry) ? Number(retry) * 1000 : Date.parse(retry) - Date.now()
+  if (Number.isFinite(delay) && delay > 0) return delay
+  const millis = headers?.get('retry-after-ms')
+  const millisDelay = millis == null ? NaN : Number(millis)
+  return Number.isFinite(millisDelay) && millisDelay > 0 ? millisDelay : undefined
+}
+
+/**
  * Map a terminal pi-ai event to the harness finish reason.
  * @param message - the assistant message carried by the `done` or `error` event.
  * @param contextWindow - resolved catalog capacity for usage-based overflow detection.
+ * @param providerRetryAfterMs - provider Retry-After captured from the HTTP response.
  * @returns the mapped harness reason. Recognized error text, `stop` usage above
  *   `contextWindow`, and zero-output `length` usage that fills the window map
  *   to `CONTEXT_WINDOW_EXCEEDED`; a `stop` with no content blocks maps to an
  *   `EMPTY_RESPONSE` error, while terminal `pending` and `deferred` states map
  *   to non-retryable `PI_AI_ERROR` failures.
  */
-export function mapStopReason(message: AssistantMessage, contextWindow?: number): FinishReason {
+export function mapStopReason(
+  message: AssistantMessage,
+  contextWindow?: number,
+  providerRetryAfterMs?: number,
+): FinishReason {
   const piAiOverflow = isContextOverflow(message, contextWindow)
   const harnessOverflow = message.stopReason === 'error'
     && message.errorMessage !== undefined
@@ -130,7 +151,14 @@ export function mapStopReason(message: AssistantMessage, contextWindow?: number)
     }
     case 'error': {
       const text = message.errorMessage ?? 'pi-ai stream error'
-      return { kind: 'error', failure: { message: text, code: classifyPiAiError(text) } }
+      return {
+        kind: 'error',
+        failure: {
+          message: text,
+          code: classifyPiAiError(text),
+          ...providerRetryAfterMs === undefined ? {} : { providerRetryAfterMs },
+        },
+      }
     }
   }
 }
@@ -145,6 +173,7 @@ export function mapStopReason(message: AssistantMessage, contextWindow?: number)
  *   in-band terminal error an aborted finish.
  * @param requestedModel - request model identity recorded for durable replay.
  * @param prefixDigest - request-context digest recorded for durable replay.
+ * @param providerRetryAfterMs - reads the Retry-After captured from the response, if any.
  * @returns the harness chunks, ending with `usage` then `finish`; throws
  *   `LlmError` (`STREAM_CLOSED`) if the source ends without a terminal event, or
  *   `INVALID_TOOL_ARGUMENTS` when completed tool arguments are invalid. Length-limited
@@ -156,6 +185,7 @@ export async function* toStreamChunks(
   callerSignal?: AbortSignal,
   requestedModel?: string,
   prefixDigest?: string,
+  providerRetryAfterMs?: () => number | undefined,
 ): AsyncGenerator<StreamChunk> {
   // pi-ai contentIndex ↔ our block index map 1:1 (both count blocks from 0
   // in stream order), but we track ids per index for tool calls.
@@ -229,7 +259,7 @@ export async function* toStreamChunks(
         }
         yield {
           type: 'finish',
-          reason: mapStopReason(event.message, contextWindow),
+          reason: mapStopReason(event.message, contextWindow, providerRetryAfterMs?.()),
           replayState: toPiReplayState(event.message, requestedModel, prefixDigest),
         }
         return
@@ -242,6 +272,7 @@ export async function* toStreamChunks(
           reason: mapStopReason(
             callerSignal?.aborted ? { ...event.error, stopReason: 'aborted' } : event.error,
             contextWindow,
+            providerRetryAfterMs?.(),
           ),
         }
         return
