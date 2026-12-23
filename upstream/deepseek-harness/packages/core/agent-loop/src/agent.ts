@@ -326,6 +326,7 @@ export class ReactLoopAgent implements Agent {
     }
     phase.turn = turn
     let turnEnds: TurnEndReason | null = null
+    let stepStarted = false
     let target: InboxTarget = 'next-turn'
     try {
       while (true) {
@@ -345,6 +346,7 @@ export class ReactLoopAgent implements Agent {
         }
         signal.throwIfAborted()
         this.session.append('step/start', { turn, step })
+        stepStarted = true
         phase.step = step
         const toolRecovery = new ToolCallRecovery()
         const stopRecovery = this.ctx.on('session/event', (session, event) => {
@@ -401,6 +403,12 @@ export class ReactLoopAgent implements Agent {
         // kick() contains only reported failures; the original error is in `turn/end`.
         this.throwError(returnError)
       }
+      // Input queued while a started step was retrying or failing must not be
+      // stranded when the failed turn exits the driver. Pre-step rejections and
+      // pre-commit failures keep their queue parked for the next explicit wake.
+      const pendingUser = [...this.inbox.nextTurn, ...this.inbox.nextStep]
+        .some(message => message.source.kind === 'user')
+      if (cause === undefined && stepStarted && pendingUser) phase.wakeRequested = true
       if (cause !== undefined) throw error
       this.throwError(error)
     } finally {
