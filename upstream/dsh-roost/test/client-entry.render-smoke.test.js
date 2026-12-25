@@ -98,36 +98,6 @@ function slotContext() {
   return { cleanups, ctx, entries }
 }
 
-function reactWithNeededWizard() {
-  let hook = 0
-  const useState = (initial) => {
-    const index = hook++
-    const value = index === 16
-      ? { wizard: { needed: true } }
-      : typeof initial === 'function' ? initial() : initial
-    return [value, () => {}]
-  }
-  return {
-    Fragment: {},
-    createElement: (type, props, ...children) => ({
-      type,
-      props: { ...(props || {}), children },
-    }),
-    useCallback: (callback) => callback,
-    useEffect: () => {},
-    useRef: (value) => ({ current: value }),
-    useState,
-  }
-}
-
-function containsType(node, wanted) {
-  if (!node || typeof node !== 'object') return false
-  if (node.type === wanted) return true
-  const children = node.props?.children
-  return (Array.isArray(children) ? children : [children])
-    .some((child) => containsType(child, wanted))
-}
-
 test('real bundle factory renders all nine panels and canonical child pages with DSH React', async () => {
   const previousFetch = globalThis.fetch
   const previousDesktop = globalThis.dshDesktop
@@ -232,9 +202,8 @@ test('real bundle factory renders all nine panels and canonical child pages with
   }
 })
 
-test('real bundle keeps the 69-export ordinary plugin path and suppresses legacy wizard when embedded', () => {
-  const embeddedClient = loadBuiltFactory(reactWithNeededWizard())
-  assert.equal(legacyContract.exports.length, 69)
+test('desktop bundle exposes 1.5 features without the upstream installer or updater', () => {
+  const embeddedClient = loadBuiltFactory()
   for (const name of legacyContract.exports) {
     assert.equal(name in embeddedClient, true, `missing frozen legacy export ${name}`)
   }
@@ -250,14 +219,9 @@ test('real bundle keeps the 69-export ordinary plugin path and suppresses legacy
     ].sort(),
   )
 
-  const embedded = embeddedClient.LegacyPage({ tab: 'her', embedded: true })
-  const embeddedTree = embedded.type(embedded.props)
-  assert.equal(containsType(embeddedTree, embeddedClient.SetupWizard), false)
-
-  const ordinaryClient = loadBuiltFactory(reactWithNeededWizard())
-  const ordinary = ordinaryClient.LegacyPage({ tab: 'her', embedded: false })
-  const ordinaryTree = ordinary.type(ordinary.props)
-  assert.equal(containsType(ordinaryTree, ordinaryClient.SetupWizard), true)
+  for (const retired of ['SetupWizard', 'UpdatesBlock', 'UpdateTab', 'DepsBlock']) {
+    assert.equal(retired in embeddedClient, false)
+  }
 })
 
 test('real bundle remains one ordinary Roost panel outside desktop-managed mode', async () => {

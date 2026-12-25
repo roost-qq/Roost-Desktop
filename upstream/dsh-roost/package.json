@@ -1,7 +1,8 @@
 {
   "name": "dsh-roost",
-  "version": "1.4.13",
-  "description": "把 QQ 开放平台的官方机器人接进 DeepSeek Harness：首次接入向导自动装好 Roost 内核并完成一键直连，每个会话独立持久上下文，三层记忆（事实/日记/图谱），情绪影响主动搭话，按说话人分档收放本地工具，扩展以 MCP server 形式装载。",
+  "version": "1.5.0",
+  "icon": "./icon.svg",
+  "description": "Roost Desktop 的 QQ 服务、对话、记忆与扩展功能。",
   "license": "AGPL-3.0-only",
   "type": "module",
   "main": "src/host.js",
@@ -9,7 +10,8 @@
     ".": "./src/host.js",
     "./client": "./client/client.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./icon": "./icon.svg"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.js\"",
@@ -62,7 +64,8 @@
     "LICENSE",
     "THIRD-PARTY-NOTICES.md",
     "examples",
-    "scripts/build-ext-docs.mjs"
+    "scripts/build-ext-docs.mjs",
+    "icon.svg"
   ],
   "repository": {
     "type": "git",
@@ -73,12 +76,10 @@
     "node": ">=22",
     "dsh": ">=0.2.0"
   },
-  "publishConfig": {
-    "access": "public"
-  },
   "devDependencies": {
     "@types/node": "^22.20.7",
     "esbuild": "^0.28.2",
     "typescript": "^5.9.3"
-  }
+  },
+  "private": true
 }

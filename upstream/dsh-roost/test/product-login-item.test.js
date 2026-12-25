@@ -91,14 +91,14 @@ test('stale focus reads cannot replace write results and unmount removes the lis
   assert.equal(count, 2)
 })
 
-test('ordinary web pages and development builds have no switch, old desktop shells get an upgrade hint', async () => {
+test('missing or unsupported login item service hides the startup switch', async () => {
   const web = await open()
   assert.equal(status(), undefined)
   web.unmount()
   const dev = await open({ get: async () => 'unsupported' })
   assert.equal(status(), undefined)
   dev.unmount()
-  await open(undefined, { productRelease: '0.3.0-beta.1' })
-  assert.match(status(), /安装 0\.3\.0-beta\.2/)
+  await open(undefined, { productRelease: '0.4.0-beta.4' })
+  assert.equal(status(), undefined)
   assert.equal(toggle(), null)
 })

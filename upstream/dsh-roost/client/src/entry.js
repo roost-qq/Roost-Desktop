@@ -5,7 +5,6 @@ import {
 } from './app/product-runtime.js'
 import { createProductViews } from './product/index.js'
 import { createClientServices } from './shared/index.js'
-import { createComponentUpdates } from './shared/component-updates.js'
 
 window.__ModuleLoader__.load({
   id: 'dsh-roost',
@@ -64,7 +63,6 @@ window.__ModuleLoader__.load({
       const services = Object.freeze({
         ...baseServices,
         desktopStatus,
-        componentUpdates: createComponentUpdates(baseServices.api, desktopStatus),
         desktopMetadata,
         desktopLoginItem: globalThis.dshDesktop?.loginItem,
         dispose() {
@@ -78,7 +76,7 @@ window.__ModuleLoader__.load({
               && legacy.showConversation()
             return opened
               ? { kind: 'ok', value: Object.freeze({ via: 'conversation' }) }
-              : { kind: 'refused', message: '当前桌面壳没有提供会话导航方法', field: 'openSessions' }
+              : { kind: 'refused', message: '暂时无法打开会话', field: 'openSessions' }
           },
         }),
       })

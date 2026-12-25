@@ -7,7 +7,7 @@
  * 同一个端口就会被认成「本目录在跑」，随后端口、密钥、机器人配置全串
  * 到那份实例上，界面还看起来一切正常。
  *
- * 现在多回一个 `dirHash`（代码根路径的 sha256 前 12 位）。这里钉两件事：
+ * 现在多回一个 `dirHash`（实例目录的 sha256 前 12 位）。这里钉两件事：
  *   · 算法口径：dsh-roost 用同一套规范化 + 同一段哈希长度，否则永远对不上
  *   · 接线：字段真的进了 healthz 响应，且不把明文路径送给匿名请求
  */
@@ -51,7 +51,7 @@ test('接线：/healthz 回 pid + dirHash，不回明文路径', () => {
   assert.ok(at > 0, '要有 /healthz 分支');
   const block = src.slice(at, at + 6000);
   assert.ok(block.includes('pid: process.pid'), 'healthz 要回 pid，便于用户排查是哪份进程');
-  assert.ok(block.includes('dirHash: healthDirHash(ROOT)'), 'healthz 要回身份指纹');
+  assert.ok(block.includes('dirHash: healthDirHash(INSTANCE_ROOT)'), 'healthz 要回身份指纹');
   assert.equal(/dirHash\s*:\s*ROOT\b/.test(block), false, '不能把本机路径明文回给匿名请求');
   assert.ok(block.includes('bots,') && block.includes('online,'), '老字段不能丢');
 });

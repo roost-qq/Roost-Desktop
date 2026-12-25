@@ -21,10 +21,8 @@
  *
  * 合并后按时间正序返回：注入块读起来必须是时间顺序，否则「刚才」就成了乱的。
  */
-
 /** 压掉空白再比：账本原文与拼进正文的那份，只差渲染出来的换行和缩进 */
 export const normText = (s) => String(s ?? '').replace(/\s+/g, '');
-
 /**
  * 少于这个字数不参与原文去重。
  *
@@ -32,7 +30,6 @@ export const normText = (s) => String(s ?? '').replace(/\s+/g, '');
  * 只会把真正的上下文剔掉。宁可多重复一条短语，也别丢一条有用的。
  */
 export const DEDUP_MIN_CHARS = 4;
-
 /**
  * 这句是不是已经在本轮正文里了。
  *
@@ -40,12 +37,13 @@ export const DEDUP_MIN_CHARS = 4;
  * @param {string} bodyNorm **已经压过空白**的本轮正文（见 `normText`）
  */
 export function inBody(text, bodyNorm) {
-  if (!bodyNorm) return false;
-  const t = normText(text);
-  if (t.length < DEDUP_MIN_CHARS) return false;
-  return bodyNorm.includes(t);
+    if (!bodyNorm)
+        return false;
+    const t = normText(text);
+    if (t.length < DEDUP_MIN_CHARS)
+        return false;
+    return bodyNorm.includes(t);
 }
-
 /**
  * 合并缺口与日记，凑到 `limit` 条。
  *
@@ -56,39 +54,116 @@ export function inBody(text, bodyNorm) {
  * @returns {object[]} 正序（老的在前），最多 `limit` 条
  */
 export function mergeRecentRows({ gap = [], journalRows = [], limit = 8, bodyText = '' } = {}) {
-  const max = Math.max(0, Math.trunc(Number(limit) || 0));
-  if (!max) return [];
-  const bodyNorm = normText(bodyText);
-  /**
-   * 去重键用「时间 + 原文」而不是 eventId：日记行没有 eventId（只有
-   * `eventIds` 数组，且合并批那条本来就不全），账本行有；两边凑不出一个
-   * 共同键。时间和原文同时相同，才是同一条。
-   */
-  const seen = new Set();
-  const take = (r) => {
-    if (!r) return false;
-    if (inBody(r.text, bodyNorm)) return false;
-    const key = `${Number(r.at) || 0}|${normText(r.text)}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  };
-
-  /**
-   * 缺口先全过一遍再截断：`gap` 是正序，缺口比 `limit` 多时该丢的是**最老**
-   * 那几条（模型对「刚才」最敏感），所以不能在攒够 `limit` 条时就提前返回。
-   */
-  const picked = [];
-  for (const r of Array.isArray(gap) ? gap : []) if (take(r)) picked.push(r);
-  /** 缺口自己就够数：日记不用再查（调用方据 `gap.length >= limit` 省一次查询） */
-  if (picked.length >= max) return picked.slice(-max);
-  /**
-   * 补足：日记是**倒序**（新→旧），从最近的往回拿；已经被缺口拿走的同一条
-   * 会被 `take` 的 seen 挡掉。
-   */
-  for (const r of Array.isArray(journalRows) ? journalRows : []) {
-    if (picked.length >= max) break;
-    if (take(r)) picked.push(r);
-  }
-  return picked.sort((a, b) => (Number(a.at) || 0) - (Number(b.at) || 0));
+    const max = Math.max(0, Math.trunc(Number(limit) || 0));
+    if (!max)
+        return [];
+    const bodyNorm = normText(bodyText);
+    /**
+     * 去重键用「时间 + 原文」而不是 eventId：日记行没有 eventId（只有
+     * `eventIds` 数组，且合并批那条本来就不全），账本行有；两边凑不出一个
+     * 共同键。时间和原文同时相同，才是同一条。
+     */
+    const seen = new Set();
+    const take = (r) => {
+        if (!r)
+            return false;
+        if (inBody(r.text, bodyNorm))
+            return false;
+        const key = `${Number(r.at) || 0}|${normText(r.text)}`;
+        if (seen.has(key))
+            return false;
+        seen.add(key);
+        return true;
+    };
+    /**
+     * 缺口先全过一遍再截断：`gap` 是正序，缺口比 `limit` 多时该丢的是**最老**
+     * 那几条（模型对「刚才」最敏感），所以不能在攒够 `limit` 条时就提前返回。
+     */
+    const picked = [];
+    for (const r of Array.isArray(gap) ? gap : [])
+        if (take(r))
+            picked.push(r);
+    /** 缺口自己就够数：日记不用再查（调用方据 `gap.length >= limit` 省一次查询） */
+    if (picked.length >= max)
+        return picked.slice(-max);
+    /**
+     * 补足：日记是**倒序**（新→旧），从最近的往回拿；已经被缺口拿走的同一条
+     * 会被 `take` 的 seen 挡掉。
+     */
+    for (const r of Array.isArray(journalRows) ? journalRows : []) {
+        if (picked.length >= max)
+            break;
+        if (take(r))
+            picked.push(r);
+    }
+    return picked.sort((a, b) => (Number(a.at) || 0) - (Number(b.at) || 0));
+}
+/**
+ * 从「可能有关的旧事」召回命中里剔除本轮消息自身（消除自我回声）。
+ *
+ * 写日记在检索之前，本轮刚入库的原话会被 `recallFor` 原样搜回来，注入成
+ * 「当时：……」与下方正文重复。两条独立判据满足其一即剔：
+ *   ① `eventIds` 与本轮入站 id 集合（`payload.id` + `payload.eventIds`）有交集——
+ *      精确匹配，极短句（< DEDUP_MIN_CHARS，如「好」）也生效；`eventIds` 缺失或
+ *      为空的行不因缺 id 被一刀切删光；
+ *   ② `h.text` 出现在 `bodyText` 里（复用 `inBody`：压空白 + DEDUP_MIN_CHARS 门槛），
+ *      兜住合并批 `eventIds` 不全或老行无 `eventIds` 的情况；`bodyText` 为空
+ *      （面板预览 / `memoryStatic`）时这一路关闭。
+ *
+ * 纯函数、不改入参；与「撤回 7 天遗忘」的 `recalledStore` 无任何关系。
+ *
+ * @param {object[]} hits 召回命中行
+ * @param {{ currentEventIds?: string[], bodyText?: string }} [opts]
+ * @returns {object[]} 过滤后的命中行（保持原顺序）
+ */
+export function filterCurrentHits(hits, { currentEventIds = [], bodyText = '' } = {}) {
+    const list = Array.isArray(hits) ? hits : [];
+    const toId = (v) => {
+        if (v === null || v === undefined)
+            return '';
+        try {
+            return String(v).trim();
+        }
+        catch {
+            return ''; // 畸形对象（如 toString 非函数）不抛错、也不参与匹配
+        }
+    };
+    const rawIds = Array.isArray(currentEventIds)
+        ? currentEventIds
+        : (currentEventIds instanceof Set ? [...currentEventIds] : []);
+    const ids = new Set();
+    for (const v of rawIds) {
+        const s = toId(v);
+        if (s)
+            ids.add(s);
+    }
+    let bodyNorm = '';
+    try {
+        bodyNorm = normText(bodyText);
+    }
+    catch { }
+    return list.filter((h) => {
+        try {
+            if (!h || typeof h !== 'object')
+                return false;
+            if (ids.size && Array.isArray(h.eventIds)) {
+                for (const id of h.eventIds) {
+                    const s = toId(id);
+                    if (s && ids.has(s))
+                        return false;
+                }
+            }
+            if (bodyNorm) {
+                try {
+                    if (inBody(h.text, bodyNorm))
+                        return false;
+                }
+                catch { }
+            }
+            return true;
+        }
+        catch {
+            return false; // 单行极端脏数据不拖垮整轮过滤
+        }
+    });
 }

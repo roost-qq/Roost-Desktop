@@ -178,6 +178,19 @@ function testFeedback(result, provider) {
   return { tone: 'bad', label, message: failure.message + alternative, credential, requestId: failure.requestId }
 }
 
+function previousConnectionTest(info) {
+  // Only the host can tell whether e.g. a key changed behind the same provider ID.
+  if (!info?.wizardModel?.revision) return null
+  if (info.wizardModel.test === 'passed') return {
+    status: 'passed', tone: 'good', label: '连接测试已通过',
+  }
+  if (info.wizardModel.test === 'failed') return {
+    status: 'failed', tone: 'bad', label: '上次连接测试失败',
+    message: '请检查供应商设置后再测试，也可以换一个模型或暂时跳过。',
+  }
+  return null
+}
+
 function effortHint(capability) {
   if (!capability) return '能力未知；保存时会保留现有的思考强度。'
   if (capability.reasoning === null) {
@@ -212,6 +225,7 @@ export function createModelPanel(React, uiDeps = {}) {
     wizardSaveRef = null,
     onTestingChange = null,
     onRejectionChange = null,
+    onModelTestResult = null,
   }) {
     const [info, setInfo] = React.useState(null)
     const [catalog, setCatalog] = React.useState({ status: 'loading', list: [], error: '', checkedAt: 0 })
@@ -243,7 +257,7 @@ export function createModelPanel(React, uiDeps = {}) {
     const [defaultRowStates, setDefaultRowStates] = React.useState({})
     const [pendingDefaultRow, setPendingDefaultRow] = React.useState(null)
     const [testState, setTestState] = React.useState(null)
-    const [rejected, setRejected] = React.useState(() => new Map())
+    const [connectionTests, setConnectionTests] = React.useState(() => new Map())
     const [testingFingerprint, setTestingFingerprint] = React.useState('')
     const formActionsRef = React.useRef({})
     const testRequestGeneration = React.useRef(0)
@@ -354,6 +368,12 @@ export function createModelPanel(React, uiDeps = {}) {
         const hadInfo = loadPreserveRef.current.hasInfo
         if (getOk) {
           const preserve = loadPreserveRef.current
+          if (getValue.wizardModel?.revision) {
+            // Fresh server state supersedes feedback from an older configuration,
+            // including credentials changed in the same-window provider editor.
+            setConnectionTests(new Map())
+            setTestState(null)
+          }
           setInfo(getValue)
           setSelectionValue((current) => defaultSelection !== undefined
             ? keyOf(defaultSelection)
@@ -495,11 +515,12 @@ export function createModelPanel(React, uiDeps = {}) {
     React.useEffect(() => {
       if (!settingsChanged || busy) return
       setSettingsChanged(false)
-      // Closing a settings window does not prove that credentials changed.
-      setRejected(previous => new Map(Array.from(previous, ([provider, feedback]) => [
-        provider, { ...feedback, tone: 'warn', label: '上次验证未通过',
-          message: '如果已更新凭据，请点「测试连接」重新验证。也可以改选供应商，或暂时跳过。' },
-      ])))
+      // On older hosts closing settings alone cannot clear a rejection.
+      setConnectionTests(previous => new Map([...previous].filter(([, result]) => result.status === 'failed')
+        .map(([target, result]) => [target, {
+          status: 'failed', tone: 'warn', credential: result.credential, label: '上次验证未通过',
+          message: '如果已更新供应商设置，请点「测试连接」重新验证。也可以改选模型或暂时跳过。',
+        }])))
       setTestState(null)
       void load({ refresh: true })
     }, [busy, load, settingsChanged])
@@ -513,6 +534,7 @@ export function createModelPanel(React, uiDeps = {}) {
     }, [load, requestScope])
 
     React.useEffect(() => () => {
+      testRequestGeneration.current += 1
       const owner = defaultRowOwnerRef.current
       defaultSaveGeneration.current += 1
       defaultRowOwnerRef.current = null
@@ -567,12 +589,15 @@ export function createModelPanel(React, uiDeps = {}) {
     const inheritedSelection = keyOf(info?.global) ? info.global : !defaultBaseline ? effective : null
     const draftTarget = currentSelection || inheritedSelection
     const draftIssue = modelCredentialIssue(info, draftTarget)
-    const rejection = rejected.get(draftTarget?.provider)
-    React.useEffect(() => {
-      onRejectionChange?.(Boolean(rejection))
-    }, [rejection, onRejectionChange])
-    const effectiveIssue = modelCredentialIssue(info, effective)
     const effectiveKey = keyOf(effective)
+    const effectiveTest = connectionTests.get(effectiveKey) || previousConnectionTest(info)
+    const draftTest = keyOf(draftTarget) === effectiveKey ? effectiveTest : connectionTests.get(keyOf(draftTarget))
+    const rejection = draftTest?.status === 'failed' ? draftTest : null
+    const rejected = Boolean(rejection)
+    React.useEffect(() => {
+      onRejectionChange?.(rejected)
+    }, [rejected, onRejectionChange])
+    const effectiveIssue = modelCredentialIssue(info, effective)
     const effectiveCapability = catalog.list.find((item) => keyOf(item) === effectiveKey) || null
     const modelRevision = String(info?.revision || '')
     const modelReadBlocksWrite = modelRead.status === 'loading'
@@ -1035,11 +1060,11 @@ export function createModelPanel(React, uiDeps = {}) {
       )
       const fingerprint = requestOwner.fingerprint
       const record = { provider: target.provider, model: target.model, effort: testedEffort, fingerprint }
-      const reportFailure = result => {
-        const failure = testFeedback(result, target.provider)
-        const feedback = { ...record, ...failure, checkedAt: Date.now() }
+      const reportTest = (status, details) => {
+        const feedback = { ...record, ...details, status, checkedAt: Date.now() }
         setTestState(feedback)
-        if (failure.credential) setRejected(previous => new Map(previous).set(target.provider, feedback))
+        setConnectionTests(previous => new Map(previous).set(keyOf(target), feedback))
+        onModelTestResult?.({ provider: target.provider, model: target.model, status })
       }
       setError('')
       setBusy('test')
@@ -1060,23 +1085,28 @@ export function createModelPanel(React, uiDeps = {}) {
           timeoutMs: 60000,
         })
         if (!isCurrentModelTestOwner(requestOwner, testRequestGeneration.current)) return
+        if (outcomeOf(result).kind === 'cancelled') {
+          setTestState(null)
+          return
+        }
         const value = payloadOf(result)
         if (value?.ok === true) {
-          setRejected(previous => {
-            const next = new Map(previous)
-            next.delete(target.provider)
-            return next
-          })
-          setTestState({
-            ...record, tone: 'good', checkedAt: Date.now(),
+          reportTest('passed', {
+            tone: 'good',
             label: '连接成功' + (Number(value.ms) > 0 ? ' · ' + Number(value.ms) + ' ms' : ''),
           })
         } else {
-          reportFailure(result)
+          reportTest('failed', testFeedback(result, target.provider))
         }
       } catch (testError) {
         if (!isCurrentModelTestOwner(requestOwner, testRequestGeneration.current)) return
-        reportFailure({ kind: 'unavailable', message: testError?.message, code: testError?.code })
+        if (testError?.name === 'AbortError') {
+          setTestState(null)
+          return
+        }
+        reportTest('failed', testFeedback({
+          kind: 'unavailable', message: testError?.message, code: testError?.code,
+        }, target.provider))
       } finally {
         if (isCurrentModelTestOwner(requestOwner, testRequestGeneration.current)) {
           setBusy((current) => current === 'test' ? '' : current)
@@ -1213,7 +1243,9 @@ export function createModelPanel(React, uiDeps = {}) {
       if (!keyOf(draftTarget)) {
         return { ok: false, message: '请先配置供应商并选择模型，或暂时跳过这一步。' }
       }
-      if (rejection) return { ok: false, message: '当前供应商验证失败。请更新凭据、改选供应商，或暂时跳过这一步。' }
+      if (rejection) return { ok: false, message: rejection.credential
+        ? '当前供应商验证失败。请更新凭据、改选供应商，或暂时跳过这一步。'
+        : '当前模型连接测试失败。请重新测试、换一个模型或暂时跳过。' }
       if (draftIssue) return { ok: false, message: draftIssue }
       if (!defaultDirty) return { ok: true }
       const saved = await saveDefault()
@@ -1311,7 +1343,7 @@ export function createModelPanel(React, uiDeps = {}) {
 
     const exceptions = Object.entries(info?.byChat || {})
       .filter(([, value]) => value?.provider && value?.model)
-    const currentTestState = testState?.fingerprint === currentTargetFingerprint ? testState : rejection
+    const currentTestState = testState?.fingerprint === currentTargetFingerprint ? testState : draftTest
     const provider = draftTarget?.provider
     const credential = modelCredentialStatus(info, provider)
     const canOpen = typeof services?.navigation?.openModelSettings === 'function'
@@ -1361,7 +1393,7 @@ export function createModelPanel(React, uiDeps = {}) {
           !draftIssue && !rejection && h('div', { className: 'rpp-note' }, credentialHint)),
         canOpen
           ? h(Button, { icon: 'settings', onClick: openSettings, disabled: Boolean(busy) },
-              rejection ? '更新供应商凭据' : '打开供应商与凭据设置')
+              rejection?.credential ? '更新供应商凭据' : '打开供应商与凭据设置')
           : h(Status, { tone: 'unknown' }, '请从系统设置打开模型页')),
       !compact ? h(Section, {
         index: '01',
@@ -1391,8 +1423,10 @@ export function createModelPanel(React, uiDeps = {}) {
           h('div', { className: 'rpp-divider' }),
           h('div', { className: 'rpp-row' },
             h(Status, {
-              tone: effectiveKey && !effectiveIssue ? 'good' : 'warn',
-            }, effectiveIssue ? '模型凭据未配置' : effectiveKey ? '有可解析的生效模型' : '尚无生效模型'),
+              tone: !effectiveKey || effectiveIssue ? 'warn' : effectiveTest?.tone || 'info',
+            }, effectiveIssue ? '模型凭据未配置' : !effectiveKey ? '尚无生效模型'
+              : effectiveTest?.status === 'passed' ? '生效模型已通过测试'
+                : effectiveTest?.status === 'failed' ? '生效模型测试未通过' : '生效模型待测试'),
             effectiveCapability
               ? h(Status, { tone: 'info' }, effortHint(effectiveCapability))
               : h(Status, { tone: 'unknown' }, '能力信息暂未读取'))) : null,
@@ -1476,7 +1510,9 @@ export function createModelPanel(React, uiDeps = {}) {
             }, compact ? '测试连接' : '连通测试当前模型（可能计费）'),
             compact && h('span', { className: 'rpp-note rpp-test-cost' },
               rejection ? '每次测试会发送一次模型请求，可能计费。' : '测试可选，会发送一次模型请求，可能计费。')),
-          showFeedback(currentTestState),
+          !loadBusy && !draftIssue && (currentTestState
+            ? showFeedback(currentTestState)
+            : keyOf(draftTarget) && h('span', { className: 'rpp-note' }, '待测试，可以先保存模型。')),
           compact && h('div', { className: 'rpp-row-between rpp-model-refresh' },
             h('span', { className: 'rpp-note' }, '关闭供应商设置后，模型列表会自动更新。'),
             h(Button, { icon: 'refresh', variant: 'quiet', busy: loadBusy, disabled: Boolean(busy), onClick: reload }, '重新读取目录')),

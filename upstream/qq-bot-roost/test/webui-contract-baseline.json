@@ -57,8 +57,6 @@
     "btnAddGroup",
     "btnAddOwner",
     "btnAddRole",
-    "btnApplyUpdate",
-    "btnCheckUpdate",
     "btnClearLog",
     "btnCopyLog",
     "btnDoctor",
@@ -155,6 +153,13 @@
     "chatMediaPick",
     "chatMediaRow",
     "chatMenu",
+    "chatMockClose",
+    "chatMockCreate",
+    "chatMockDlg",
+    "chatMockId",
+    "chatMockKind",
+    "chatMockName",
+    "chatMockNew",
     "chatMsgs",
     "chatNew",
     "chatNotes",
@@ -536,10 +541,7 @@
     "tab-sandbox",
     "tab-search",
     "tab-stats",
-    "trustHint",
-    "updChannelBeta",
     "updCurrent",
-    "updMsg",
     "whoHint",
     "whoQ",
     "whoRows"
@@ -982,8 +984,8 @@
     "panels": 21,
     "tables": 18,
     "modals": 5,
-    "controls": 342,
-    "apiCalls": 167
+    "controls": 344,
+    "apiCalls": 166
   },
   "requiredIds": [
     {
@@ -1087,6 +1089,6 @@
     "tabItemClass": true,
     "cspScriptSelf": true,
     "pageThemeMirror": true,
-    "serverHash": "1de3ee3cd79104c43c96d66ae9769ef635485c0cd691be681747e451dece1478"
+    "serverHash": "df1018e279d7c117bd7ecf7c8cf781dde45e8bd8ca85aa64b5db0475b9b83d3e"
   }
 }

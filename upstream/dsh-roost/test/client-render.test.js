@@ -122,7 +122,7 @@ globalThis.localStorage = {
 }
 
 /* 与 client.js 的 TABS 同序：频道 7 页收成 4 页 + 新增「资料」「自身设置」「设置总览」「聊天」等页签 */
-const TABS = ['overview', 'summary', 'personalize', 'her', 'talk', 'profile', 'mood', 'awake', 'memory', 'people', 'caps', 'express', 'stickers', 'memes', 'ch-post', 'model', 'ext', 'ext-market', 'ext-api', 'groupchat', 'groupadmin', 'ch-home', 'ch-policy', 'ch-api', 'ch-diag', 'connect', 'bot-self', 'chats', 'account', 'sim', 'logs', 'update', 'config', 'backup', 'security', 'about']
+const TABS = ['overview', 'summary', 'personalize', 'her', 'talk', 'profile', 'mood', 'awake', 'memory', 'people', 'caps', 'express', 'stickers', 'memes', 'ch-post', 'model', 'ext', 'ext-market', 'ext-api', 'commands', 'plugin-filters', 'groupchat', 'groupadmin', 'ch-home', 'ch-policy', 'ch-api', 'ch-diag', 'connect', 'bot-self', 'chats', 'account', 'sim', 'logs', 'config', 'backup', 'security', 'review', 'subscriptions', 'db', 'about']
 /* 隐藏页：老 localStorage 存着时仍要能正常渲染（chats / account 已提升为正式页） */
 const HIDDEN_TABS = ['context', 'setup']
 
@@ -151,18 +151,18 @@ const NAV = {
    */
   channel: { label: '群与频道', tabs: ['groupchat', 'groupadmin', 'ch-home', 'ch-policy', 'ch-api', 'ch-diag'] },
   power: { label: '能力', tabs: ['caps', 'model'] },
-  mods: { label: '扩展', tabs: ['ext', 'ext-market', 'ext-api'] },
-  system: { label: '系统', tabs: ['connect', 'bot-self', 'chats', 'account', 'sim', 'logs', 'update', 'config', 'backup', 'security', 'about'] },
+  mods: { label: '扩展', tabs: ['ext', 'ext-market', 'ext-api', 'commands', 'plugin-filters'] },
+  system: { label: '系统', tabs: ['connect', 'bot-self', 'chats', 'account', 'sim', 'logs', 'config', 'backup', 'security', 'review', 'subscriptions', 'db', 'about'] },
 }
 const TAB_LABEL = {
   overview: '概览', summary: '设置总览', personalize: '个性化', her: '人格', talk: '聊天', mood: '心情', awake: '主动搭话', memory: '记忆', people: '人物',
   caps: '权限', express: '语音', stickers: '图库', memes: '用词', 'ch-post': '发帖', model: '模型', profile: '资料',
-  ext: '已安装', 'ext-market': '市场', 'ext-api': '接口',
+  ext: '已安装', 'ext-market': '市场', 'ext-api': '接口', commands: '指令管理', 'plugin-filters': '插件过滤',
   groupchat: '群聊策略', groupadmin: '群管',
   'ch-home': '频道总览', 'ch-policy': '频道策略', 'ch-api': '频道接口', 'ch-diag': '频道排障',
   'bot-self': '自身设置',
-  chats: '会话', account: '账号迁移', sim: '模拟测试', logs: '排障', update: '更新', config: '设置', backup: '备份', about: '关于',
-  connect: '接入', security: '安全防护',
+  chats: '会话', account: '账号迁移', sim: '模拟测试', logs: '排障', config: '设置', backup: '备份', about: '关于',
+  connect: '接入', security: '安全防护', review: '审核', subscriptions: '订阅', db: '数据',
 }
 const HIDDEN_LABEL = { context: '上下文', setup: '接入' }
 
@@ -1010,209 +1010,14 @@ test('前端渲染：老的 market 页签状态会回退到人格页', () => {
   assert.ok(txt.includes('从仓库更新'), 'market 应该回退到人格页，而不是概览')
 })
 
-test('前端渲染：接入页有「组件版本」块（框架 / ai-chat 更新提示）', () => {
+test('内置接入页只管理连接，不再下载安装、替换目录或停用身份校验', () => {
   const rt = makeReact()
   const mod = loadClient(rt.React)
   store['roost.tab'] = 'setup'
   rt.reset()
   const txt = textOf(expand(mod.RoostPage(), rt))
-
-  assert.ok(txt.includes('组件版本'), '接入页缺「组件版本」块')
-  assert.ok(txt.includes('重新检查'), '缺「重新检查」按钮')
-})
-
-test('前端渲染：组件版本块能显示「当前 → 最新」和更新提示', () => {
-  const rt = makeReact()
-  const mod = loadClient(rt.React)
-  const h = rt.React.createElement
-
-  // 直接渲染组件：放在接入页里时它读内部 state，假 React 不跑 effect，只能看到「读着…」
-  const txt = textOf(
-    expand(
-      h(mod.DepsBlock, {
-        busy: false,
-        onCheck: () => {},
-        info: {
-          framework: { installed: '0.9.9', latest: '0.9.10', hasUpdate: true },
-        },
-      }),
-      rt,
-    ),
-  )
-
-  assert.ok(txt.includes('v0.9.9') && txt.includes('→ v0.9.10'), '框架要显示当前 → 最新')
-  assert.ok(txt.includes('有更新'), '框架有新版要提示')
-  assert.ok(txt.includes('下载 tar 包解压覆盖'), '框架更新要给具体做法')
-  assert.ok(!txt.includes('ai-chat 插件'), '移除 ai-chat 后不该再有插件版本行')
-  assert.ok(!txt.includes('插件有新版'), '不该出现插件更新提示')
-})
-
-test('前端渲染：组件版本块查不到时不报错，只写「查不到最新版」', () => {
-  const rt = makeReact()
-  const mod = loadClient(rt.React)
-  const h = rt.React.createElement
-
-  const txt = textOf(
-    expand(
-      h(mod.DepsBlock, {
-        busy: false,
-        onCheck: () => {},
-        info: {
-          framework: { installed: '0.9.9', latest: '', hasUpdate: false, error: '网络不通' },
-          plugin: { installed: '', latest: '', hasUpdate: false, error: '网络不通' },
-        },
-      }),
-      rt,
-    ),
-  )
-
-  assert.ok(txt.includes('查不到最新版'), '没有最新版时要写明')
-  assert.ok(txt.includes('不影响使用'), '要说明不影响使用')
-})
-
-test('前端渲染：组件版本块带框架自更新开关（默认关）与手动按钮', () => {
-  const rt = makeReact()
-  const mod = loadClient(rt.React)
-  const h = rt.React.createElement
-
-  const txt = textOf(
-    expand(
-      h(mod.DepsBlock, {
-        busy: false, onCheck: () => {}, running: true,
-        info: { framework: { installed: '1.2.0', latest: '1.2.1', hasUpdate: true } },
-        autoUpdate: false,
-        fw: { ok: true, current: '1.2.0', latest: '1.2.1', hasUpdate: true, needsRestart: false },
-      }),
-      rt,
-    ),
-  )
-  assert.ok(txt.includes('框架自更新'), '要有独立的自更新区')
-  assert.ok(txt.includes('检测到新版自动更新（默认关）'), '开关要写明默认关')
-  assert.ok(txt.includes('立即更新框架'), '手动触发按钮要在')
-  assert.ok(txt.includes('检测到新版 v1.2.1'), '要把框架快照的版本说出来')
-  assert.ok(txt.includes('装完不会自动重启'), '要说清不自动重启')
-})
-
-test('前端渲染：框架已更新待重启时只提示重启，不说已是最新', () => {
-  const rt = makeReact()
-  const mod = loadClient(rt.React)
-  const h = rt.React.createElement
-
-  const txt = textOf(
-    expand(
-      h(mod.DepsBlock, {
-        busy: false, onCheck: () => {}, running: true,
-        info: { framework: { installed: '1.2.1', latest: '1.2.1', hasUpdate: false } },
-        autoUpdate: true,
-        fw: { ok: true, current: '1.2.1', latest: '1.2.1', hasUpdate: false, needsRestart: true },
-      }),
-      rt,
-    ),
-  )
-  assert.ok(txt.includes('需手动重启框架才生效'), 'needsRestart 要常驻提示')
-  assert.ok(!txt.includes('当前 v1.2.1 · 已是最新'), '待重启时不能说成"已是最新"')
-})
-
-test('前端渲染：接入页有「探活身份校验」开关，没配过时显示关闭', () => {
-  const rt = makeReact()
-  const mod = loadClient(rt.React)
-  store['roost.tab'] = 'setup'
-  rt.reset()
-  const txt = textOf(expand(mod.RoostPage(), rt))
-
-  assert.ok(txt.includes('探活身份校验'), '接入页缺这颗开关')
-  /**
-   * 默认关上必须**写出来**。`verifyIdentity` 没写过时是 undefined，
-   * 若界面拿原值渲染就会只剩一颗灰色空档，看不出当前是开是关。
-   */
-  assert.ok(txt.includes('默认关闭'), '没配过时要显示成「默认关闭」')
-  assert.ok(txt.includes('只要候选端口上有 Roost 应答'), '要写明关掉时的判定口径')
-})
-
-test('前端渲染：探活开关打开时写明「已开启（严格）」和会核对什么', () => {
-  const rt = makeReact()
-  const mod = loadClient(rt.React)
-  const h = rt.React.createElement
-
-  const txt = textOf(
-    expand(
-      h(mod.ProbeIdentityCard, {
-        st: { verifyIdentity: true },
-        saveCfg: async () => ({ ok: true }),
-        toast: () => {},
-        reload: async () => {},
-      }),
-      rt,
-    ),
-  )
-
-  assert.ok(txt.includes('已开启（严格）'), '开着要一眼看出来')
-  assert.ok(txt.includes('核对端口上这份 Roost 是不是配置目录那份'), '要写明开了会核对什么')
-  /**
-   * 手机端那句不能删：这是这个开关**唯一**会被普通用户碰到的场景
-   * （dsh-go / PRoot 路径形态不同 → 面板开着却说没起来）。
-   * 删了之后下一个人只会看到「有个开关」，不知道什么时候该关。
-   */
-  assert.ok(txt.includes('手机端'), '要保留手机端会误判的提示')
-  assert.ok(txt.includes('碰到就关掉'), '要给一句明确的做法')
-})
-
-/**
- * 找树里那颗 role=switch 的开关。
- * 只用于这颗卡片——接入页整页有别的开关（自动启动、WS 通道），按 role 找会撞上。
- */
-const findSwitch = (node) => {
-  let found = null
-  ;(function walk(n) {
-    if (!n || typeof n !== 'object' || found) return
-    if (Array.isArray(n)) return n.forEach(walk)
-    if (n.props?.role === 'switch') { found = n; return }
-    walk(n.props?.children)
-  })(node)
-  return found
-}
-
-/** 造一份「点一下就能观察副作用」的卡片渲染环境 */
-function renderProbeCard({ verifyIdentity, saveCfg = async () => ({ ok: true }) }) {
-  const rt = makeReact()
-  const mod = loadClient(rt.React)
-  const calls = []
-  const toasts = []
-  let reloads = 0
-  const tree = expand(rt.React.createElement(mod.ProbeIdentityCard, {
-    st: { verifyIdentity },
-    saveCfg: async (patch) => { calls.push(patch); return saveCfg(patch) },
-    toast: (m) => toasts.push(m),
-    reload: async () => { reloads += 1 },
-  }), rt)
-  return { tree, sw: findSwitch(tree), calls, toasts, reloads: () => reloads }
-}
-
-test('接入页开关：点一下只翻 setup.verifyIdentity，并刷一次接入状态', async () => {
-  /**
-   * 这条钉的是「开关真的写进配置」和「写的路径对不对」。
-   * 写错的代价很隐蔽：写 `verifyProbe` 或写到 `roostHost` 段，配置里多一个
-   * 谁都不读的键，界面上开关照常动，探活行为一点没变。
-   */
-  const off = renderProbeCard({ verifyIdentity: false })
-  assert.ok(off.sw, '要有能点的开关')
-  await off.sw.props.onClick()
-  assert.deepEqual(off.calls, [{ setup: { verifyIdentity: true } }], '只翻 setup.verifyIdentity，不能顺带写别的段')
-  assert.equal(off.reloads(), 1, '存完要刷一次接入状态，否则开关会落后于盘上')
-
-  const on = renderProbeCard({ verifyIdentity: true })
-  await on.sw.props.onClick()
-  assert.deepEqual(on.calls, [{ setup: { verifyIdentity: false } }], '关掉也要真的写 false')
-})
-
-test('接入页开关：存不上时不装作成功，也不刷状态', async () => {
-  const bad = renderProbeCard({
-    verifyIdentity: false,
-    saveCfg: async () => ({ ok: false, message: '配置只读' }),
-  })
-  await bad.sw.props.onClick()
-  assert.ok(bad.toasts.some((m) => m.includes('配置只读')), '要把后端那句原样告诉用户')
-  assert.equal(bad.reloads(), 0, '没存上就别刷状态，刷了会让人以为已经改了')
+  assert.match(txt, /启动 Roost/)
+  assert.doesNotMatch(txt, /组件版本|立即更新框架|更改路径|卸载重装|探活身份校验|一键安装 Roost/)
 })
 
 test('前端渲染：扫码 / 填配置那块要提示「换账号去 Roost 面板」', () => {
@@ -1405,7 +1210,7 @@ test('拆分后每页分节编号都从 01 起、连续', () => {
     config: { roostHost: { decide: { mode: 'ai' }, merge: {} }, chat: {}, group: {} },
     saveCfg: () => {}, toast: () => {}, setTab: () => {},
   }), rt))
-  assert.deepEqual(gs.map((s) => s.n), ['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11'], '群聊策略页编号应 01–11 连续')
+  assert.deepEqual(gs.map((s) => s.n), ['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12'], '群聊策略页编号应 01–12 连续')
   /**
    * 顺序按**功能常用程度**排（2026-11-26 主人要求），不是按配置分类：
    *   01 什么时候接话 → 02 插话概率 → 03 话题与群活跃度 → 04 静默时段与忽略词
@@ -1621,7 +1426,7 @@ test('群聊策略页：翻聊天记录那张卡的入口真能打开设置弹�
   assert.doesNotThrow(() => open.props.onClick(), '点入口不能抛')
 })
 
-test('2.7 工作区挪进首次设置：设置页留链接，卡片本体控件一个不少', () => {
+test('工作区管理入口显示更改生效时机，工作区卡片保留完整控件', () => {
   const rt = makeReact()
   const mod = loadClient(rt.React)
 
@@ -1632,8 +1437,8 @@ test('2.7 工作区挪进首次设置：设置页留链接，卡片本体控件�
     stickers: null, setupSt: null, reload: () => {}, setTab: () => {},
   }), rt)
   const txt = textOf(tree)
-  assert.ok(txt.includes('去首次设置页改'), '设置页要留一行跳转链接')
-  assert.ok(txt.includes('首次设置'), '链接文案要说清去哪')
+  assert.ok(txt.includes('管理工作区'), '设置页要留一行跳转链接')
+  assert.ok(txt.includes('重启会话后生效'), '修改工作区后要说明生效时机')
   assert.ok(!txt.includes('目录（留空=数据目录'), '设置页不该再有工作区编辑框')
 
   /* 卡片本体：在首次设置页不带编号徽标（那页的 1–6 是接入步骤圆圈号） */
@@ -1911,7 +1716,7 @@ test('后端缺口已接入：市场 / 模型 / 召回 / 心情历史 / 危险�
   assert.ok(at('config').includes('危险操作'), '设置页缺危险操作总入口')
   assert.ok(at('memory').includes('召回记录'), '记忆页缺 recall.log 入口')
   assert.ok(at('mood').includes('清空心情历史'), '心情页缺 mood.history.clear 入口')
-  assert.ok(at('update').includes('交流反馈群'), '更新页缺反馈群')
+  assert.ok(at('about').includes('交流反馈群'), '关于页缺反馈群')
 })
 
 /**
@@ -2281,49 +2086,6 @@ test('重设计：分节默认全展开，折叠不卸载任何功能元素', ()
   assert.ok(overview.includes('现在这样') && overview.includes('接入进度'), '概览页的分节内容没渲染出来')
 })
 
-/* ---------------- 首次接入向导 ---------------- */
-
-test('向导：新装与升级两种文案都渲染得出来，链路对比不炸', () => {
-  const rt = makeReact()
-  const mod = loadClient(rt.React)
-  const h = rt.React.createElement
-  for (const upgraded of [false, true]) {
-    rt.reset()
-    const txt = textOf(expand(
-      h(mod.SetupWizard, {
-        st: { wizard: { needed: true, upgraded } },
-        toast: () => {}, onDone: () => {}, reload: () => {},
-      }), rt,
-    ))
-    assert.ok(txt.includes('首次接入'), '要有向导标题')
-    assert.ok(txt.includes('第 1 / 4 步'), '要显示步骤进度')
-    assert.ok(txt.includes('QQ') && txt.includes('Roost 框架') && txt.includes('外接协议'),
-      '链路对比图要把两端和新通道都画出来')
-    assert.ok(txt.includes('ai-chat 插件'), '旧链路里要标出被移除的中间层')
-    assert.ok(txt.includes('接下来三步'), '要有步骤清单')
-    assert.ok(txt.includes('暂时跳过'), '老版 Roost 用户必须有逃生口')
-    assert.ok(txt.includes('下一步'), '要能往下走')
-    if (upgraded) assert.ok(txt.includes('从旧版升级'), '升级用户要看到专门说明')
-    else assert.ok(txt.includes('欢迎使用'), '新装用户要看到欢迎语')
-  }
-})
-
-test('向导：遮罩条件只看后端 needed，源码里不许自己拼判断', async () => {
-  const { readFileSync } = await import('node:fs')
-  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
-  assert.ok(src.includes("if (!embedded && st?.wizard?.needed)"), '缺普通页全屏遮罩分支')
-  assert.ok(!src.includes("if (embedded || st?.wizard?.needed)"), '嵌入页不能误开全屏遮罩')
-  assert.ok(src.includes('h(SetupWizard,'), '遮罩必须挂向导组件')
-  // 遮罩分支里不能把整棵面板树一起挂回去
-  // 边界取「挂向导组件」而不是判断语句的下一行：根节点的 className 会随外观注入变
-  // （个性化页的 `rootClass` / `rootStyle`），用字面量定位会一改就红。
-  const a = src.indexOf("if (!embedded && st?.wizard?.needed)")
-  const b = src.indexOf('h(SetupWizard', a)
-  const block = src.slice(a, b)
-  assert.ok(block.length < 500, '遮罩分支不该夹带面板正文')
-  assert.ok(!block.includes('roost-head'), '向导时不该渲染页头')
-  assert.ok(!block.includes('roost-scroll-body'), '向导时不该渲染正文滚动区')
-})
 
 test('接入页：可点选项有独立样式，选中态看得出（不能和状态标签同款）', async () => {
   const { readFileSync } = await import('node:fs')
@@ -2346,62 +2108,6 @@ test('接入页：可点选项有独立样式，选中态看得出（不能和�
   assert.ok(sel.includes("' on'"), '通道选项要有选中态')
 })
 
-test('向导：CSS 垂直居中且窄栏不裁掉按钮', async () => {
-  const { readFileSync } = await import('node:fs')
-  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
-  const css = src.slice(src.indexOf('const CSS = `') + 'const CSS = `'.length,
-    src.indexOf('`', src.indexOf('const CSS = `') + 'const CSS = `'.length))
-  assert.match(css, /\.roost-wizard\{[^}]*align-items:center/, '卡片要垂直居中，否则大屏下半屏空白')
-  assert.match(css, /\.roost-wizard\{[^}]*overflow:auto/, '内容超高要能滚')
-  assert.ok(css.includes('@container (max-width: 420px)'), '窄侧栏要有专门规则')
-  assert.ok(css.includes('.roost-wiz-chain'), '链路对比图要有样式')
-})
-
-test('向导第 2 步：装 / 启动 / 指定目录都在本页，不把人支去别的页', async () => {
-  const rt = makeReact()
-  const mod = loadClient(rt.React)
-  const h = rt.React.createElement
-  const render = (setup) => {
-    rt.reset()
-    return textOf(expand(
-      h(mod.SetupWizard, {
-        st: { wizard: { needed: true, upgraded: false } },
-        toast: () => {}, onDone: () => {}, reload: () => {},
-        initialSetup: setup, initialStep: 1,
-      }), rt,
-    ))
-  }
-
-  // ① 没装：只给「一键安装」，不给「一键启动」（装了才有东西可启）
-  const fresh = render({ installed: false, running: false, dir: '', dirHow: '' })
-  assert.ok(fresh.includes('一键安装 Roost'), '未安装时要有「一键安装」')
-  assert.ok(!fresh.includes('一键启动 Roost'), '没装就不该出现「一键启动」')
-  assert.ok(fresh.includes('已经装过？指定目录'), '要有绑定已有安装的入口')
-
-  // ② 已装未跑：给「一键启动」，不再提示安装
-  const stopped = render({ installed: true, version: '1.0.14', running: false, dir: 'D://bots//roost', dirHow: '自动找到', port: 15210 })
-  assert.ok(stopped.includes('一键启动 Roost'), '已装未跑必须能就地启动')
-  assert.ok(!stopped.includes('一键安装 Roost'), '已经装了就别再催安装')
-  assert.ok(stopped.includes('D://bots//roost'), '要显示装在哪，便于确认')
-  assert.ok(stopped.includes('自动找到'), '要说明目录是怎么来的')
-
-  // ③ 在跑：不再给启动按钮，直接告诉可以下一步
-  const running = render({ installed: true, version: '1.0.14', running: true, dir: 'D://bots//roost', dirHow: '自动找到', port: 15210 })
-  assert.ok(running.includes('已在运行'), '在跑时要明确说一句')
-  assert.ok(!running.includes('一键启动 Roost'), '在跑就不该再给启动按钮')
-  assert.ok(!running.includes('一键安装 Roost'))
-
-  // ④ 绑定目录的说明必须点明「目录里要已有 src/main.js」，否则用户会填空目录
-  const { readFileSync } = await import('node:fs')
-  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
-  const a = src.indexOf('// 1 装好 Roost')
-  const b = src.indexOf('// 2 一键直连', a)
-  const block = src.slice(a, b)
-  assert.ok(block.includes('src/main.js'), '绑定目录必须说明目录里要有 src/main.js')
-  assert.ok(block.includes('/setup/install') === false, '第 2 步不该自己拼接口路径')
-  assert.ok(block.includes('doInstall') && block.includes('doStart') && block.includes('doBindDir'),
-    '三个动作都要挂上')
-})
 
 /* ---------------- 2.3 / 2.7：人物页、备份页、编号断层 ---------------- */
 
@@ -2569,11 +2275,11 @@ test('4.1：人物页六节 01–06，人物墙 + 详情四栏 + 原三节 + 遗
   assert.ok(src.includes('h(StarMap, {'), '记忆页要挂记忆星图')
 })
 
-test('2.3/4.3：备份页五节 01–05，导出 / 待生效 / 清单 / 不带过去的 / 定时与云备份', () => {
+test('2.3/4.3：备份页六节 01–06，导出 / 待生效 / 清单 / 不带过去的 / 定时与云备份 / 历史回滚', () => {
   const rt = makeReact()
   const mod = loadClient(rt.React)
   const tree = expand(mod.BackupTab(tabProps()), rt)
-  assert.deepEqual(numsOf(tree), ['01', '02', '03', '04', '05'], '备份页编号应 01–05 连续')
+  assert.deepEqual(numsOf(tree), ['01', '02', '03', '04', '05', '06'], '备份页编号应 01–06 连续')
   const txt = textOf(tree)
   const options = dropdownOptionText(tree)
   for (const must of [
@@ -3238,14 +2944,12 @@ test('5.2 排障页：级别 / 模块筛选与自动刷新开关', () => {
   assert.ok(src.includes('if (!logAuto) return'), '关掉就不轮询');
 })
 
-test('更新页：有「更新历史」入口，不只在版本变时弹一次', () => {
+test('关于页提供桌面版整包下载', () => {
   const rt = makeReact()
   const mod = loadClient(rt.React)
-  const h = rt.React.createElement
-  rt.reset()
-  const txt = textOf(expand(h(mod.UpdateTab, { toast: () => {} }), rt))
-  assert.ok(txt.includes('更新历史'), '要有一个能往回翻的入口')
-  assert.ok(txt.includes('交流反馈群'), '反馈群那张卡还在')
+  const txt = textOf(expand(mod.AboutTab({ toast: () => {} }), rt))
+  assert.match(txt, /Roost Desktop/)
+  assert.match(txt, /查看新版与安装包/)
 })
 
 /**
@@ -3526,10 +3230,10 @@ test('扩展页管理 + 跟随主题：偏好放行 ext key，个性化页能排
     '偏好要放行形如 ext:xxx 的安全 key')
   assert.equal(/new Set\(ALL_TABS\)/.test(src.slice(src.indexOf('function readUiPref'), src.indexOf('function writeUiPref'))), false,
     'readUiPref 不能再拿静态清单卡掉扩展页')
-  /** PersonalizeTab 接 extPages，扩展页并进分组列表 */
-  assert.match(src, /function PersonalizeTab\(\{ uiPref, setPrefs, toast, extPages = \[\] \}\)/)
-  assert.match(src, /h\(PersonalizeTab, \{ uiPref, setPrefs, toast, extPages \}\)/,
-    '调用点要把 extPages 传进个性化页')
+  /** PersonalizeTab 接 extPages / pinned / tabLabels，扩展页并进分组列表（U65 B1–B3） */
+  assert.match(src, /function PersonalizeTab\(\{ uiPref, setPrefs, toast, extPages = \[\], initialGroup = 'self', rootRef = null, tabLabels = \{\}, onRename = null, pinned = \[\], onTogglePin = null \}\)/)
+  assert.match(src, /h\(PersonalizeTab, \{\s*uiPref, setPrefs, toast, extPages, rootRef, tabLabels,\s*onRename: \(id, anchor\) => openRenameDialog\(id, anchor\),\s*pinned, onTogglePin: togglePinTab,\s*initialGroup: tabHint && tabHint\.tab === 'personalize' \? tabHint\.sub : null,\s*\}\)/,
+    '调用点要把 extPages / pinned / tabLabels 传进个性化页（U65-1 起同时传 initialGroup 让菜单落到目标组）')
   assert.match(src, /const groupIds = g\.tabs\.concat\(groupExt\.map\(\(\[id\]\) => id\)\)/,
     '扩展页要和静态页一起参与组内排序/隐藏')
   assert.equal(/扩展页不在这里排/.test(src), false, '旧口径注释要清掉')
@@ -3539,10 +3243,10 @@ test('扩展页管理 + 跟随主题：偏好放行 ext key，个性化页能排
   /** iframe 主题发送：onLoad + 白名单变量 */
   assert.match(src, /onLoad: sendTheme/, 'iframe 加载后才发主题，垫片监听这时才挂上')
   assert.match(src, /type: 'roost:theme', vars: themeVars/, '主题消息走独立类型，不碰 quick 回信')
-  assert.match(src, /'--card-fill': cardFill\.replace\(\/var\\\(--accent\\\)\/g, accent\.dark\)/,
-    '卡片底里的 var(--accent) 要换成实际值，iframe 里取不到宿主变量')
+  assert.match(src, /'--card-fill': String\(cardFill == null \? '' : cardFill\)\.replace\(\/var\\\(--accent\\\)\/g, resolved\)/,
+    '卡片底里的 var(--accent) 要换成解析后的实际值，iframe 里取不到宿主变量')
   /** 个性化页有开关 */
-  assert.match(src, /label: '扩展页面跟随主题'[\s\S]*?onToggle: \(\) => patch\(\{ extTheme: uiPref\.extTheme !== true \}\)/,
+  assert.match(src, /label: '扩展页面跟随主题'[\s\S]*?onToggle: \(\) => patchAppearance\(\{ extTheme: eff\.extTheme !== true \}\)/,
     '个性化页要有扩展跟主题的开关')
 })
 
@@ -3753,6 +3457,23 @@ test('ConfirmModal：确认/取消回调可用（试运行弹窗依赖它）', (
   assert.ok(confirm && cancel, '弹层要有确认/取消两个按钮')
   confirm.props.onClick(); assert.equal(ok, 1)
   cancel.props.onClick(); assert.equal(closed, 1)
+})
+
+test('豆包语音表单有自定义复刻音色两字段与说明', () => {
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
+  const start = src.indexOf("provider === 'volcano'")
+  const end = src.indexOf("provider === 'fish-free'", start)
+  assert.ok(start > 0 && end > start, '找不到火山表单段')
+  const block = src.slice(start, end)
+  assert.ok(block.includes("'volcano.customVoiceType'"), '缺少复刻音色 ID 字段')
+  assert.ok(block.includes("'volcano.customResourceId'"), '缺少复刻版本下拉')
+  for (const rid of ['seed-icl-2.0', 'seed-icl-1.0', 'seed-icl-1.0-concurr']) {
+    assert.ok(block.includes(`id: '${rid}'`), `复刻版本缺少 ${rid}`)
+  }
+  assert.ok(block.includes('复刻音色 ID'), '字段标签缺少复刻音色 ID')
+  assert.ok(block.includes('清空即恢复预置'), '缺少清空恢复预置说明')
+  assert.ok(block.includes('单独开通/计费'), '缺少复刻单独计费说明')
+  assert.ok(block.includes('AppID+AccessToken'), '缺少旧版鉴权不适用说明')
 })
 
 // ── 语音页：声音来源卡片网格（对标 aurabot，但保持单页） ──────────────
@@ -3991,60 +3712,6 @@ test('目的引擎横条在主动搭话页最顶，且默认开（未显式 fals
   assert.ok(!/h\(PurposeEngineBanner/.test(status), '底部卡不再重复挂开关');
 });
 
-/**
- * 接入页的「卸载重装」入口。
- *
- * 只在装好之后出现：没装的时候点它只会得到一句「目录不存在」，
- * 而且那时候用户该看的是「一键安装」。
- */
-test('接入页：装好之后才有「卸载重装」入口', () => {
-  const rt = makeReact()
-  const mod = loadClient(rt.React)
-  store['roost.tab'] = 'setup'
-  rt.reset()
-
-  /**
-   * 在**没展开**的树里按组件名找：`expand()` 会把组件节点换成它的渲染结果，
-   * SetupTab 这个节点本身就不在了。
-   */
-  const rawFind = (node, name) => {
-    if (!node || typeof node !== 'object') return null
-    if (Array.isArray(node)) {
-      for (const c of node) {
-        const r = rawFind(c, name)
-        if (r) return r
-      }
-      return null
-    }
-    if (typeof node.type === 'function' && node.type.name === name) return node
-    return rawFind(node.props?.children, name)
-  }
-
-  const el = rawFind(mod.RoostPage(), 'SetupTab')
-  assert.ok(el, '接入页组件要能定位到')
-
-  const installed = {
-    dir: 'D:////bots////qq-bot-roost',
-    dirOk: true,
-    installed: true,
-    version: '1.1.12',
-    running: false,
-    port: 15207,
-    hasCreds: true,
-    bots: [{ id: 'main', appId: 'x' }],
-    ownersConfigured: true,
-    ownerCount: 1,
-    parts: { config: true, data: true, plugins: true, logs: true },
-  }
-  rt.reset()
-  const text = textOf(expand({ type: el.type, props: { ...el.props, st: installed } }, rt))
-  assert.match(text, /卸载重装/, '装好之后要能看到入口')
-  assert.match(text, /更改路径/, '原有的路径入口不能被顶掉')
-
-  rt.reset()
-  const empty = textOf(expand({ type: el.type, props: { ...el.props, st: { installed: false } } }, rt))
-  assert.ok(!empty.includes('卸载重装'), '没装就别给卸载入口')
-})
 
 /* ---------------- 2026-11-28 自驱页重排 + 聊天命令开关卡 ---------------- */
 
@@ -4066,23 +3733,22 @@ test('自驱页：拆成六张语义卡，状态用胶囊，原有操作一条�
   assert.ok(!/borderTop: '1px solid var\(--line-soft\)'/.test(body), '内联分隔线要换成语义 class')
 })
 
-test('设置页：聊天命令卡把开关与逐条勾选接到 commands 配置', () => {
+test('设置页：聊天命令卡改为摘要 + 跳转指令管理页（U56）', () => {
   const rt = makeReact()
   const mod = loadClient(rt.React)
   const tree = expand(mod.ConfigTab({
     config: {}, save: () => {}, saveCfg: () => {}, toast: () => {},
     stickers: null, setupSt: null, reload: () => {},
+    setTab: () => {},
   }), rt)
   const txt = textOf(tree)
   assert.ok(txt.includes('群里直接发 /model、/dstatus'), '命令卡要出现在设置页正文')
-  assert.ok(txt.includes('改完要重连一次才重新上报到框架'), '要说明重连才生效，不能让人以为立刻生效')
+  assert.ok(txt.includes('指令管理') && txt.includes('这里只显示摘要'), '摘要卡要指路新页签')
 
   const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
-  const card = src.slice(src.indexOf('function CommandCard'), src.indexOf('function ConfigTab'))
-  assert.ok(card.includes("get('/panel/chat-commands')"), '清单和框架回执要从后端只读接口取')
-  assert.ok(card.includes('saveCfg({ commands: { enabled: next.enabled, disabled: next.disabled } })'),
-    '保存仍写 commands 段，不另造一份状态')
-  assert.ok(card.includes('cmds.map((c) => h(AtRow,'), '每条命令一个左标签右控件行')
+  const card = src.slice(src.indexOf('function CommandCard'), src.indexOf('function CommandsTab'))
+  assert.ok(card.includes("get('/panel/chat-commands')"), '摘要和框架回执要从后端只读接口取')
+  assert.ok(card.includes("setTab && setTab('commands')"), '摘要卡要有跳转指令管理页的入口')
   assert.ok(card.includes('框架改了名') && card.includes('没装上'), '改名/拒绝回执要在面板上可见')
 })
 
@@ -4166,7 +3832,21 @@ test('设置页：配置全文收进弹窗，页面上不再铺 textarea', () =>
     if (typeof n.type === 'string') tags.push(n.type)
     walk(n.props?.children)
   })(tree)
-  assert.equal(tags.filter((t) => t === 'textarea').length, 0, '页面上不该再有 textarea')
+  /**
+   * 044：设置页 05 高级配置里新增了两个**与整份 JSON 无关**的多行编辑框
+   * （好感度的「自定义判定」与「档位表」——档位是整份编辑 + 保存前校验，
+   * 单行 input 放不下 9 个 `{min,max,name}`）。所以这里不再断言「页面上
+   * 一共有 0 个 textarea」，改成断言原来那条：**没有一个 textarea 装着整份配置**。
+   */
+  const whole = JSON.stringify({ enabled: true, tts: {}, memory: {} }, null, 2)
+  const offenders = []
+  ;(function walkTa(n) {
+    if (!n || typeof n !== 'object') return
+    if (Array.isArray(n)) return n.forEach(walkTa)
+    if (n.type === 'textarea' && String(n.props?.value ?? '').includes('"tts"')) offenders.push(n.props?.value)
+    walkTa(n.props?.children)
+  })(tree)
+  assert.deepEqual(offenders, [], `整份配置 JSON 不该再铺在页面上（len=${whole.length}）`)
 
   const txt = textOf(tree)
   assert.ok(txt.includes('编辑配置全文'), '要有打开弹窗的入口')
@@ -5082,4 +4762,16 @@ test('频道覆写 027 T13：旧值 minRelevance:30 显示 30（不是 3000）�
   assert.deepEqual(calls, [
     { guild: { overrides: { 'guild:G1': { minRelevance: 0.3 } } } },
   ], '保存仍按 Math.round(v)/100，旧值改一下也写成 0.3 而不是 30')
+})
+
+test('U45 B1：人物详情记忆栏分页（共 N 条 + 加载更多），节号仍 01–06', () => {
+  const rt = makeReact()
+  const mod = loadClient(rt.React)
+  const tree = expand(mod.PeopleTab(tabProps()), rt)
+  assert.deepEqual(numsOf(tree), ['01', '02', '03', '04', '05', '06'], '分页控件不得新增节号')
+  const src = readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8')
+  assert.ok(src.includes('共 ${Number(memBlock?.total) || 0} 条'))
+  assert.ok(src.includes('加载更多'))
+  assert.ok(src.includes('memOffset='))
+  assert.ok(!src.includes('/person/notes'))
 })

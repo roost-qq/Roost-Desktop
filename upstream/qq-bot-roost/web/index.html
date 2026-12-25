@@ -5,6 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#f8f5f1">
 <title>栖 Roost · 控制台</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="alternate icon" href="/favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+<link rel="icon" type="image/png" sizes="512x512" href="/icon-512.png">
 <!-- 主题脚本必须外置：CSP 的 script-src 'self' 会拦掉内联脚本 -->
 <script src="/theme-boot.js"></script>
 <!-- 主题变量唯一真相源：面板与插件页共用；必须在 style.css 之前 -->
@@ -14,16 +19,15 @@
 <body>
 
 <header class="topbar">
-  <button class="nav-toggle" id="navToggle" aria-label="打开导航" aria-expanded="false">
+  <button class="nav-toggle" id="navToggle" aria-controls="mainNav" aria-label="打开导航" aria-expanded="false">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
       <path d="M4 7h16M4 12h16M4 17h16"/>
     </svg>
   </button>
-  <div class="brand" title="栖 Roost · 倦飞之鸟，终有一栖">
-    <span class="logo" aria-hidden="true">栖</span>
+  <div class="brand" title="栖 Roost">
+    <img class="logo" src="/roost.svg" alt="" width="34" height="34">
     <div>
       <div class="title">栖<span class="brand-en">Roost</span></div>
-      <div class="sub" id="botName">未连接</div>
     </div>
   </div>
   <div class="bot-switch" id="botSwitch">
@@ -211,7 +215,7 @@
                和「配置」页不是一回事——那边改的是本机运行时 -->
           <button class="tab-item" data-tab="dev">开放平台</button>
           <!-- 外观：明暗 / 底色 / 配色 / 导入导出。纯本机浏览器偏好，不碰服务端 -->
-          <button class="tab-item" data-tab="appearance">外观</button>
+          <button class="tab-item" id="btnPalette" data-tab="appearance">外观</button>
         </div>
       </div>
     </div>
@@ -236,16 +240,6 @@
 
   <div class="topbar-spacer"></div>
   <div class="crumb" id="navCrumb">概览</div>
-  <button class="icon-btn" id="btnPalette" title="配色（点击打开外观设置）" aria-label="打开外观设置">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-         stroke-linecap="round" stroke-linejoin="round">
-      <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.65-.75 1.65-1.69 0-.44-.18-.84-.44-1.13a1.6 1.6 0 0 1-.44-1.12 1.64 1.64 0 0 1 1.67-1.67h2c3.05 0 5.55-2.5 5.55-5.55C22 6.01 17.46 2 12 2z"/>
-      <circle cx="13.5" cy="6.5" r="1.3" fill="currentColor" stroke="none"/>
-      <circle cx="17.5" cy="10.5" r="1.3" fill="currentColor" stroke="none"/>
-      <circle cx="8.5" cy="7.5" r="1.3" fill="currentColor" stroke="none"/>
-      <circle cx="6.5" cy="12.5" r="1.3" fill="currentColor" stroke="none"/>
-    </svg>
-  </button>
   <button class="icon-btn" id="btnTheme" title="切换日间 / 夜间" aria-label="切换主题">
     <svg class="ic-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
          stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -277,24 +271,32 @@
 <main>
   <!-- 概览 -->
   <section id="tab-overview" class="panel active">
+
+    <div id="c-conn" class="box connection-error" role="alert" hidden></div>
     <div class="cards">
-      <div class="card"><div class="k">连接状态</div><div class="v" id="c-conn">-</div></div>
-      <div class="card"><div class="k">运行时长</div><div class="v" id="c-uptime">-</div></div>
-      <div class="card"><div class="k">凭证有效期</div><div class="v" id="c-cred">-</div></div>
-      <div class="card"><div class="k">内存占用</div><div class="v" id="c-mem">-</div></div>
       <div class="card"><div class="k">收到消息</div><div class="v" id="c-recv">0</div></div>
       <div class="card"><div class="k">发出消息</div><div class="v" id="c-sent">0</div></div>
       <div class="card"><div class="k">命令命中</div><div class="v" id="c-cmd">0</div></div>
       <div class="card"><div class="k">错误 / 拦截</div><div class="v" id="c-err">0</div></div>
-      <div class="card" title="开着时消息不真发，只记下本来会发什么（只影响内建插件；点击切换）">
-        <div class="k">dry 模式</div><div class="v" id="c-dry">-</div>
-      </div>
-      <div class="card" id="hostStatusCard" title="点击查看外接协议状态" style="cursor:pointer">
-        <div class="k">外接协议</div><div class="v" id="c-host">-</div>
-      </div>
     </div>
 
-    <div class="row">
+    <div class="box" id="gateBox">
+      <div class="box-hd">
+        <h3>消息回复</h3>
+        <span class="hint hint-keep" id="gateState" aria-live="polite">正在读取…</span>
+        <div class="btn-row">
+          <button class="btn" id="btnGateBot">暂停当前机器人</button>
+          <button class="btn" id="btnGateGlobal">全部暂停</button>
+        </div>
+      </div>
+      <div class="gate-note">
+        <span class="hint">暂停期间仍会记录收到的消息。</span>
+        <button class="btn small" id="c-dry" aria-pressed="false" title="仅模拟内置插件的发送，不影响外部插件">内置插件试运行</button>
+      </div>
+      <div class="hint" id="gateReasons" hidden></div>
+    </div>
+
+    <div class="row monitor">
       <div class="box grow">
         <div class="box-hd">
           <h3>活跃会话</h3>
@@ -302,104 +304,74 @@
         </div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>openid</th><th>类型</th><th class="num">消息数</th><th>最后活跃</th></tr></thead>
-            <tbody id="chatBody"><tr><td colspan="4" class="empty">还没有消息。机器人上线并收到消息后，这里按会话排行。</td></tr></tbody>
+            <thead><tr><th>OpenID</th><th>类型</th><th class="num">消息数</th><th>最后活跃</th></tr></thead>
+            <tbody id="chatBody"><tr><td colspan="4" class="empty">暂无活跃会话</td></tr></tbody>
           </table>
         </div>
       </div>
-
-      <div class="box">
-        <div class="box-hd"><h3>运行信息</h3></div>
+      <div class="box monitor-side">
+        <div class="box-hd"><h3>机器人状态</h3><span id="botName" class="hint hint-keep"></span></div>
         <dl class="kv">
-          <dt>机器人 ID</dt><dd id="i-botid">-</dd>
-          <dt>网关</dt><dd id="i-gw" class="mono">-</dd>
-          <dt>会话 ID</dt><dd id="i-session" class="mono">-</dd>
-          <dt>intents</dt><dd id="i-intents">-</dd>
-          <dt>命令前缀</dt><dd id="i-prefix">-</dd>
+          <dt>运行时长</dt><dd id="c-uptime">-</dd>
           <dt>重连次数</dt><dd id="i-reconn">0</dd>
-          <dt>事件统计</dt><dd id="i-events">-</dd>
-          <dt>Node</dt><dd id="i-node">-</dd>
+          <dt>外接协议</dt><dd><button type="button" class="link" id="hostStatusCard"><span id="c-host">-</span> ↗</button></dd>
         </dl>
+        <div class="box-meters">
+          <div class="card"><div class="k">凭证有效期</div><div class="v" id="c-cred">-</div></div>
+          <div class="card"><div class="k">内存占用</div><div class="v" id="c-mem">-</div></div>
+        </div>
         <div class="btn-row">
-          <button class="btn" id="btnReconnect">重连网关</button>
-          <button class="btn" id="btnRefreshCred">刷新凭证</button>
+          <button class="btn small" id="btnReconnect">重连网关</button>
+          <button class="btn small" id="btnRefreshCred">刷新凭证</button>
         </div>
       </div>
     </div>
 
-    <!--
-      暂停闸：唯一的刹车，所以放在「发送消息（调试）」之前。
-
-      放在概览而不是单开一页：暂停是个紧急操作，要能在打开面板的第一屏
-      就找到。藏在二级菜单里的刹车，出事时想不起来。
-    -->
-    <div class="box" id="gateBox">
-      <div class="box-hd">
-        <h3>暂停闸</h3>
-        <span class="hint hint-keep">关着就不对任何人说话。消息照样进账本，恢复后能补看</span>
-      </div>
-      <div class="form-inline">
-        <button class="btn" id="btnGateGlobal">全局暂停</button>
-        <button class="btn" id="btnGateBot">暂停这只鸟</button>
-        <span class="hint" id="gateState">-</span>
-      </div>
-      <div class="hint" id="gateReasons" hidden></div>
-    </div>
-
-    <div class="box">
-      <div class="box-hd"><h3>发送消息（调试）</h3></div>
-      <div class="form-inline">
-        <select id="sendScene"><option value="group">群聊</option><option value="c2c">私聊</option></select>
-        <input id="sendTarget" placeholder="群 openid 或用户 openid">
-        <input id="sendContent" placeholder="要发送的内容">
-        <button class="btn primary" id="btnSend">发送</button>
-      </div>
-      <div class="hint" id="sendHint">主动消息有频次限制，仅建议调试用。</div>
-    </div>
-
-    <div class="box">
-      <div class="box-hd">
-        <h3>后台服务</h3>
-        <span class="hint">健康巡检、文件清理、配置热加载、定时重启、检查更新</span>
-      </div>
-      <div id="serviceList" class="service-list">
-        <div class="empty">加载中…</div>
-      </div>
-    </div>
-
-    <!-- 体检：放最后。它是排查工具，不是每次都要看的指标 -->
     <div class="box" id="doctorBox">
       <div class="box-hd">
-        <h3>体检</h3>
-        <span class="hint" id="doctorSummary">点一下，看看哪里还没通</span>
+        <h3>运行检查</h3>
+        <span class="hint hint-keep" id="doctorSummary">检查网关和服务状态</span>
         <button class="btn small" id="btnDoctor">检查</button>
       </div>
       <div id="doctorList" class="doctor-list" hidden></div>
     </div>
+
+    <details class="box disclosure" id="runtimeDetails">
+      <summary>连接详情与后台服务</summary>
+      <dl class="kv">
+        <dt>机器人 ID</dt><dd id="i-botid">-</dd>
+        <dt>网关</dt><dd id="i-gw" class="mono">-</dd>
+        <dt>会话 ID</dt><dd id="i-session" class="mono">-</dd>
+        <dt>订阅事件</dt><dd id="i-intents">-</dd>
+        <dt>命令前缀</dt><dd id="i-prefix">-</dd>
+        <dt>事件统计</dt><dd id="i-events">-</dd>
+        <dt>Node</dt><dd id="i-node">-</dd>
+      </dl>
+      <div id="serviceList" class="service-list"><div class="empty">正在读取服务…</div></div>
+    </details>
+
+    <details class="box disclosure" id="sendTools">
+      <summary>发送调试消息</summary>
+      <div class="form-inline">
+        <select id="sendScene" aria-label="会话类型"><option value="group">群聊</option><option value="c2c">私聊</option></select>
+        <input id="sendTarget" aria-label="发送目标" placeholder="群或用户 OpenID">
+        <input id="sendContent" aria-label="消息内容" placeholder="消息内容">
+        <button class="btn primary" id="btnSend">发送</button>
+      </div>
+      <div class="hint" id="sendHint">会实际发送，受主动消息频次限制。</div>
+    </details>
   </section>
 
   <!-- 身份：QQ号 / 群号 ↔ openid -->
   <section id="tab-identity" class="panel">
-    <div class="box">
-      <div class="box-hd">
-        <h3>为什么要在这一页绑</h3>
-        <span class="hint">openid 换机器人就变，号码不会</span>
-      </div>
-      <ul class="tips">
-        <li>官方只给 <b>openid</b>，而且<b>每个机器人一套</b>——换 AppID 之后，同一个人在系统里就变成了另一个人，
-          记忆、权限、群档案全都对不上</li>
-        <li><b>QQ号 / 群号</b>不会变，但官方<b>没有任何「号码 → openid」的查询接口</b>，
-          所以只能在这里人工指认一次</li>
-        <li>绑好之后插件和 AI 都能用号码代替 openid；读旧记忆时，框架会把这个号码名下的
-          <b>所有</b> openid 一起读进来</li>
-        <li>一个号码可以挂多个 openid（换机器人用）。<b>解绑只影响当前这只鸟</b>，
-          旧记录留痕不删——它是读旧记忆唯一的线索</li>
-      </ul>
-    </div>
+    <details class="box disclosure">
+      <summary>为什么要绑定 QQ 号或群号？</summary>
+      <p>同一人在不同机器人下的 OpenID 不同。手动绑定后，插件和记忆可以按号码识别同一个人或群。一个号码可绑定多个 OpenID，解绑只影响当前机器人，历史记录会保留。</p>
+    </details>
 
     <div class="box">
       <div class="box-hd">
-        <h3>还没认出来的人</h3>
+        <h3>未绑定用户</h3>
         <span class="hint" id="identUserHint">说过话、但还没绑 QQ号 的</span>
         <div class="btn-row" style="margin:0">
           <button class="btn small" id="btnIdentReload">刷新</button>
@@ -428,7 +400,7 @@
 
     <div class="box">
       <div class="box-hd">
-        <h3>还没认出来的群</h3>
+        <h3>未绑定群组</h3>
         <span class="hint" id="identGroupHint">机器人加入过、但还没绑群号的</span>
       </div>
       <div class="table-wrap">
@@ -664,35 +636,12 @@
   <section id="tab-about" class="panel">
     <div class="box">
       <div class="about-hero">
-        <span class="logo about-logo" aria-hidden="true">栖</span>
+        <img class="logo about-logo" src="/roost.svg" alt="" width="52" height="52">
         <div>
           <div class="about-name">栖 Roost</div>
-          <div class="hint">倦飞之鸟，终有一栖 · 零依赖的 QQ 官方机器人框架</div>
-          <div class="hint">当前版本 v<span id="updCurrent">-</span></div>
+          <div class="hint">零依赖的 QQ 官方机器人框架</div>
+          <div class="hint">QQ 服务 v<span id="updCurrent">-</span> · 随桌面版一起更新</div>
         </div>
-      </div>
-    </div>
-
-    <div class="box">
-      <div class="box-hd">
-        <h3>版本更新</h3>
-        <div class="box-hd-right">
-          <button class="btn small" id="btnCheckUpdate">检查更新</button>
-          <button class="btn small primary" id="btnApplyUpdate" hidden>立即更新</button>
-        </div>
-      </div>
-      <div class="hint" id="updMsg">
-        从 GitHub 检查新版本。更新只替换代码目录，<strong>配置、存档、日志、插件都不会动</strong>，更新后需重启程序。
-      </div>
-      <label class="switch" style="margin-top:10px">
-        <input type="checkbox" id="updChannelBeta">
-        订阅 beta 版（检查更新时包含 beta 分支版本）
-        <span class="beta-tag" title="beta 版按分支发布，不建 Release、不发 npm；风险高于正式版">Beta</span>
-      </label>
-      <div class="hint">
-        beta 版会先合入 <code>beta</code> 分支验证，确认稳定后才发正式版。开启后检查更新会提示最新的 beta 版，
-        更新同样经过签名与内容指纹校验；<b>不自动安装</b>。GitHub 与 Gitee 镜像都从
-        <code>beta</code> 分支读取版本与指纹。
       </div>
     </div>
 
@@ -719,7 +668,7 @@
         <span class="hint">安装踩坑、用法讨论、想法都欢迎来聊</span>
       </div>
       <div class="about-community">
-        <img class="about-community-qr" src="/qq-group.jpg" alt="roost 交流群二维码" width="200" />
+        <img loading="lazy" class="about-community-qr" src="/qq-group.jpg" alt="roost 交流群二维码" width="200" />
         <div class="about-community-info">
           <div class="about-community-label">群号</div>
           <a class="about-community-no" href="https://qm.qq.com/q/bV7MgMPhWE" target="_blank" rel="noopener">1130901545</a>
@@ -896,13 +845,12 @@ curl 'https://bot.q.qq.com/cgi-bin/v2/info/list_bots' \
 
       <div class="dev-field">
         <label>Webhook 地址<input id="devWebhook" placeholder="https://example.com/callback"></label>
-        <button type="button" class="btn small" id="devSaveWebhook">保存 Webhook</button>
       </div>
 
       <div class="dev-field">
         <label>连接动作
           <select id="devConnectAction">
-            <option value="1">保存 Webhook</option>
+            <option id="devSaveWebhook" value="1">保存 Webhook</option>
             <option value="2">校验 Webhook</option>
             <option value="3">切换 WebSocket</option>
           </select>
@@ -1127,7 +1075,7 @@ curl 'https://bot.q.qq.com/cgi-bin/v2/info/list_bots' \
         <div class="hint" style="margin-top:8px">
           聊天记录里的 <code>【表情: 微笑】</code> 要画成小黄脸，需要 QQ 那套表情图。
           这些图有 4MB 左右、而且多数人根本不看聊天记录，所以<b>没有打进安装包</b>，
-          点上面的按钮才下载到 <code>data/faces/</code>（自更新不会覆盖这里）。<br>
+          点上面的按钮才下载到 <code>data/faces/</code>（更新桌面版时会保留）。<br>
           图来自 Koishi 的 QFace 和 QQ 空间图源，都是腾讯官方资源。QQ 早就删掉的
           旧版表情（闪电、足球…）任何源都拿不到，会显示成 <code>[闪电]</code> 这样的文字。
           没下载也不影响收发消息，只是表情显示成文字。
@@ -1166,25 +1114,6 @@ curl 'https://bot.q.qq.com/cgi-bin/v2/info/list_bots' \
           </label>
         </div>
         <div class="hint">修改监听地址或端口需要重启进程才生效。</div>
-      </div>
-
-      <div class="box">
-        <div class="box-hd"><h3>自更新签名校验</h3></div>
-        <label class="switch">
-          <input type="checkbox" name="trustEnforce">
-          强制校验框架自更新的签名
-          <span class="beta-tag" title="签名文件刚铺开，还没经过一轮完整发版验证">Beta</span>
-          <span class="hint">默认关闭</span>
-        </label>
-        <div class="hint" id="trustHint">
-          开启后，面板里「更新框架」会检查 Release 里的 SHA256SUMS 签名，签名不符或缺失时拒绝更新。
-          只影响框架自身升级；<b>插件市场不再做签名校验</b>，下载内容的 sha256 校验在「插件市场」页单独开关（默认开）。
-          需要框架内置信任公钥——没内置时这个开关不起作用。
-        </div>
-        <div class="hint">
-          <b>Beta：</b>签名流程还没跟着一次正式发版走完，现在打开可能让自更新被误拒。
-          <b>建议先保持关闭</b>，等发版验证过一轮再考虑。
-        </div>
       </div>
 
     </form>
@@ -1268,22 +1197,20 @@ curl 'https://bot.q.qq.com/cgi-bin/v2/info/list_bots' \
 
     <div class="box" id="installedBox">
       <div class="box-hd">
-        <h3>已安装插件</h3>
         <div class="plugin-tools">
-          <span class="hint hint-keep">往 plugins/ 里放了新插件，点「刷新」即可加载，不用重启</span>
-          <button class="btn small" id="btnRescanPlugins">刷新</button>
+          <div class="plugin-safety">
+            <label class="switch small">
+              <input type="checkbox" id="pluginSafeMode" aria-describedby="pluginSafeModeHint" disabled> 安全模式
+            </label>
+            <span class="hint" id="pluginSafeModeHint">开启后，重启时仅加载内置插件。</span>
+          </div>
+          <button class="btn small" id="btnRescanPlugins" title="手动添加插件后重新扫描，无需重启">扫描本地插件</button>
         </div>
       </div>
       <div class="upd-tip" id="pluginUpdateTip"></div>
 
-      <!-- 安全模式：只跑内建插件，用于插件出问题时快速定位（内核命令不受影响） -->
-      <label class="switch small" title="打开后只加载内建插件，跳过所有外部插件；重启后生效">
-        <input type="checkbox" id="pluginSafeMode"> 安全模式（只跑内建插件）
-      </label>
-      <span class="hint">外部插件出问题时打开它重启，确认是不是插件导致的</span>
-
       <!-- 插件一多就得能找：搜索 / 状态 / 排序 + 三种视图自选 -->
-      <div class="plugin-filter">
+      <div class="plugin-filter" hidden>
         <div class="filter-fields">
           <input id="pluginSearch" class="mini-input" placeholder="搜索名称 / ID / 描述" aria-label="搜索已安装插件" />
           <select id="pluginStatus" class="mini-select" aria-label="状态筛选">
@@ -1314,12 +1241,11 @@ curl 'https://bot.q.qq.com/cgi-bin/v2/info/list_bots' \
           </button>
         </div>
       </div>
-      <div id="pluginList" class="plugin-list view-grid"></div>
+      <div id="pluginList" class="plugin-list view-grid" aria-live="polite"></div>
     </div>
 
     <div class="box" id="marketBox" hidden>
       <div class="box-hd">
-        <h3>插件市场</h3>
         <div class="plugin-tools">
           <span class="hint" id="marketMeta">加载中…</span>
           <button class="btn small" id="btnRefreshMarket">重新获取</button>
@@ -1396,7 +1322,7 @@ curl 'https://bot.q.qq.com/cgi-bin/v2/info/list_bots' \
       </div>
 
       <!-- 插件一多就得能找 -->
-      <div class="market-filter">
+      <div class="market-filter" hidden>
         <input id="marketSearch" class="mini-input" placeholder="搜索插件名 / 描述 / 标签" />
         <select id="marketCat" class="mini-select" aria-label="分类"></select>
         <select id="marketSort" class="mini-select" aria-label="排序方式">
@@ -1485,6 +1411,7 @@ curl 'https://bot.q.qq.com/cgi-bin/v2/info/list_bots' \
             <div class="chat-tabs" role="tablist">
               <button type="button" class="btn small chat-kind active" data-kind="group">群聊</button>
               <button type="button" class="btn small chat-kind" data-kind="c2c">私聊</button>
+              <button type="button" class="btn small" id="chatMockNew" hidden title="建一个模拟 QQ 会话，走完整消息与宿主链路">＋ 测试会话</button>
             </div>
             <input id="chatSearch" class="chat-search" placeholder="搜索群名 / 群号 / 昵称" aria-label="搜索会话">
           </div>
@@ -1610,6 +1537,26 @@ curl 'https://bot.q.qq.com/cgi-bin/v2/info/list_bots' \
     <dialog id="chatRawDlg" class="chat-raw-dlg">
       <div class="box-hd"><h3>原始消息</h3><button type="button" class="btn small" id="chatRawClose">关闭</button></div>
       <pre id="chatRawText"></pre>
+    </dialog>
+    <!-- 测试会话弹窗：仅 mock 模式可用，模拟真实 QQ 会话走完整入站/宿主链路 -->
+    <dialog id="chatMockDlg" class="chat-raw-dlg">
+      <div class="box-hd"><h3>新建测试会话</h3><button type="button" class="btn small" id="chatMockClose">关闭</button></div>
+      <p class="hint" style="margin:10px 0">仅测试模式可用。建好后在这个会话里发消息等于模拟 QQ 用户发言，会走真实的命令 / 插件 / AI 宿主链路，机器人回复也进账本；不会碰真实 QQ 会话。</p>
+      <div class="form-row" style="margin-bottom:8px">
+        <label>类型
+          <select id="chatMockKind">
+            <option value="group">测试群聊（roost-social）</option>
+            <option value="c2c">测试私聊（roost-private）</option>
+          </select>
+        </label>
+      </div>
+      <div class="form-row" style="margin-bottom:8px">
+        <label>名称 <input id="chatMockName" class="mini-input" placeholder="留空自动生成" /></label>
+      </div>
+      <div class="form-row" style="margin-bottom:10px">
+        <label>模拟 ID <input id="chatMockId" class="mini-input" placeholder="留空自动分配，如 test-group-1" /></label>
+      </div>
+      <div class="chat-actions"><button type="button" class="btn small primary" id="chatMockCreate">创建并打开</button></div>
     </dialog>
     <!-- 图片放大预览：点气泡里的图打开，支持缩放/下载 -->
     <dialog id="chatLightbox" class="chat-lightbox">
@@ -1992,7 +1939,7 @@ curl 'https://bot.q.qq.com/cgi-bin/v2/info/list_bots' \
 
     <div class="box" style="border-style:dashed">
       <div class="box-hd">
-        <h3>下面这一段是 OneBot v11 兼容层</h3>
+        <h3>OneBot 使用说明</h3>
         <span class="hint">给 aurobot / NoneBot 这类第三方客户端；不是主推通道</span>
       </div>
     </div>
@@ -2552,7 +2499,6 @@ curl 'https://bot.q.qq.com/cgi-bin/v2/info/list_bots' \
   </div>
 </div>
 
-<script src="/vendor/qrcode.js"></script>
 <script type="module" src="/app.js"></script>
 
 <!-- 右键菜单必须挂 body 下：#tab-chat 的 transform 会创建包含块，

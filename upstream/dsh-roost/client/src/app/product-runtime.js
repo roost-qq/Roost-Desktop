@@ -777,7 +777,6 @@ export function createProductIntegration({
       disposePendingInputWatch = null
       panelInstallation?.dispose()
       panelInstallation = null
-      services?.componentUpdates?.stop()
       if (bridgeOwner === installedBridge) removeBridge()
       appliedContexts.delete(ctx)
     }
@@ -787,7 +786,6 @@ export function createProductIntegration({
       .then((result) => {
         const setup = setupValueOf(result)
         if (disposed || setup?.desktopManaged !== true) return
-        services?.componentUpdates?.start()
         panelInstallation = installProductPanels({
           React,
           slots,

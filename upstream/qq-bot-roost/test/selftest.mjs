@@ -1441,14 +1441,14 @@ async function testWebhookAndStream() {
     check('新接口: 菜单超过 10 项被拒', /最多 10 个/.test(e.message));
   }
 
-  // 框架更新的版本比较
-  const { compareVersion, currentVersion } = await import('../src/updater.js');
+  // 插件兼容性版本比较
+  const { compareVersion, frameworkVersion } = await import('../src/semver.js');
   check('更新: 0.5.1 < 0.5.2', compareVersion('0.5.1', '0.5.2') === -1);
   check('更新: 0.6.0 > 0.5.9', compareVersion('0.6.0', '0.5.9') === 1);
   check('更新: 同版本相等', compareVersion('0.5.1', '0.5.1') === 0);
   check('更新: 带 v 前缀也能比', compareVersion('v0.5.1', '0.5.2') === -1);
   check('更新: 解析不了的版本当相等', compareVersion('next', '0.5.2') === 0);
-  const cur = await currentVersion();
+  const cur = frameworkVersion();
   check('更新: 能读到当前版本', /^\d+\.\d+\.\d+/.test(cur), cur);
 
   // 定时重启的触发条件
@@ -1687,12 +1687,12 @@ await testWebhookAndStream();
 /* ---------- 配置归属：全局设置不能落进机器人配置 ---------- */
 
 async function testConfigOwnership() {
-  const { saveBotConfig, loadBotConfig, BOT_DEFAULTS } = await import('../src/config.js');
+  const { saveBotConfig, loadBotConfig, BOT_DEFAULTS, DIRS } = await import('../src/config.js');
   const fsP = await import('node:fs/promises');
   const path = await import('node:path');
 
   const tmpId = '__selftest_cfg';
-  const file = path.join(process.cwd(), 'config', 'bots', `${tmpId}.json`);
+  const file = path.join(DIRS.botsConfig, `${tmpId}.json`);
 
   // 故意把 webui / logLevel 塞进 cfg，模拟从面板传进来的脏数据
   const dirty = {
@@ -3158,40 +3158,6 @@ async function testGitee() {
 
 await testGitee();
 
-/* ---------- 更新器：Gitee 源查版本 ---------- */
-
-async function testUpdaterGitee() {
-  const mirror = await import('../src/mirror.js');
-  const upd = await import('../src/updater.js');
-  const realFetch = globalThis.fetch;
-  try {
-    mirror.configureMirror({ network: { mirror: 'gitee' } });
-    globalThis.fetch = async (url) => {
-      const u = String(url);
-      if (u.startsWith('https://gitee.com/')) {
-        return new Response(JSON.stringify({ version: '9.9.9' }), {
-          status: 200,
-          headers: { 'content-type': 'application/json' },
-        });
-      }
-      // 选了 Gitee 就不该再去打 GitHub
-      return new Response('should not be called', { status: 500 });
-    };
-    const r = await upd.checkUpdate();
-    check(
-      '更新: Gitee 源查版本',
-      r.ok === true && r.latest === '9.9.9' && r.hasUpdate === true && r.source === 'gitee',
-      JSON.stringify({ ok: r.ok, latest: r.latest, source: r.source }),
-    );
-    check('更新: Gitee 源记住分支', typeof r.giteeRef === 'string' && r.giteeRef.length > 0, r.giteeRef);
-  } finally {
-    globalThis.fetch = realFetch;
-    mirror.configureMirror({});
-  }
-}
-
-await testUpdaterGitee();
-
 /* ---------- 模块可导入性（防止改了导出忘了改引用） ---------- */
 
 async function testModulesLoad() {
@@ -3221,7 +3187,6 @@ async function testModulesLoad() {
     '../src/storage/index.js',
     '../src/session.js',
     '../src/token.js',
-    '../src/updater.js',
     '../src/webhook.js',
     '../src/sign.js',
     '../src/tarball.js',
@@ -3231,7 +3196,6 @@ async function testModulesLoad() {
     '../src/services/cleanup.js',
     '../src/services/config-watch.js',
     '../src/services/restart.js',
-    '../src/services/auto-update.js',
     '../src/services/plugin-watch.js',
     '../src/web/server.js',
     '../src/plugin/config.js',
@@ -3812,69 +3776,6 @@ async function testAiChat() {
 }
 
 await testAiChat();
-
-/* ---------- 更新器：更新了但没重启 ---------- */
-
-/**
- * 这一组防的是「更新完没重启，面板显示旧版本、检查更新却说已是最新」。
- *
- * 真机上的表现：版本号闪一下新版又刷回旧版，用户以为更新坏了反复点。
- * 根因是版本号有两个来源（启动时快照 vs 现读文件），对不上。
- *
- * 这里不打网络：`checkUpdate` 会真去请求 GitHub，测试里只用
- * `needsRestart` 那个判断——它是纯本地逻辑，靠 package.json 的 mtime
- * 和进程启动时间比较。
- */
-async function testUpdaterRestartHint() {
-  const fsp = await import('node:fs/promises');
-  const src = path.resolve(import.meta.dirname, '..', 'package.json');
-  const m = await import('../src/updater.js');
-
-  /**
-   * **拷一份到临时目录再改 mtime。**
-   *
-   * 原来直接改仓库里那个 package.json：两个 `npm test` 并行时，一个把 mtime
-   * 拨到未来、另一个正好读到，于是「正常时不提示重启」假失败（实测 622 条里挂 1 条）。
-   * `checkUpdate({ pkgPath })` 就是为这个开的参数。
-   */
-  const tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'roost-upd-'));
-  const pkg = path.join(tmpDir, 'package.json');
-  await fsp.copyFile(src, pkg);
-  /**
-   * 拷贝出来的 mtime 是「现在」，比进程启动还新 —— 第一条断言会判成「刚更新完，要重启」。
-   * 显式拨到一分钟前，让「正常情况」真的正常（CI 的 Linux 上就是这么挂的）。
-   */
-  const past = new Date(Date.now() - 60_000);
-  await fsp.utimes(pkg, past, past);
-
-  try {
-    // 正常情况：package.json 比进程启动早，不需要重启
-    const r1 = await m.checkUpdate({ pkgPath: pkg });
-    check('更新: 正常时不提示重启', r1.needsRestart === false, `needsRestart=${r1.needsRestart}`);
-    check('更新: 返回值带 current', typeof r1.current === 'string' && r1.current.length > 0, r1.current);
-
-    // 模拟「刚更新完、还没重启」：把副本的 mtime 拨到未来
-    const future = new Date(Date.now() + 60_000);
-    await fsp.utimes(pkg, future, future);
-    const r2 = await m.checkUpdate({ pkgPath: pkg });
-    check('更新: 文件比进程新时提示重启', r2.needsRestart === true, `needsRestart=${r2.needsRestart}`);
-    /**
-     * 这里只验证「mtime 变了会提示重启」，不验证 hasUpdate。
-     * hasUpdate 来自远端真实版本：仓库一发新版（本机 1.1.12、远端 1.2.0），
-     * 它就必然是 true，写死 false 会让 CI 在每次发版后误红（2026-11-28 踩到）。
-     * 真正要守的是 needsRestart，上一条已经断言过了。
-     */
-    check(
-      '更新: 重启提示不依赖远端版本',
-      typeof r2.hasUpdate === 'boolean',
-      `hasUpdate=${r2.hasUpdate}`,
-    );
-  } finally {
-    await fsp.rm(tmpDir, { recursive: true, force: true });
-  }
-}
-
-await testUpdaterRestartHint();
 
 /* ---------- 17. 官方接口覆盖度（一个都不能少） ---------- */
 {

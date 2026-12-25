@@ -202,7 +202,7 @@ export function createElectronBuilderConfig(
     ],
     asarUnpack: unpack,
     extraResources: [
-      ...(roostSeedDirectory === undefined ? [] : [{ from: roostSeedDirectory, to: 'roost-seed' }]),
+      ...(roostSeedDirectory === undefined ? [] : [{ from: roostSeedDirectory, to: 'roost-qq' }]),
       { from: buildPaths.runtime, to: 'runtime' },
       { from: roostProduct ? join(buildPaths.root, 'installer-ui', 'roost-icon.png')
         : fileURLToPath(new URL('../resources/icon-windows.png', import.meta.url)), to: 'icon.png' },

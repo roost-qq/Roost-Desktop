@@ -21,6 +21,13 @@ export function desktopManagedRoostHome(env = process.env) {
   return home;
 }
 
+/** Desktop reads code only from the installation, even if a previous release left files in ROOST_HOME. */
+export function roostProgramDirectory(dataDirectory, env = process.env) {
+  if (!isDesktopManaged(env)) return dataDirectory;
+  const program = String(env.ROOST_DESKTOP_QQ_DIR || '').trim();
+  return isAbsolute(program) ? program : null;
+}
+
 export function applyDesktopManagedConfig(config, env = process.env) {
   const roostHome = desktopManagedRoostHome(env);
   if (!roostHome) return config;

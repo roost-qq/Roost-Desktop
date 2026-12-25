@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import { ROOT } from '../config.js';
 import { RESET_CONFIRM, resetFrameworkConfigs } from '../config-reset.js';
 import { redactText } from '../runtime.js';
-import { DIRS, botPaths, listBotIds, pluginDir, pnpmStoreDir, npmCacheDir, pipCacheDir, depsHealthFile, rel } from '../paths.js';
+import { DIRS, INSTANCE_ROOT, botPaths, listBotIds, pluginDir, pnpmStoreDir, npmCacheDir, pipCacheDir, depsHealthFile, rel } from '../paths.js';
 import { createLogger, recentLogs, onLog, getLevel, setLevel } from '../logger.js';
 import { splitQuery } from '../search-query.js';
 import { filterPeople, sortPeople, isUinQuery, isOpenidQuery } from '../people-search.js';
@@ -21,15 +21,13 @@ import {
   detectUpdates,
   compareVersion,
 } from '../plugin/market.js';
-import {
-  checkUpdate as checkFrameworkUpdate,
-  applyUpdate as applyFrameworkUpdate,
-  currentVersion,
-  readFrameworkRelease,
-} from '../updater.js';
-import { createDesktopUpdateReader } from './component-updates.js';
 // 面板改插件启停时要同步机器人配置里的过滤器，两边不能各说各的
 import { pluginFilterOf, pluginAllowedIn } from '../bot.js';
+import {
+  validatePluginFilterExpression,
+  describePluginFilter,
+  matchesPluginFilter,
+} from '../plugin-filter-expr.js';
 import { CONFLICT, INVALID } from '../identity.js';
 // 实例锁：面板要能看见「哪个 AppID 被谁占着」并清掉残留记录
 import { listInstancesAll, clearInstance, releaseInstance } from '../instance.js';
@@ -63,8 +61,6 @@ import * as extDeps from '../ext-deps.js';
 import { verifyDeps, ensurePluginDeps, detectRuntimes } from '../plugin/deps.js';
 import { runDoctor, summarize } from '../doctor.js';
 import { createBindTask, pollBindResult } from '../qq/qrlogin.js';
-// 自更新验签状态还要给面板看，resolveTrust / pubkeyUsable 保留；插件市场不再走信任闸
-import { resolveTrust, pubkeyUsable } from '../trust.js';
 import { toSvg as qrToSvg } from '../qq/qrsvg.js';
 import {
   PRESETS,
@@ -394,6 +390,121 @@ function isSafeId(s) {
   if (!v || v.length > 64) return false;
   if (v.includes('..') || /[\\/]/.test(v)) return false;
   return /^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(v);
+}
+
+/** 找某插件在加载期归一化时留下的过滤器错误（只读，不落盘） */
+function pluginFilterErrorOf(rt, pluginId) {
+  const errs = rt?.cfg?._pluginFilterErrors;
+  if (!Array.isArray(errs)) return null;
+  for (const e of errs) {
+    if (e && String(e.pluginId) === String(pluginId)) return e;
+  }
+  return null;
+}
+
+/** `GET /api/plugins` 每行的过滤器状态：无配置 `{enabled:false,valid:true}` */
+function filterStatusOf(rt, pluginId) {
+  const entry = rt?.cfg?.pluginFilters?.[pluginId];
+  const prompt = typeof entry?.prompt === 'string' ? entry.prompt : undefined;
+  const rawExpression = typeof entry?.expression === 'string' ? entry.expression : '';
+  if (rawExpression.trim()) {
+    const checked = validatePluginFilterExpression(rawExpression);
+    if (checked.ok && checked.expression) {
+      return {
+        enabled: true,
+        valid: true,
+        expression: checked.expression,
+        ...(prompt !== undefined ? { prompt } : {}),
+      };
+    }
+    return {
+      enabled: true,
+      valid: false,
+      ...(prompt !== undefined ? { prompt } : {}),
+      expression: rawExpression,
+      error: checked.ok ? '表达式无效' : checked.message || checked.error || '表达式无效',
+    };
+  }
+  const err = pluginFilterErrorOf(rt, pluginId);
+  if (err) {
+    return {
+      enabled: true,
+      valid: false,
+      error: String(err.message || err.code || '过滤器无效'),
+    };
+  }
+  return { enabled: false, valid: true };
+}
+
+/** 单个插件的完整过滤器视图（GET /api/plugins/:id/filter） */
+function readPluginFilterOf(rt, pluginId) {
+  const entry = rt?.cfg?.pluginFilters?.[pluginId];
+  const prompt = typeof entry?.prompt === 'string' ? entry.prompt : '';
+  const rawExpression = typeof entry?.expression === 'string' ? entry.expression : '';
+  const out = { prompt, expression: rawExpression, valid: true } as any;
+  if (rawExpression.trim()) {
+    const checked = validatePluginFilterExpression(rawExpression);
+    if (checked.ok && checked.expression) {
+      out.expression = checked.expression;
+      out.valid = true;
+      const desc = describePluginFilter(checked.expression);
+      if (desc.ok && desc.description) out.description = desc.description;
+    } else {
+      out.valid = false;
+      out.error = checked.ok ? '表达式无效' : checked.message || checked.error || '表达式无效';
+    }
+  } else {
+    const err = pluginFilterErrorOf(rt, pluginId);
+    if (err) {
+      out.valid = false;
+      out.error = String(err.message || err.code || '过滤器无效');
+    }
+  }
+  return out;
+}
+
+/** 清掉某插件已修复/删除的加载期过滤器错误 */
+function clearPluginFilterErrors(rt, pluginId) {
+  if (!rt?.cfg || !Array.isArray(rt.cfg._pluginFilterErrors)) return;
+  rt.cfg._pluginFilterErrors = rt.cfg._pluginFilterErrors.filter(
+    (e) => !e || String(e.pluginId) !== String(pluginId),
+  );
+}
+
+/** dry-run 样例字段类型：未知键忽略、类型错误 400 */
+const FILTER_SAMPLE_FIELDS = {
+  kind: 'string',
+  isDirect: 'boolean',
+  chatId: 'string',
+  groupId: 'string',
+  guildId: 'string',
+  channelId: 'string',
+  userId: 'string',
+  botId: 'string',
+  isCommand: 'boolean',
+  command: 'string',
+  level: 'number',
+  isOwner: 'boolean',
+  mentioned: 'boolean',
+};
+function validateFilterSamples(samples) {
+  if (!Array.isArray(samples)) return 'samples 必须是数组';
+  if (samples.length > 50) return 'samples 最多 50 条';
+  for (let i = 0; i < samples.length; i++) {
+    const s = samples[i];
+    if (!s || typeof s !== 'object' || Array.isArray(s)) return `samples[${i}] 必须是对象`;
+    for (const [k, t] of Object.entries(FILTER_SAMPLE_FIELDS)) {
+      if (!(k in s) || s[k] === undefined) continue;
+      if (t === 'number') {
+        if (typeof s[k] !== 'number' || !Number.isFinite(s[k])) {
+          return `samples[${i}].${k} 必须是有限数字`;
+        }
+      } else if (typeof s[k] !== t) {
+        return `samples[${i}].${k} 必须是${t === 'boolean' ? '布尔值' : '字符串'}`;
+      }
+    }
+  }
+  return null;
 }
 
 /**
@@ -766,6 +877,12 @@ async function startWebServerInstance({
    */
   const sandboxLog = [];
   const MAX_SANDBOX_MESSAGES = 300;
+  /**
+   * 消息页「测试会话」注册表（仅 mock 模式）。
+   * 与 sandboxLog 分开：sandboxLog 是沙盒页的内存流水，这里是消息页会话列表
+   * 的会话元数据。真正收发仍走 rt.dispatch → 账本 → 宿主协议，和真实 QQ 一致。
+   */
+  const mockSessions = new Map();
 
   /**
    * 按 ?bot=<id> 选机器人，没传就用第一个。
@@ -1203,13 +1320,6 @@ async function startWebServerInstance({
    */
   const updateCache = new Map(); // botId -> { at, updates, error }
   const UPDATE_CACHE_MS = 5 * 60 * 1000;
-  const desktopUpdates = desktopManaged ? createDesktopUpdateReader({
-    currentVersion: versionNow,
-    readRelease: readFrameworkRelease,
-    fetchIndex,
-    listPlugins: () => runtimes.flatMap(r => r.plugins.list()),
-    config: globalCfg,
-  }) : null;
 
   /**
    * 真正去比一次：拉索引（可能走网络）+ 读本地版本。
@@ -1495,12 +1605,12 @@ async function startWebServerInstance({
              * 目录的实例占着同一个端口也会被认成「本目录在跑」——接着端口、
              * 密钥、机器人配置全串到那份实例上，界面还看起来一切正常。
              *
-             * pid 只用于排查；dirHash 才是判据：代码根的 sha256 前 12 位，
+             * pid 只用于排查；dirHash 才是判据：实例目录的 sha256 前 12 位，
              * 既能精确比对又不暴露本机路径。客户端拿自己配置的目录算同一个
              * 哈希，不匹配就当没探到。没有身份字段的老框架则由客户端自行降级。
              */
             pid: process.pid,
-            dirHash: healthDirHash(ROOT),
+            dirHash: healthDirHash(INSTANCE_ROOT),
           }),
         );
       }
@@ -2095,8 +2205,10 @@ async function startWebServerInstance({
           const b = await readBody(req);
           const text = String(b?.text ?? '').trim();
           if (!text) return json(res, 400, { error: '缺 text' });
-          const msgId = `mock-inject-${Date.now()}`;
-          const groupId = String(b?.groupId ?? 'mock-group');
+          /** 消息页测试会话可指定 group / c2c；沙盒页老调用默认群聊，保持兼容 */
+          const kind = String(b?.kind ?? b?.scene ?? 'group') === 'c2c' ? 'c2c' : 'group';
+          const msgId = `mock-inject-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+          const groupId = kind === 'group' ? String(b?.groupId ?? 'mock-group') : '';
           const userId = String(b?.userId ?? 'mock-user');
           const userName = String(b?.userName ?? '测试用户');
           /**
@@ -2118,30 +2230,72 @@ async function startWebServerInstance({
               if (sandboxLog.length > MAX_SANDBOX_MESSAGES) sandboxLog.shift();
             };
           }
+          if (kind === 'c2c') {
+            mockSessions.set(`c2c:${userId}`, {
+              kind: 'c2c', chatId: userId,
+              name: String(b?.name ?? '').trim() || `测试私聊 ${userId}`, mock: true,
+            });
+          }
           sandboxLog.push({
             id: msgId,
             at: Date.now(),
             direction: 'in',
-            groupId,
+            kind,
+            groupId: groupId || (kind === 'c2c' ? userId : ''),
             userId,
             userName,
             content: text,
           });
           if (sandboxLog.length > MAX_SANDBOX_MESSAGES) sandboxLog.shift();
-          await rt.dispatch('GROUP_AT_MESSAGE_CREATE', {
-            id: msgId,
-            content: text,
-            group_openid: groupId,
-            author: { member_openid: userId, username: userName },
-            timestamp: String(Date.now()),
-          }, 'mock');
-          return json(res, 200, { ok: true });
+          const data = kind === 'c2c'
+            ? {
+              id: msgId,
+              content: text,
+              user_openid: userId,
+              author: { user_openid: userId, id: userId, username: userName },
+              timestamp: String(Date.now()),
+            }
+            : {
+              id: msgId,
+              content: text,
+              group_openid: groupId,
+              author: { member_openid: userId, user_openid: userId, username: userName },
+              timestamp: String(Date.now()),
+            };
+          await rt.dispatch(kind === 'c2c' ? 'C2C_MESSAGE_CREATE' : 'GROUP_AT_MESSAGE_CREATE', data, 'mock');
+          return json(res, 200, { ok: true, kind, msgId });
         }
 
         /** 沙盒消息流水：面板轮询用，只返回 mock 注入的消息，不含真实群消息 */
         if (pathname === '/api/sandbox/messages' && req.method === 'GET') {
           if (!rt?.mock) return json(res, 404, { error: '只有 mock 模式能用' });
           return json(res, 200, { messages: sandboxLog.slice(-200), max: MAX_SANDBOX_MESSAGES });
+        }
+
+        /**
+         * 消息页「测试会话」：建一个模拟 QQ 会话（群聊 / 私聊）。
+         * 会话元数据仅存内存、只在 mock 模式注册；收发仍走真实管线与账本。
+         */
+        if (pathname === '/api/mock/session' && req.method === 'POST') {
+          if (!rt?.mock) return json(res, 404, { error: '只有 mock 模式能用' });
+          const b = await readBody(req);
+          const kind = String(b?.kind ?? 'group') === 'c2c' ? 'c2c' : 'group';
+          const prefix = kind === 'c2c' ? 'test-user-' : 'test-group-';
+          let chatId = String(b?.chatId ?? '').trim();
+          if (!chatId) {
+            let n = 1;
+            while (mockSessions.has(`${kind}:${prefix}${n}`)) n += 1;
+            chatId = `${prefix}${n}`;
+          }
+          const name = String(b?.name ?? '').trim()
+            || (kind === 'c2c' ? `测试私聊 ${chatId}` : `测试群 ${chatId}`);
+          const session = { kind, chatId, name, mock: true };
+          mockSessions.set(`${kind}:${chatId}`, session);
+          return json(res, 200, { ok: true, session });
+        }
+        if (pathname === '/api/mock/sessions' && req.method === 'GET') {
+          if (!rt?.mock) return json(res, 404, { error: '只有 mock 模式能用' });
+          return json(res, 200, { sessions: [...mockSessions.values()] });
         }
 
   /* ---------------- 机器人管理（不依赖当前选中项） ---------------- */
@@ -2371,7 +2525,6 @@ async function startWebServerInstance({
 
         // 配置读取（隐藏密钥）
         if (pathname === '/api/config' && req.method === 'GET') {
-          const trust = resolveTrust(globalCfg);
           return json(res, 200, {
             ...cfg,
             // webui 和 logLevel 是**全局**设置（config/bot.json），所有机器人共用，
@@ -2388,26 +2541,6 @@ async function startWebServerInstance({
               loginPasswordSet: Boolean(globalCfg.webui?.loginPassword),
             },
             logLevel: globalCfg.logLevel ?? 'info',
-            // 框架自更新渠道（全局）。stable 只看正式版，beta 连 GitHub 预发布一起看。
-            update: {
-              channel: (globalCfg as any)?.update?.channel === 'beta' ? 'beta' : 'stable',
-              autoCheck: (globalCfg as any)?.update?.autoCheck !== false,
-              autoApply: (globalCfg as any)?.update?.autoApply === true,
-              intervalHours: Number((globalCfg as any)?.update?.intervalHours) || 6,
-            },
-            /**
-             * 自更新签名校验（全局设置；字段仍是 security.trust.*）。只回「开没开」和「有没有公钥」——
-             * 公钥本身是公开的，但配置里可能是整段 PEM，回显没意义还占地方。
-             * `pubkeySet: false` 时面板要提示「开关不起作用」。
-             */
-            security: {
-              trust: {
-                enforce: trust.enforce,
-                pubkeySet: Boolean(trust.pubkey),
-                // 「配了但解析不了」和「没配」要分开：前者开开关等于没开
-                pubkeyValid: pubkeyUsable(trust.pubkey),
-              },
-            },
             appSecret: cfg.appSecret ? '********' : '',
             appSecretSet: Boolean(cfg.appSecret),
           });
@@ -2471,33 +2604,6 @@ async function startWebServerInstance({
             await saveGlobalConfig?.(globalCfg).catch(() => {});
             configureMirror(globalCfg);
             configureProxy(globalCfg);
-          }
-          /**
-           * 自更新签名校验开关（全局，默认关；字段仍是 security.trust.enforce）。
-           *
-           * 只接受布尔值：面板传字符串 "false" 时如果按真值判断，会把「关」
-           * 读成「开」——这类错误在安全开关上代价最大，所以这里严格比类型。
-           *
-           * 立即生效，不需要重启：`resolveTrust` 每次调用都现读 `globalCfg`。
-           */
-          if (body.security?.trust && typeof body.security.trust.enforce === 'boolean') {
-            globalCfg.security = {
-              ...(globalCfg.security ?? {}),
-              trust: { ...(globalCfg.security?.trust ?? {}), enforce: body.security.trust.enforce },
-            };
-            await saveGlobalConfig?.(globalCfg).catch(() => {});
-          }
-          /**
-           * 自更新渠道（全局）。只接受 stable / beta 两个字面量：
-           * 写错值落盘会让用户永远检查不到更新，且面板看不出哪里错。
-           * 切渠道后下次检查立即生效（updater 每次现读全局配置）。
-           */
-          if (body.update && ['stable', 'beta'].includes(body.update.channel)) {
-            globalCfg.update = {
-              ...((globalCfg as any).update ?? {}),
-              channel: body.update.channel,
-            } as any;
-            await saveGlobalConfig?.(globalCfg).catch(() => {});
           }
           if (body.whitelist && typeof body.whitelist === 'object') {
             cfg.whitelist = {
@@ -2758,6 +2864,7 @@ async function startWebServerInstance({
            */
           const items = plugins.list().map((p) => ({
             ...p,
+            filter: filterStatusOf(rt, p.id),
             error: p.error ? redactText(p.error) : p.error,
             errorStack: p.errorStack ? redactText(p.errorStack) : p.errorStack,
             runtimeErrors: (p.runtimeErrors || []).map((e) => ({
@@ -3031,20 +3138,16 @@ async function startWebServerInstance({
           return res.end(html);
         }
 
-        if (desktopUpdates && pathname === '/api/desktop/component-updates' && req.method === 'GET') {
-          return json(res, 200, await desktopUpdates({ force: url.searchParams.get('force') === '1' }));
-        }
-
         // 有哪些插件能更新。结果缓存 5 分钟，?force=1 强制重新查
         if (pathname === '/api/plugins/updates' && req.method === 'GET') {
           const force = url.searchParams.get('force') === '1';
           return json(res, 200, await checkUpdates(rt, { force }));
         }
 
-        // 后台服务状态：健康巡检、清理、配置热加载、定时重启、检查更新
+        // 后台服务状态：健康巡检、清理、配置热加载、定时重启
         if (pathname === '/api/services' && req.method === 'GET') {
           const list = services?.status?.() ?? [];
-          // 把健康采样和更新检查结果也带上，面板一处显示
+          // 把健康采样结果也带上，面板一处显示
           const extra = {} as any;
           for (const s of services?.list ?? []) {
             if (typeof s.snapshot === 'function') extra[s.name] = s.snapshot();
@@ -3052,37 +3155,6 @@ async function startWebServerInstance({
           return json(res, 200, { services: list, extra });
         }
 
-        /* ---------------- 框架自身更新 ---------------- */
-
-        // 查最新版本（不装）
-        if (pathname === '/api/update/check' && req.method === 'GET') {
-          try {
-            return json(res, 200, await checkFrameworkUpdate());
-          } catch (e: any) {
-            return json(res, 200, { ok: false, error: e.message });
-          }
-        }
-
-        // 执行更新。会覆盖代码目录，前端必须先确认过
-        if (pathname === '/api/update/apply' && req.method === 'POST') {
-          try {
-            const info = await checkFrameworkUpdate();
-            if (!info.ok) return json(res, 400, { error: info.error || '检查更新失败' });
-            if (!info.hasUpdate) return json(res, 400, { error: `已经是最新版本 ${info.current}` });
-
-            const r = await applyFrameworkUpdate(info);
-            if (!r.ok) return json(res, 500, { error: r.error, from: r.from });
-            return json(res, 200, {
-              ok: true,
-              from: r.from,
-              to: r.to,
-              backup: r.backup,
-              message: '更新完成，重启程序后生效',
-            });
-          } catch (e: any) {
-            return json(res, 400, { error: e.message });
-          }
-        }
         /* ---------------- 插件设置面板 ---------------- */
 
         // 拿某个插件的配置 schema、当前值、存档
@@ -3186,6 +3258,146 @@ async function startWebServerInstance({
             chatId,
             enabled: pluginAllowedIn(rt.cfg.plugins, chatId, pid),
           });
+        }
+
+        /**
+         * 插件过滤器（U55 批 2）：配置 + 校验查询。
+         *   GET/PUT/DELETE /api/plugins/:id/filter
+         *   POST /api/plugin-filters/check
+         * 写操作已在统一入口过鉴权 / Content-Type / 同源校验。
+         */
+        const pf = pathname.match(/^\/api\/plugins\/([^/]+)\/filter$/);
+        if (pf) {
+          const filterId = pf[1];
+          if (!isSafeId(filterId)) {
+            return json(res, 400, { ok: false, error: 'bad_request', message: '插件 id 不合法' });
+          }
+          if (!rt) {
+            return json(res, 404, { ok: false, error: 'not_found', message: '没有可用的机器人' });
+          }
+          if (req.method === 'GET') {
+            return json(res, 200, { ok: true, filter: readPluginFilterOf(rt, filterId) });
+          }
+          if (req.method === 'PUT') {
+            let body;
+            try {
+              body = await readBody(req);
+            } catch (e: any) {
+              return json(res, e.status || 400, { ok: false, error: 'bad_request', message: e.message });
+            }
+            if (!body || typeof body !== 'object' || Array.isArray(body)) {
+              return json(res, 400, { ok: false, error: 'bad_request', message: '请求体必须是对象' });
+            }
+            if (typeof body.expression !== 'string') {
+              return json(res, 400, { ok: false, error: 'bad_request', message: 'expression 必须是字符串' });
+            }
+            if (body.prompt !== undefined && typeof body.prompt !== 'string') {
+              return json(res, 400, { ok: false, error: 'bad_request', message: 'prompt 必须是字符串' });
+            }
+            const checked = validatePluginFilterExpression(body.expression);
+            if (!checked.ok) {
+              return json(res, 400, {
+                ok: false,
+                error: checked.error || 'syntax_error',
+                message: checked.message || '表达式无效',
+                ...(typeof checked.pos === 'number' ? { pos: checked.pos } : {}),
+              });
+            }
+            const expression = checked.expression || '';
+            if (!rt.cfg) rt.cfg = {};
+            if (!rt.cfg.pluginFilters || typeof rt.cfg.pluginFilters !== 'object' || Array.isArray(rt.cfg.pluginFilters)) {
+              rt.cfg.pluginFilters = {};
+            }
+            if (!expression) {
+              // 空/全空白表达式等价删除
+              if (Object.prototype.hasOwnProperty.call(rt.cfg.pluginFilters, filterId)) {
+                delete rt.cfg.pluginFilters[filterId];
+              }
+              clearPluginFilterErrors(rt, filterId);
+              await saveBotConfig(rt.id, rt.cfg);
+              return json(res, 200, {
+                ok: true,
+                removed: true,
+                filter: { prompt: '', expression: '', valid: true },
+              });
+            }
+            const prompt = (typeof body.prompt === 'string' ? body.prompt : '').slice(0, 500);
+            rt.cfg.pluginFilters[filterId] = { prompt, expression };
+            clearPluginFilterErrors(rt, filterId);
+            await saveBotConfig(rt.id, rt.cfg);
+            const desc = describePluginFilter(expression);
+            const filter: any = { prompt, expression, valid: true };
+            if (desc.ok && desc.description) filter.description = desc.description;
+            return json(res, 200, { ok: true, filter });
+          }
+          if (req.method === 'DELETE') {
+            if (!rt.cfg) rt.cfg = {};
+            if (!rt.cfg.pluginFilters || typeof rt.cfg.pluginFilters !== 'object' || Array.isArray(rt.cfg.pluginFilters)) {
+              rt.cfg.pluginFilters = {};
+            }
+            const removed = Object.prototype.hasOwnProperty.call(rt.cfg.pluginFilters, filterId);
+            if (removed) delete rt.cfg.pluginFilters[filterId];
+            clearPluginFilterErrors(rt, filterId);
+            await saveBotConfig(rt.id, rt.cfg);
+            return json(res, 200, { ok: true, removed });
+          }
+          return json(res, 405, { ok: false, error: 'method_not_allowed' });
+        }
+
+        /**
+         * 表达式诊断（dry-run）：不读 rt、不落盘、不改内存、不接受 pluginId 影响结果。
+         * 语法非法按诊断结果回 200 valid:false（D6 推荐 A）；请求结构错/超限才 400。
+         */
+        if (pathname === '/api/plugin-filters/check' && req.method === 'POST') {
+          let body;
+          try {
+            body = await readBody(req);
+          } catch (e: any) {
+            return json(res, e.status || 400, { ok: false, error: 'bad_request', message: e.message });
+          }
+          if (!body || typeof body !== 'object' || Array.isArray(body)) {
+            return json(res, 400, { ok: false, error: 'bad_request', message: '请求体必须是对象' });
+          }
+          if (typeof body.expression !== 'string') {
+            return json(res, 400, { ok: false, error: 'bad_request', message: 'expression 必须是字符串' });
+          }
+          if (body.samples !== undefined) {
+            const err = validateFilterSamples(body.samples);
+            if (err) return json(res, 400, { ok: false, error: 'bad_request', message: err });
+          }
+          const checked = validatePluginFilterExpression(body.expression);
+          if (!checked.ok) {
+            return json(res, 200, {
+              ok: true,
+              valid: false,
+              error: checked.error || 'syntax_error',
+              message: checked.message || '表达式无效',
+              ...(typeof checked.pos === 'number' ? { pos: checked.pos } : {}),
+            });
+          }
+          const normalized = checked.expression || '';
+          let description = '';
+          if (normalized) {
+            const desc = describePluginFilter(normalized);
+            if (!desc.ok) {
+              return json(res, 200, {
+                ok: true,
+                valid: false,
+                error: desc.error || 'syntax_error',
+                message: desc.message || '表达式无效',
+                ...(typeof desc.pos === 'number' ? { pos: desc.pos } : {}),
+              });
+            }
+            description = desc.description || '';
+          }
+          const out: any = { ok: true, valid: true, normalized, description };
+          if (Array.isArray(body.samples)) {
+            out.results = body.samples.map((sample, index) => ({
+              index,
+              pass: matchesPluginFilter({ expression: normalized }, sample),
+            }));
+          }
+          return json(res, 200, out);
         }
 
         const m = pathname.match(/^\/api\/plugins\/([^/]+)\/(enable|disable|reload|remove|resetconfig)$/);
@@ -3343,9 +3555,6 @@ async function startWebServerInstance({
             const idx = await fetchIndex(src, { maxAge: 0 });
             const entry = idx.plugins.find((p) => p.id === id);
             if (!entry) return json(res, 404, { error: `市场里没有 ${id}` });
-
-            /* 2026-11-19 起不再按索引签名拦截（详见 src/plugin/market.js）；
-               框架自更新的验签在 src/updater.js，与此无关。 */
 
             /**
              * 下载 + 解包期间要挂起插件热重载。
@@ -5923,9 +6132,6 @@ async function startWebServerInstance({
             const entry = idx.plugins.find((p) => p.id === id);
             if (!entry) return json(res, 404, { error: `市场里没有 ${id}` });
 
-            /* 2026-11-19 起不再按索引签名拦截（详见 src/plugin/market.js）；
-               框架自更新的验签在 src/updater.js，与此无关。 */
-
             const localVers = await plugins.localVersions();
             const cur = localVers[id];
             if (!cur) return json(res, 400, { error: `本地没装 ${id}，先用「安装」` });
@@ -6211,18 +6417,18 @@ async function startWebServerInstance({
    * 但 `config/bot.json` 里还是用户写的那个——dsh-roost 按配置去连就连不上。
    * 配置是**意愿**，这里是**现实**，两个都得留着。
    *
-   * 写 `<root>/data/ports.json`，dsh-roost 读同一个文件。
+   * 写 `<ROOST_HOME>/data/ports.json`，dsh-roost 读同一个文件。
    */
   try {
     const { mkdirSync, writeFileSync, renameSync, readFileSync } = await import('node:fs');
     const { join } = await import('node:path');
-    const leaseFile = join(ROOT, 'data', 'ports.json');
+    const leaseFile = join(DIRS.data, 'ports.json');
     let lease = {} as any;
     try {
       lease = JSON.parse(readFileSync(leaseFile, 'utf8')) || {};
     } catch {}
     lease.roost = { want: port, actual: actualPort, pid: process.pid, at: new Date().toISOString() };
-    mkdirSync(join(ROOT, 'data'), { recursive: true });
+    mkdirSync(DIRS.data, { recursive: true });
     // 原子写：先写 .tmp 再 rename，免得 dsh-roost 读到半截 JSON
     writeFileSync(`${leaseFile}.tmp`, JSON.stringify(lease, null, 2), 'utf8');
     renameSync(`${leaseFile}.tmp`, leaseFile);

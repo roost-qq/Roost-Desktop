@@ -22,6 +22,7 @@ import { chatNames, chatRememberName } from './chat.js';
  * 已存在的标签不重建，避免正在看的页面被刷掉。
  */
 export async function loadPluginPages() {
+  const bot = state.CURRENT_BOT;
   let list = [];
   try {
     list = await api('/api/pages');
@@ -29,6 +30,7 @@ export async function loadPluginPages() {
     return; // 拿不到就不显示，不影响其它页
   }
 
+  if (bot !== state.CURRENT_BOT) return;
   const nav = $('#pluginPageItems');
   const main = $('main');
   if (!nav || !main) return;
@@ -55,7 +57,24 @@ export async function loadPluginPages() {
 
   for (const p of list) {
     const tabName = `page:${p.key}`;
-    if ($$('.tab-item').some((b) => b.dataset.tab === tabName)) continue;
+    const existing = tabButton(tabName);
+    if (existing) {
+      existing.textContent = p.label;
+      const frame = document.getElementById('tab-' + tabName)?.querySelector('iframe');
+      if (frame) {
+        frame.title = p.label;
+        frame.dataset.token = p.token || '';
+        // 切换机器人时停止后台旧页面，保留当前可见页。
+        if (frame.getAttribute('src')) {
+          const url = pluginPageUrl(p.key, p.token);
+          if (url !== frame.getAttribute('src')) {
+            if (activeId === tabName) frame.src = url;
+            else frame.removeAttribute('src');
+          }
+        }
+      }
+      continue;
+    }
 
     const btn = document.createElement('button');
     btn.className = 'tab-item';
@@ -106,18 +125,7 @@ export async function loadPluginPages() {
     frame.dataset.key = p.key;
     // 页面令牌：不是面板密钥，只对这一个插件自己的接口有效
     frame.dataset.token = p.token || '';
-    /**
-     * **不在建标签时设 src。**
-     *
-     * 上一版是「建好就开始加载，点过去就是现成的」，出发点是好的，但代价是：
-     * 打开面板的瞬间把所有插件页一次性拉起来（斗罗后台那种 37KB HTML + 几百行
-     * 内联脚本 + 自己再拉数据），几个插件一起抢主线程，第一次打开明显卡。
-     *
-     * 现在改成空闲预载：`requestIdleCallback` 里补上 src，用户点过去时多半已经好了；
-     * 真没载完也不怕——`activateTab` 里本来就有「地址不一致就设上」的兜底。
-     * 顺带一个好处：切机器人后未打开过的页面不会拿旧 bot 的地址预载两次。
-     */
-    idlePreloadPage(frame);
+    // 只有用户真正打开页面时才设置 src，避免隐藏的插件自行加载和轮询。
     sec.appendChild(frame);
     main.appendChild(sec);
   }
@@ -137,7 +145,10 @@ export async function loadPluginPages() {
   if (cnt) cnt.textContent = String(1 + nav.children.length);
 
   // 正停在被删掉的那个插件页上（插件卸载了），退回概览，别让内容区空着
-  if (activeId.startsWith('page:') && !tabButton(activeId)) activateTab('overview');
+  if (activeId.startsWith('page:') && !tabButton(activeId)) {
+    activateTab('overview');
+    history.replaceState(null, '', '#overview');
+  }
 }
 
 
@@ -178,28 +189,6 @@ export function pluginPageUrl(key, token) {
 
 
 /**
- * 空闲时预载一个插件页。
- *
- * 为什么不是立刻设 src：打开面板那一瞬间所有插件页一起加载，会跟首屏的
- * 状态、插件列表抢主线程和连接，表现为「第一次打开卡一下」。
- * 放到空闲时段做，用户点过去时基本已经好了；`activateTab` 另有兜底。
- */
-export function idlePreloadPage(frame) {
-  const run = () => {
-    // 已经加载过（点开过 / 别处设过）就别打断它
-    if (!frame.isConnected || frame.getAttribute('src') || !frame.dataset.key) return;
-    frame.src = pluginPageUrl(frame.dataset.key, frame.dataset.token);
-  };
-  if (typeof requestIdleCallback === 'function') {
-    requestIdleCallback(run, { timeout: 4000 });
-  } else {
-    // Safari 到现在还不支持 requestIdleCallback，退化成「等首屏忙完」
-    setTimeout(run, 1500);
-  }
-}
-
-
-/**
  * 跟着进程重启自动换令牌。
  *
  * 页面令牌只存在服务端内存里，进程重启就全部重新生成。而面板页如果是在重启
@@ -211,13 +200,14 @@ export function idlePreloadPage(frame) {
  * 只在令牌真的变化时才重载（也就是重启过），平时不会打断用户操作。
  */
 export async function refreshPageTokens() {
+  const bot = state.CURRENT_BOT;
   let list = null;
   try {
     list = await api('/api/pages');
   } catch {
     return 0;
   }
-  if (!Array.isArray(list)) return 0;
+  if (bot !== state.CURRENT_BOT || !Array.isArray(list)) return 0;
 
   let reloaded = 0;
   for (const p of list) {
@@ -238,7 +228,7 @@ export async function refreshPageTokens() {
 
 // 15 秒足够快，又不会给面板添负担；令牌不变时这里什么都不做
 setInterval(() => {
-  refreshPageTokens();
+  if (!document.hidden && $('.plugin-page[src]')) refreshPageTokens();
 }, 15000);
 
 
@@ -252,14 +242,14 @@ setInterval(() => {
  *      跟着重新生成 → 已打开的 iframe 立刻变无效
  * 回来这一下立刻修，比等定时器体感好得多。
  */
-window.addEventListener('focus', () => {
-  refreshPageTokens();
-});
-
-document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) refreshPageTokens();
-});
-
+let tokenRefreshTimer;
+function refreshVisibleFrames() {
+  if (document.hidden || !$('.plugin-page[src]')) return;
+  clearTimeout(tokenRefreshTimer);
+  tokenRefreshTimer = setTimeout(refreshPageTokens, 100);
+}
+window.addEventListener('focus', refreshVisibleFrames);
+document.addEventListener('visibilitychange', refreshVisibleFrames);
 
 /* ---------------- 统计 ---------------- */
 
@@ -303,7 +293,7 @@ export function renderStatList(items, label, value, unit = '') {
 /** 统计页只在打开时轮询，切走就停——和插件指标一个思路，不在后台白耗请求 */
 export function startStatsPolling() {
   stopStatsPolling();
-  state.statsTimer = setInterval(loadStats, 10000);
+  state.statsTimer = setInterval(() => { if (!document.hidden) loadStats(); }, 10000);
 }
 
 
@@ -334,20 +324,23 @@ export const DOCTOR_ICON = { ok: '✓', warn: '!', error: '✕' };
  * 现在：状态还在 starting / idle 就等，连上（或明确失败、被下线）再跑。
  * 最多等 12 秒——12 秒还没连上，那是真有问题，这时候报出来才有意义。
  */
-export async function doctorWhenReady({ maxWaitMs = 12000 } = {}) {
+export async function doctorWhenReady({ maxWaitMs = 12000, ready = false } = {}) {
+  const bot = state.CURRENT_BOT;
   const deadline = Date.now() + maxWaitMs;
-  while (Date.now() < deadline) {
+  while (!ready && Date.now() < deadline) {
+    if (bot !== state.CURRENT_BOT) return;
     const s = await api('/api/status').catch(() => null);
     const st = s?.state;
     // 已经就绪，或者明确失败 / 被下线：都别等了
     if (st === 'online' || st === 'offline' || st === 'stopped' || st === 'error' || s?.mock) break;
     await new Promise((r) => setTimeout(r, 800));
   }
-  loadDoctor();
+  if (bot === state.CURRENT_BOT) loadDoctor();
 }
 
 
 export async function loadDoctor({ expand }: any = {}) {
+  const bot = state.CURRENT_BOT;
   const list = $('#doctorList');
   const summary = $('#doctorSummary');
   if (!list || !summary) return;
@@ -356,6 +349,7 @@ export async function loadDoctor({ expand }: any = {}) {
   let d;
   try {
     d = await api('/api/doctor');
+    if (bot !== state.CURRENT_BOT) return;
   } catch (e) {
     summary.textContent = `检查失败：${e.message}`;
     return;
@@ -561,7 +555,9 @@ export async function refreshPluginDashboards() {
 
 export function startPluginDashPolling() {
   stopPluginDashPolling();
-  state.pluginDashTimer = setInterval(refreshPluginDashboards, 5000);
+  state.pluginDashTimer = setInterval(() => {
+    if (!document.hidden && state.activeSubtab === 'installed') refreshPluginDashboards();
+  }, 5000);
 }
 
 
@@ -644,6 +640,20 @@ export const isPhoneView = () => window.matchMedia('(max-width: 720px)').matches
 
 export const PLUGINS = { all: [], dash: {}, updates: {}, q: '', status: '', sort: '', shown: PLUGIN_PAGE };
 
+/** 空列表、筛选无结果和读取失败共用一行，避免在多列视图中挤进第一张卡片。 */
+function pluginNotice(list, title, detail, action = '', showIcon = false) {
+  list.innerHTML = `<div class="plugin-state">
+    ${showIcon ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true">
+      <path d="M4 4h6v2a2 2 0 1 0 4 0V4h6v6h-2a2 2 0 1 0 0 4h2v6h-6v-2a2 2 0 1 0-4 0v2H4v-6h2a2 2 0 1 0 0-4H4V4z"/>
+    </svg>` : ''}
+    <h3>${escapeHtml(title)}</h3>
+    ${detail ? `<p>${escapeHtml(detail)}</p>` : ''}
+    ${action}
+  </div>`;
+}
+
+let pluginRead = 0;
+let pluginReadFailed = false;
 
 /** 输入防抖：搜索框用，避免每次按键都重画整个列表 */
 export function debounce(fn, ms = 180) {
@@ -778,7 +788,17 @@ export function applyUpdateMarks(upd) {
  */
 export function renderPluginRows() {
   const wrap = $('#pluginList');
-  if (!wrap) return;
+  if (!wrap || pluginReadFailed) return;
+
+  const count = $('#pluginCount');
+  const filters = $('#installedBox .plugin-filter');
+  if (filters) filters.hidden = !PLUGINS.all.length;
+  if (!PLUGINS.all.length) {
+    if (count) count.textContent = '';
+    pluginNotice(wrap, '还没有安装插件', '安装后，可以在这里启用、停用或配置插件。',
+      emptyAction('浏览插件市场', 'browse-plugins', true), true);
+    return;
+  }
 
   const q = PLUGINS.q.trim().toLowerCase();
   let rows = PLUGINS.all.filter((p) => {
@@ -802,19 +822,14 @@ export function renderPluginRows() {
     rows.sort((a, b) => compareVersion(b.version, a.version));
   }
 
-  const count = $('#pluginCount');
   if (count) {
-    count.textContent = isPhoneView() && rows.length > PLUGINS.shown
+    count.textContent = !rows.length ? '' : isPhoneView() && rows.length > PLUGINS.shown
       ? `已显示 ${Math.min(PLUGINS.shown, rows.length)} / ${rows.length}（共 ${PLUGINS.all.length}）`
-      : `显示 ${rows.length} / ${PLUGINS.all.length}`;
+      : rows.length === PLUGINS.all.length ? `共 ${rows.length} 个` : `显示 ${rows.length} / ${PLUGINS.all.length}`;
   }
 
-  if (!PLUGINS.all.length) {
-    wrap.innerHTML = '<div class="empty">还没有插件，把文件夹放进 plugins/ 即可</div>';
-    return;
-  }
   if (!rows.length) {
-    wrap.innerHTML = `<div class="empty">没有匹配的插件，换个关键词或状态试试 ${emptyAction('清除筛选', 'clear-plugins')}</div>`;
+    pluginNotice(wrap, '没有匹配的插件', '试试其他关键词或状态。', emptyAction('清除筛选', 'clear-plugins'));
     return;
   }
 
@@ -967,9 +982,11 @@ export function bindPluginListActions(wrap) {
 }
 
 
-export async function loadPlugins() {
-  // 插件装了/卸了，它注册的面板页面也会变，顺带刷一下标签栏
-  loadPluginPages();
+export async function loadPlugins({ refreshPages = true } = {}) {
+  const read = ++pluginRead;
+  const bot = state.CURRENT_BOT;
+  const current = () => read === pluginRead && bot === state.CURRENT_BOT;
+  if (refreshPages) loadPluginPages();
   try {
     /**
      * 只等「列表 + 运行数据」——都是毫秒级。
@@ -982,14 +999,26 @@ export async function loadPlugins() {
       api('/api/plugins'),
       api('/api/plugins/dashboard').catch(() => ({})),
     ]);
-    PLUGINS.all = list || [];
+    if (!current()) return;
+    if (!Array.isArray(list)) throw new Error('插件列表格式不正确。');
+    pluginReadFailed = false;
+    PLUGINS.all = list;
     PLUGINS.dash = dash || {};
     renderPluginRows();
     // 没有插件就不可能有更新，顺手把上次留下的「N 个有新版本」清掉
-    if (!PLUGINS.all.length) renderUpdateTip({ updates: [] });
+    if (!PLUGINS.all.length) {
+      PLUGINS.updates = {};
+      renderUpdateTip({ updates: [] });
+      return;
+    }
   } catch (e) {
+    if (!current()) return;
+    pluginReadFailed = true;
+    renderUpdateTip({ updates: [] });
+    $('#installedBox .plugin-filter').hidden = true;
+    $('#pluginCount').textContent = '';
     const wrap = $('#pluginList');
-    if (wrap) wrap.innerHTML = `<div class="empty">加载失败: ${escapeHtml(e.message)}</div>`;
+    if (wrap) pluginNotice(wrap, '插件列表加载失败', errText(e), emptyAction('重试', 'retry-plugins'));
     return;
   }
 
@@ -1006,13 +1035,19 @@ export async function loadPlugins() {
    */
   const PENDING_TIP = '正在检查插件更新…';
   const pendingTip = setTimeout(() => {
+    if (!current()) return;
     const tip = $('#pluginUpdateTip');
     if (tip && !tip.textContent.trim()) tip.innerHTML = `<span class="hint">${PENDING_TIP}</span>`;
   }, 800);
 
   api('/api/plugins/updates')
-    .then((upd) => applyUpdateMarks(upd))
+    .then((upd) => {
+      if (!current()) return;
+      applyUpdateMarks(upd);
+      if (PLUGINS.status === 'update') renderPluginRows();
+    })
     .catch(() => {
+      if (!current()) return;
       // 查不到就把「正在检查」收掉，别让它永远挂着
       const tip = $('#pluginUpdateTip');
       if (tip && tip.textContent.trim() === PENDING_TIP) tip.innerHTML = '';
@@ -1913,7 +1948,11 @@ export async function loadMarket({ reveal = true, force = false } = {}) {
   if (MARKET.loaded && !force) return;
 
   meta.textContent = '获取中…';
-  list.innerHTML = '<div class="empty">正在从 GitHub 获取插件列表…</div>';
+  MARKET.loaded = false;
+  $('#marketBox .market-filter').hidden = true;
+  $('#marketCount').textContent = '';
+  $('#catChips')?.remove();
+  pluginNotice(list, '正在加载插件市场…', '');
   // 下载源选择器：第一次拉数据时就准备好，切到市场页签不用再等
   if (!state.MIRRORS) loadMirrorBar();
 
@@ -1921,9 +1960,10 @@ export async function loadMarket({ reveal = true, force = false } = {}) {
     let d;
     try {
       d = await api('/api/market');
+      if (!Array.isArray(d?.plugins)) throw new Error('插件市场列表格式不正确。');
     } catch (e) {
       meta.textContent = '获取失败';
-      list.innerHTML = `<div class="empty">${escapeHtml(e.message)}</div>`;
+      pluginNotice(list, '插件市场加载失败', errText(e), emptyAction('重试', 'retry-market'));
       return; // 不置 loaded：切到市场页签时会再试一次
     }
 
@@ -1939,19 +1979,13 @@ export async function loadMarket({ reveal = true, force = false } = {}) {
       meta.innerHTML =
         `${escapeHtml(d.repo)} · <span class="stale-tip">离线缓存（${escapeHtml(d.staleAge || '未知')}）</span>`;
     }
-    if (!d.plugins.length) {
-      MARKET.all = [];
-      list.innerHTML = '<div class="empty">市场里还没有插件</div>';
-      MARKET.loaded = true;
-      return;
-    }
-
     const upd = {};
     for (const u of d.updates || []) upd[u.id] = u;
     MARKET.all = d.plugins;
     MARKET.upd = upd;
     MARKET.loaded = true;
-    buildMarketCats();
+    $('#marketBox .market-filter').hidden = !MARKET.all.length;
+    if (MARKET.all.length) buildMarketCats();
     renderMarketRows();
   })();
   MARKET.loading = task;
@@ -2063,6 +2097,11 @@ export function syncCatChips() {
 
 export function renderMarketRows() {
   const list = $('#marketList');
+  if (!MARKET.loaded) return;
+  if (!MARKET.all.length) {
+    pluginNotice(list, '市场里还没有插件', '请稍后再来看看。', '', true);
+    return;
+  }
   const upd = MARKET.upd;
   const shown = MARKET.all.filter(matchMarket);
   syncCatChips();
@@ -2078,12 +2117,11 @@ export function renderMarketRows() {
   // 之后再上，别用假数据冒充。
 
   const count = $('#marketCount');
-  if (count) count.textContent = `显示 ${shown.length} / ${MARKET.all.length}`;
+  if (count) count.textContent = !shown.length ? '' : shown.length === MARKET.all.length
+    ? `共 ${shown.length} 个` : `显示 ${shown.length} / ${MARKET.all.length}`;
 
   if (!shown.length) {
-    list.innerHTML = `<div class="empty">没有匹配的插件${
-      MARKET.q || MARKET.tag ? '，换个关键词或分类试试' : ''
-    }${MARKET.q || MARKET.tag ? emptyAction('清除筛选', 'clear-market') : ''}</div>`;
+    pluginNotice(list, '没有匹配的插件', '试试其他关键词或分类。', emptyAction('清除筛选', 'clear-market'));
     return;
   }
 
@@ -2356,9 +2394,9 @@ $('#btnRefreshMarket')?.addEventListener('click', () => loadMarket({ force: true
 
 
 // 市场筛选：纯前端过滤，输入防抖，避免每次按键都重画整个网格
-export const onMarketSearch = debounce((v) => { MARKET.q = v; renderMarketRows(); });
+export const onMarketSearch = debounce(() => { MARKET.q = $('#marketSearch').value; renderMarketRows(); });
 
-$('#marketSearch')?.addEventListener('input', (e) => onMarketSearch(e.target.value));
+$('#marketSearch')?.addEventListener('input', onMarketSearch);
 
 $('#marketCat')?.addEventListener('change', (e) => {
   MARKET.tag = e.target.value;
@@ -2375,9 +2413,9 @@ $('#marketSort')?.addEventListener('change', (e) => {
 /** 筛选条件一变，手机端的分页要回到第一页，否则会停在上一次的「显示更多」位置 */
 export const resetPluginPage = () => { PLUGINS.shown = PLUGIN_PAGE; };
 
-export const onPluginSearch = debounce((v) => { PLUGINS.q = v; resetPluginPage(); renderPluginRows(); });
+export const onPluginSearch = debounce(() => { PLUGINS.q = $('#pluginSearch').value; resetPluginPage(); renderPluginRows(); });
 
-$('#pluginSearch')?.addEventListener('input', (e) => onPluginSearch(e.target.value));
+$('#pluginSearch')?.addEventListener('input', onPluginSearch);
 
 $('#pluginStatus')?.addEventListener('change', (e) => {
   PLUGINS.status = e.target.value;

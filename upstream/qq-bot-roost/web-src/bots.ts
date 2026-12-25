@@ -8,13 +8,28 @@ import { api } from './api.js';
 import { activateTab, tabButton } from './nav.js';
 import { pollStatus } from './pages-overview.js';
 
-/** web/vendor/qrcode.js 是普通 <script>，早于 module 执行，运行时挂在 window 上 */
+// 首次扫码时才加载本地二维码库，保留其原有的全局脚本语义。
 declare const qrcode: any;
+let qrLibrary: Promise<void> | undefined;
+function ensureQrLibrary() {
+  if (typeof qrcode === 'function') return Promise.resolve();
+  if (!qrLibrary) qrLibrary = new Promise<void>((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = '/vendor/qrcode.js';
+    script.onload = () => resolve();
+    script.onerror = () => {
+      script.remove();
+      qrLibrary = undefined;
+      reject(new Error('二维码组件加载失败，请重试或改用手动填写'));
+    };
+    document.head.appendChild(script);
+  });
+  return qrLibrary;
+}
 import { loadConfig, markSetupDone, renderSetupHint, saveCfgForm, saveSetupCredentials, tryOnlineAfterQr } from './pages-config.js';
-import { GROUP_NAMES, loadDoctor, loadEvents, loadLedger, loadPluginPages, loadPlugins, loadStats } from './pages-plugins.js';
-import { connectStream, escapeHtml, loadDelivery, loadGroups, loadOnebot, loadPeople, loadReach, loadRoles, loadRoster, logView } from './pages-people.js';
-import { loadMedia } from './chat.js';
-
+import { GROUP_NAMES, loadPluginPages } from './pages-plugins.js';
+import { connectStream, escapeHtml, resetLogs } from './pages-people.js';
+import { activeTabName } from './p1.js';
 
 
 /* ---------------- 机器人切换器 ---------------- */
@@ -83,7 +98,8 @@ export function renderBotMenu(keyword = '') {
   $$('.bot-item').forEach((el) => {
     el.addEventListener('click', (e) => {
       if (e.target.closest('.bot-del')) return;
-      selectBot(el.dataset.id);
+      if (el.dataset.id === state.CURRENT_BOT) closeBotMenu();
+      else selectBot(el.dataset.id);
     });
   });
   $$('.bot-del').forEach((el) => {
@@ -202,31 +218,15 @@ export async function selectBot(id) {
    * 日志缓冲跟着机器人走：不在这里清，切过去看到的是上一只鸟的记录，
    * 而且是混在一起的——排障时最容易把人带偏。initLogs 会重新拉当前这只的。
    */
-  state.logBuf = [];
-  if (logView) logView.innerHTML = '';
-  /** 群名同理：不同机器人所在的群不一样，串了会显示成别人的群名 */
+  resetLogs();
   GROUP_NAMES.clear();
-  // 所有页签的数据都跟机器人走，重拉一遍
-  await pollStatus();
-  // 插件注册的页面也跟着机器人走：不同机器人启用的插件不一样
-  await loadPluginPages();
-  const tab = location.hash.slice(1) || 'overview';
-  if (tab === 'config') loadConfig();
-  if (tab === 'plugins') loadPlugins();
-  if (tab === 'events') loadEvents();
-  if (tab === 'ledger') loadLedger();
-  if (tab === 'reach') loadReach();
-  if (tab === 'onebot') loadOnebot();
-  if (tab === 'delivery') loadDelivery();
-  if (tab === 'groups') loadGroups();
-  if (tab === 'roles') { loadRoles(); loadRoster(); loadPeople(); }
-  if (tab === 'media') loadMedia();
-  if (tab === 'stats') loadStats();
-  // 体检是按机器人做的，切了要重查
-  loadDoctor();
-  // 停在插件页面上切机器人：这一页在新机器人下可能不存在，退回到概览
-  if (tab.startsWith('page:')) {
-    activateTab(tabButton(tab) ? tab : 'overview');
+  // 切换后刷新同一个页签，让所有入口共用一套路由和加载规则。
+  const previous = activeTabName();
+  if (previous !== 'config') loadConfig(false);
+  await Promise.all([pollStatus(), loadPluginPages()]);
+  if (id !== state.CURRENT_BOT) return;
+  if (activeTabName() === previous) {
+    activateTab(tabButton(previous) ? previous : 'overview', { startup: true });
   }
   await loadBots();
 }
@@ -373,7 +373,10 @@ export async function startQr(name = 'new') {
   tip.textContent = '正在生成二维码…';
   btn.disabled = true;
   try {
+    await ensureQrLibrary();
+    if (state.qrSlot !== name) return;
     const r = await api('/api/bots/qr/start', { method: 'POST', body: '{}' });
+    if (state.qrSlot !== name) return;
     state.qrTaskId = r.taskId;
     if (!drawQr(r.qrUrl, els.code)) {
       tip.textContent = '二维码库没加载上，刷新页面再试一次';

@@ -41,7 +41,7 @@ const harness = await esbuild.build({
       return {ok:true}
     }
     const services = {desktopStatus: {read:async()=>({
-      checkedAt:1797242400000, service:{state:'ready',installed:true,listening:true,port:1188,version:'1.2.7'},
+      checkedAt:1797242400000, service:{state:'ready',installed:true,listening:true,port:1188,version:'1.2.8'},
       qq:{state:'online',owners:0,bots:1},directLink:{state:'ready',transport:'WebSocket',lastAt:1797242260000},
       model:{...official,state:'unconfigured',credentials:'missing',selection:'inherited'},
       response:{state:'enabled',enabled:true,permissionTiers:['a','b','c'],ownerAliases:0}

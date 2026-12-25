@@ -3,7 +3,6 @@
 
 import { state } from './state.js';
 import { $, $$ } from './dom.js';
-import { activateTab } from './nav.js';
 import { pluginPageUrl } from './pages-plugins.js';
 import { escapeHtml } from './pages-people.js';
 
@@ -566,7 +565,7 @@ export function updateThemeBtn(t) {
 }
 
 
-/** 页头按钮只报「当前是哪套」，配色细节交给外观页 */
+/** 导航项只报「当前是哪套」，配色细节交给外观页 */
 export function updatePaletteBtn() {
   const btn = $('#btnPalette');
   if (!btn || !state.APPEARANCE) return;
@@ -847,12 +846,6 @@ export function initTheme() {
     const cur = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
     applyAppearance({ ...state.APPEARANCE, mode: cur });
     renderAppearance();
-  });
-
-  /** 页头「更换主题」跳外观页：轮换四套的行为在有了外观页之后只会让人错过想要的那套 */
-  $('#btnPalette')?.addEventListener('click', () => {
-    activateTab('appearance');
-    history.replaceState(null, '', '#appearance');
   });
 
   // 跟随系统：只在 mode=auto 时生效；手动选过明暗就不该被系统改回去

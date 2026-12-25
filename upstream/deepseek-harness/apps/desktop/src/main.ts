@@ -23,7 +23,6 @@ import {
   nativeImage,
   nativeTheme,
   protocol,
-  safeStorage,
   session,
   shell,
   type IpcMainEvent,
@@ -82,12 +81,10 @@ import {
   desktopAboutVersion,
   desktopProductMessage,
   desktopWindowTitle,
-  resolveRoostSeedDirectory,
+  resolveRoostProgramDirectory,
   shouldShowDesktopWelcome,
   type DesktopProduct,
 } from './roost-product.ts'
-import { materializeRoostSeed } from './roost-seed.ts'
-import { prepareDesktopKernel, resolveKernelProxies, type KernelBoot } from './desktop-kernel.js'
 import { desktopProductMetadata } from './roost/desktop-metadata.ts'
 import { createLoginItem, isLoginLaunch } from './roost/login-item.ts'
 import { DesktopRendererLeaveCoordinator, isDesktopRendererLeaveResponse } from './roost/renderer-leave.ts'
@@ -434,8 +431,7 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
   return window
 }
 
-async function main(desktopProduct: DesktopProduct, launch: { toTray: boolean }, kernel?: KernelBoot): Promise<void> {
-  let confirmKernel = kernel?.confirm
+async function main(desktopProduct: DesktopProduct, launch: { toTray: boolean }): Promise<void> {
   const desktopSettings = await readDesktopSettings(app.getPath('userData'))
   void pruneCrashReports(app.getPath('logs'))
   const journalDirectory = process.env.DSH_DESKTOP_UPDATE_JOURNAL_DIR
@@ -635,10 +631,6 @@ async function main(desktopProduct: DesktopProduct, launch: { toTray: boolean },
         void removeLegacyHostCookies(session.defaultSession.cookies, ready.url)
           .catch((error: unknown) => { console.error('desktop: legacy Host cookie cleanup failed', error) })
         if (ready.injections === undefined) throw new Error('Desktop Host did not provide boot injections')
-        if (confirmKernel !== undefined) {
-          await confirmKernel(ready.url, cookie)
-          confirmKernel = undefined
-        }
         injections = ready.injections
         welcomeBackend = connectDesktopWelcome(ready.url, cookie)
         analyticsEnabled = await welcomeBackend.analyticsEnabled().catch(() => false)
@@ -1932,13 +1924,12 @@ if (product !== undefined) {
   const launch = { toTray: isLoginLaunch(packagedRoost, process.argv) }
   const ownsDesktopInstance = claimDesktopSingleInstance(app, (argv) => {
     if (isLoginLaunch(packagedRoost, argv)) return
-    // Remember manual launches even while the kernel is starting and the window does not exist yet.
+    // Remember manual launches even while the application is starting and the window does not exist yet.
     launch.toTray = false
     focusPrimaryWindow()
   })
   if (ownsDesktopInstance) {
     void app.whenReady().then(async () => {
-      let kernel: KernelBoot | undefined
       if (product.kind === 'roost') {
         if (app.isPackaged) {
           if (!launch.toTray) {
@@ -1948,13 +1939,10 @@ if (product !== undefined) {
           if (workspaces !== undefined) process.env.ROOST_DESKTOP_WORKSPACE_ROOT = workspaces
           else console.warn('Roost Desktop: installation workspace unavailable, using the profile default')
         }
-        const seedDirectory = resolveRoostSeedDirectory(product, process.env, process.resourcesPath)
-        process.env.ROOST_DESKTOP_KERNEL_PROXIES = await resolveKernelProxies(url => session.defaultSession.resolveProxy(url))
-        showRoostStage('正在准备 Roost 内核')
-        kernel = await prepareDesktopKernel(product.paths.roostHome, seedDirectory, materializeRoostSeed, globalThis.fetch, safeStorage)
-        if (kernel.root !== undefined) process.env.ROOST_DESKTOP_KERNEL_ROOT = kernel.root
+        process.env.ROOST_DESKTOP_QQ_DIR = resolveRoostProgramDirectory(product, process.env, process.resourcesPath)
+        showRoostStage('正在加载账号与设置')
       }
-      try { await main(product, launch, kernel) }
+      try { await main(product, launch) }
       finally { closeRoostStartup() }
     }).catch(async (error: unknown) => {
       const message = error instanceof Error ? error.message : String(error)

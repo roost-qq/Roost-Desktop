@@ -6,13 +6,6 @@ import test from 'node:test';
 
 import { updatePlugins } from '../src/plugin/market.js';
 import { hashDir } from '../src/hashdir.js';
-import {
-  applyUpdate,
-  checkUpdate,
-  recoverInterruptedUpdate,
-} from '../src/updater.js';
-
-const MANAGED_ERROR = /Roost Desktop 统一管理核心/;
 
 async function withManagedMode(run) {
   const previous = process.env.ROOST_DESKTOP_MANAGED;
@@ -33,49 +26,6 @@ async function write(filePath, content) {
   await fs.mkdir(path.dirname(filePath), { recursive: true });
   await fs.writeFile(filePath, content, 'utf8');
 }
-
-test('managed framework update checks skip network and report the Desktop-owned boundary', async () => {
-  await withManagedMode(async () => {
-    const realFetch = globalThis.fetch;
-    let fetchCalls = 0;
-    globalThis.fetch = async () => {
-      fetchCalls += 1;
-      throw new Error('managed update must not reach the network');
-    };
-
-    try {
-      const result = await checkUpdate();
-      assert.equal(result.ok, false);
-      assert.equal(result.managed, true);
-      assert.equal(result.skipped, 'desktop_managed');
-      assert.match(result.error, MANAGED_ERROR);
-      assert.equal(fetchCalls, 0, '后台检查不得发起服务请求');
-    } finally {
-      globalThis.fetch = realFetch;
-    }
-  });
-});
-
-test('managed framework apply and interrupted-update recovery reject before touching core files', async () => {
-  await withManagedMode(async () => {
-    await assert.rejects(
-      () =>
-        applyUpdate({
-          ok: true,
-          hasUpdate: true,
-          latest: 'not-used',
-          tarball: 'https://invalid.example/not-used',
-        }),
-      MANAGED_ERROR,
-    );
-
-    const recovery = await recoverInterruptedUpdate();
-    assert.equal(recovery.recovered, false);
-    assert.equal(recovery.managed, true);
-    assert.equal(recovery.skipped, 'desktop_managed');
-    assert.match(recovery.error, MANAGED_ERROR);
-  });
-});
 
 test('managed core mode does not block extension package updates', async () => {
   await withManagedMode(async () => {

@@ -86,8 +86,11 @@ test('product factory returns the complete canonical nine-panel map', () => {
 test('plugins panel reuses the native desktop panel with a fixed plugins tab', () => {
   const calls = []
   function DesktopRoostPanel(props) {
-    calls.push(props)
-    return React.createElement('div', { 'data-native-plugin-panel': 'true' })
+    calls.push(props.initialTab)
+    return props.renderPluginPage(
+      React.createElement('div', { 'data-native-plugin-panel': 'true' }),
+      { authRequired: true, refresh() {}, openExternal() {} },
+    )
   }
   const views = createProductViews({
     React,
@@ -101,11 +104,12 @@ test('plugins panel reuses the native desktop panel with a fixed plugins tab', (
     tab: 'plugins',
   }, { DesktopRoostPanel }, {})
 
-  assert.match(markup, /插件管理/)
-  assert.match(markup, /查看和配置已安装插件，或前往插件市场/)
+  for (const label of ['插件管理', '插件过滤', '指令管理', '扩展市场', '刷新', '在浏览器打开', '需要登录']) {
+    assert.equal(markup.split('>' + label + '<').length, 2, label)
+  }
   assert.match(markup, /data-roost-native-frame="plugins"/)
   assert.match(markup, /data-native-plugin-panel="true"/)
-  assert.deepEqual(calls, [{ initialTab: 'plugins' }])
+  assert.deepEqual(calls, ['plugins'])
 })
 
 test('home panel actually routes dashboard and wizard to different components', () => {

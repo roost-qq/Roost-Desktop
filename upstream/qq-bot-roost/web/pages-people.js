@@ -2386,7 +2386,7 @@ export function appendLog(e) {
         if (logView.firstElementChild && logView.children.length > 600)
             logView.firstElementChild.remove();
     }
-    if (!logMatches(e))
+    if (!$('#tab-logs.active') || !logMatches(e))
         return;
     const atBottom = logView.scrollTop + logView.clientHeight >= logView.scrollHeight - 40;
     pushFolded(e);
@@ -2459,16 +2459,42 @@ $('#btnExportLog')?.addEventListener('click', () => {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     toast(`已导出 ${text.split('\n').length} 行`, 'ok');
 });
+// 在第一次查看日志时取历史，此后由同一条 SSE 补齐。切换账号使旧请求失效。
+let logsStarted = false;
+let logRevision = 0;
+export function resetLogs() {
+    ++logRevision;
+    logsStarted = false;
+    state.logBuf = [];
+    logView.replaceChildren();
+}
 export async function initLogs() {
+    if (logsStarted) {
+        renderLogs();
+        return;
+    }
+    logsStarted = true;
+    const revision = ++logRevision;
+    const tail = state.logBuf.at(-1);
     try {
         const list = await api('/api/logs?limit=300&level=debug');
-        // 缓冲区也要清，否则切换机器人后日志会重复堆叠
-        state.logBuf = [];
-        logView.innerHTML = '';
-        list.forEach(appendLog);
+        if (revision !== logRevision)
+            return;
+        // 历史请求期间到达的实时日志要保留。服务端快照可能已包含前几条。
+        const incoming = state.logBuf.slice(tail ? state.logBuf.indexOf(tail) + 1 : 0);
+        const key = e => JSON.stringify([e.time, e.level, e.tag, e.msg]);
+        let overlap = Math.min(list.length, incoming.length);
+        while (overlap && !incoming.slice(0, overlap).every((e, i) => key(e) === key(list[list.length - overlap + i]))) {
+            overlap--;
+        }
+        state.logBuf = list.concat(incoming.slice(overlap)).slice(-600);
+        renderLogs();
         logView.scrollTop = logView.scrollHeight;
     }
     catch (e) {
+        if (revision !== logRevision)
+            return;
+        logsStarted = false;
         /**
          * 以前这里是 `catch {}`：接口挂了就留一块空白，和「还没开始记录」长得一样。
          * 现在给失败态 + 重试——服务重启期间最容易撞上这个。
@@ -2519,6 +2545,8 @@ export function connectStream() {
         catch { }
     });
     es.addEventListener('log', (ev) => {
+        if (state.stream !== es)
+            return;
         try {
             appendLog(JSON.parse(ev.data));
         }

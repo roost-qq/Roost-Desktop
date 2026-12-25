@@ -85,6 +85,7 @@ async function defaultLoadWs() {
  * @param {object} o
  * @param {string|(()=>string)} o.baseUrl 例如 `http://127.0.0.1:6801`；传函数则每次现读
  * @param {string|(()=>string)} [o.token] 外接页里配的 token
+ * @param {number|(()=>number)} [o.desktopSince] 受管桌面服务的启动时间（毫秒），仅本机直连启用启动补拉
  * @param {(data:object, frame:object)=>void} [o.onMessage]    message 事件
  * @param {(data:object, frame:object)=>void} [o.onNotice]     其他事件（入群、审核结果…）
  * @param {(frame:object)=>void} [o.onGap]                     补拉缺口
@@ -98,6 +99,7 @@ async function defaultLoadWs() {
 export function createRoostHost({
   baseUrl = () => '',
   token = () => '',
+  desktopSince = 0,
   onMessage = () => {},
   onNotice = () => {},
   onGap = () => {},
@@ -124,6 +126,10 @@ export function createRoostHost({
   waitPollMs = 15_000,
 } = {}) {
   let seq = 0;
+  // Welcome advertises the server's high water mark before it sends the
+  // backlog. An interrupted desktop replay must resume from the last frame
+  // actually received, including zero if the first message is still pending.
+  let receivedSeq = 0;
   /**
    * 真正派发过的 seq（最近若干条）。和 `seq` 分开：
    * `seq` 给重连的 since 用，会被 welcome 的当前 seq 抬高；
@@ -181,6 +187,21 @@ export function createRoostHost({
   const base = () => String(typeof baseUrl === 'function' ? baseUrl() : baseUrl || '').replace(/\/+$/, '');
   const tok = () => String(typeof token === 'function' ? token() : token || '').trim();
   const authHeaders = () => (tok() ? { authorization: `Bearer ${tok()}` } : {});
+
+  function subscription(address) {
+    const start = typeof desktopSince === 'function' ? desktopSince() : desktopSince;
+    if (!Number.isSafeInteger(start) || start <= 0) return { since: seq };
+    const url = new URL(address);
+    if (url.protocol !== 'http:' || !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) {
+      return { since: seq };
+    }
+    const previous = welcome?.instanceId;
+    return {
+      since: receivedSeq,
+      desktopSince: start,
+      ...(typeof previous === 'string' && previous && previous.length <= 128 ? { previousInstanceId: previous } : {}),
+    };
+  }
 
   function setState(next, detail = '') {
     if (next !== 'online') subscribed = false;
@@ -302,6 +323,7 @@ export function createRoostHost({
 
   function resetSeq(n) {
     seq = Math.max(0, Number(n) || 0);
+    receivedSeq = seq;
     recentSeq.clear();
   }
 
@@ -331,6 +353,9 @@ export function createRoostHost({
       return;
     }
     if (frame.type === 'heartbeat') return;
+    if ((frame.type === 'event' || frame.type === 'gap') && Number.isSafeInteger(frame.seq)) {
+      receivedSeq = Math.max(receivedSeq, frame.seq);
+    }
     /**
      * 跨连接去重兜底。只跳过**已经派发过**的同一个 seq，不用 `seq <= seq`
      * 那种水位线——welcome 会把 `seq` 抬到对端当前值，断线补拉回来的
@@ -386,8 +411,9 @@ export function createRoostHost({
    */
   async function pumpWs(WebSocket, gen) {
     const b = base();
+    const cursor = subscription(b);
     /** http→ws、https→wss；`since` 带上才能补拉断线期间的事件 */
-    const url = `${b.replace(/^http/i, 'ws')}/ws?since=${seq}`;
+    const url = `${b.replace(/^http/i, 'ws')}/ws?since=${cursor.since}`;
     return await new Promise((resolve, reject) => {
       let settled = false;
       let ws;
@@ -437,7 +463,7 @@ export function createRoostHost({
          */
         try {
           ws.send(JSON.stringify({
-            type: 'hello', protocol: 1, client: 'dsh-roost', since: seq,
+            type: 'hello', protocol: 1, client: 'dsh-roost', ...cursor,
           }));
         } catch (e) {
           log(`WS hello 发送失败：${e?.message ?? e}`);
@@ -596,7 +622,7 @@ export function createRoostHost({
         if (stale(gen)) break;
         activeTransport = 'sse';
         ctrl = new AbortController();
-        const res = await fetchImpl(`${b}/events?since=${seq}`, {
+        const res = await fetchImpl(`${b}/events?${new URLSearchParams(subscription(b))}`, {
           headers: { accept: 'text/event-stream', ...authHeaders() },
           signal: ctrl.signal,
         });

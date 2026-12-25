@@ -8,14 +8,15 @@ export const PHASE2_PRODUCT_RELEASE = '0.2.0-beta.1'
 export const BASELINE_CLIENT_SHA256 =
   '65152a19bce130f4272e53240bd802b33e360ad8aad86f64cced7bd2631b513c'
 
-export const PHASE1_FROZEN_FILES = Object.freeze([
+// The desktop 1.5 merge changes turn handling and provider selection. Pin the integrated sources alongside the original agent-loop checks.
+export const DESKTOP_RUNTIME_FILES = Object.freeze([
   Object.freeze({
     source: 'upstream/dsh-roost/src/turn.js',
-    expectedSha256: 'ccf353d908a3e4f07964fe791c4cbcfdb19812f9e5cccdc59f86c329132744f9',
+    expectedSha256: '2d9fe32293c18fe312be56951612e7d05fb9700c22fe11f82fc17099a6ea9e54',
   }),
   Object.freeze({
     source: 'upstream/dsh-roost/src/model-pick.js',
-    expectedSha256: 'db4d513b00f27b2ad40eb25a3a3a994fa53aabcc49d39925308d3ad8485d376d',
+    expectedSha256: '2ed00856fa6c0d100b659b3891d012ffaf6c86b7c2cc3e3ed0ce4b1ccb6a9bcf',
   }),
   Object.freeze({
     source: 'upstream/deepseek-harness/packages/core/agent/src/runtime-types.ts',
@@ -89,7 +90,7 @@ export const PACKAGED_SOURCE_FILES = Object.freeze([
   }),
 ])
 
-const REQUIRED_PHASE2_DESKTOP_MODULES = ['desktop-onboarding.js']
+const REQUIRED_PHASE2_DESKTOP_MODULES = ['desktop-onboarding.js', 'desktop-model-test.js', 'desktop-first-reply.js', 'desktop-resume.js']
 const PHASE2_SOURCE_COVERAGE_VERSION = 2
 
 export function normalizeAsarPath(path) {
@@ -181,7 +182,7 @@ export function sha256File(path) {
 }
 
 export function evaluateFrozenPhase1(projectRoot) {
-  return PHASE1_FROZEN_FILES.map(file => {
+  return DESKTOP_RUNTIME_FILES.map(file => {
     let actualSha256
     let error
     try {
@@ -236,7 +237,7 @@ export function assertComponentsUnchanged(current, baseline) {
     )
   }
   if (current.length !== 3) {
-    throw new Error('source-lock must contain exactly three frozen kernel components')
+    throw new Error('source-lock must contain exactly three pinned components')
   }
 }
 

@@ -193,7 +193,7 @@ test('builds a clean seed with locked provenance, digest matching, and ownership
       { path: 'config', base: 'ROOST_HOME' },
       { path: 'data', base: 'ROOST_HOME' },
       { path: 'logs', base: 'ROOST_HOME' },
-      { path: 'plugins', base: 'ROOST_ROOT' },
+      { path: 'plugins', base: 'ROOST_HOME' },
     ],
   );
   assert.equal(manifest.ownership.userOwned.createdBySeed, false);

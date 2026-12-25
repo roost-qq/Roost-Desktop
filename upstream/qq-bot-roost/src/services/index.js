@@ -3,7 +3,7 @@
  * =========
  *
  * 有些事得「一直在做」：盯着内存别涨爆、清掉过期文件、发现配置被手改了、
- * 定时重启、定期查更新。这些不属于任何一个机器人，属于整个进程。
+ * 定时重启。这些不属于任何一个机器人，属于整个进程。
  *
  * 所以统一放在这里，由 Services 一起启动、一起停。
  *
@@ -17,7 +17,6 @@ import { HealthService } from './health.js';
 import { CleanupService } from './cleanup.js';
 import { ConfigWatchService } from './config-watch.js';
 import { RestartService } from './restart.js';
-import { AutoUpdateService } from './auto-update.js';
 import { PluginWatchService } from './plugin-watch.js';
 import { NicknameService } from './nickname.js';
 import { DevTicketService } from './dev-ticket.js';
@@ -50,10 +49,6 @@ export class Services {
         // 定时重启：默认关。需要显式配置时间
         if (globalCfg.restart?.enabled) {
             this.list.push(new RestartService({ globalCfg, onRestart }));
-        }
-        // 自动检查更新：默认开（只检查不安装），发现新版写日志 + 面板提示
-        if (globalCfg.update?.autoCheck !== false) {
-            this.list.push(new AutoUpdateService({ globalCfg }));
         }
         // 插件热重载：默认开。改完插件代码存盘即生效，不用重启也不用点重载
         if (globalCfg.plugins?.hotReload !== false) {

@@ -140,6 +140,8 @@ export function createHostServer({
       /** attach 同步返回：注册 + welcome + 补拉一气呵成，中间不会插进实时事件 */
       const { welcome, frames } = attach(sink, {
         id, since, via: 'sse', peer: String(req.socket?.remoteAddress ?? ''),
+        desktopSince: url.searchParams.get('desktopSince'),
+        previousInstanceId: url.searchParams.get('previousInstanceId') ?? '',
       });
       sinks.set(id, sink);
       sink.send({ type: 'welcome', ...welcome });
@@ -288,6 +290,8 @@ export function createHostServer({
               id, since, via: 'ws', peer: String(ws._socket?.remoteAddress ?? ''),
               client: String(f.client ?? ''),
               protocol: Number(f.protocol ?? 0),
+              desktopSince: type === 'hello' ? f.desktopSince : undefined,
+              previousInstanceId: f.previousInstanceId,
             });
             attached = got;
             sinks.set(id, sink);

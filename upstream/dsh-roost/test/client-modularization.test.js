@@ -54,47 +54,11 @@ test('embedded LegacyPage removes application navigation in the component tree',
   assert.match(source, /embedded && \(title \|\| typeof onClose === 'function'\)/)
 })
 
-test('embedded LegacyPage suppresses legacy full-screen wizard while ordinary page keeps it', () => {
-  function reactWithNeededWizard() {
-    let hook = 0
-    const useState = (initial) => {
-      const index = hook++
-      const value = index === 16
-        ? { wizard: { needed: true } }
-        : typeof initial === 'function' ? initial() : initial
-      return [value, () => {}]
-    }
-    return {
-      Fragment: {},
-      createElement: (type, props, ...children) => ({ type, props: { ...(props || {}), children } }),
-      useCallback: (callback) => callback,
-      useEffect: () => {},
-      useRef: (value) => ({ current: value }),
-      useState,
-    }
-  }
-
-  const containsType = (node, wanted) => {
-    if (!node || typeof node !== 'object') return false
-    if (node.type === wanted) return true
-    const children = node.props?.children
-    return (Array.isArray(children) ? children : [children]).some((child) => containsType(child, wanted))
-  }
-
-  const renderPage = (embedded) => {
-    const legacy = createLegacyClient(() => reactWithNeededWizard())
-    const element = legacy.LegacyPage({ tab: 'her', embedded })
-    return {
-      legacy,
-      tree: element.type(element.props),
-    }
-  }
-
-  const embedded = renderPage(true)
-  assert.equal(containsType(embedded.tree, embedded.legacy.SetupWizard), false)
-
-  const ordinary = renderPage(false)
-  assert.equal(containsType(ordinary.tree, ordinary.legacy.SetupWizard), true)
+test('configured desktop uses a single product wizard route', () => {
+  const legacy = createLegacyClient(() => reactStub)
+  assert.equal('SetupWizard' in legacy, false)
+  const { section, page } = createProductLegacyRoute('setup')
+  assert.deepEqual({ section, page }, { section: 'home', page: 'wizard' })
 })
 
 test('nine product panels have stable IDs and order', () => {
@@ -122,7 +86,7 @@ test('legacy tab routes retain every legacy key and canonical product page', () 
     'autotelic', 'memory', 'people', 'express', 'stickers', 'memes', 'deps', 'ext',
     'ext-market', 'ext-api', 'groupchat', 'groupadmin', 'ch-home', 'ch-policy', 'ch-post',
     'ch-api', 'ch-diag', 'connect', 'bot-self', 'chats', 'account', 'sim', 'logs',
-    'update', 'config', 'backup', 'security', 'about', 'context', 'setup',
+    'commands', 'plugin-filters', 'review', 'subscriptions', 'db', 'config', 'backup', 'security', 'about', 'context', 'setup',
     'ch-channels', 'ch-message', 'ch-content', 'ch-member',
     'plugins',
   ]

@@ -20,7 +20,7 @@
 
 import fs from 'node:fs';
 import { spawn } from 'node:child_process';
-import { join, resolve, isAbsolute } from 'node:path';
+import { dirname, join, resolve, isAbsolute } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { normalizeConfigSpec, envOf } from './ext-config.js';
 
@@ -35,6 +35,19 @@ const SYSTEM_ENV_KEYS = [
 ];
 
 const EXT_ID_RE = /^[a-z][a-z0-9-]{1,31}$/;
+
+// The host runs Electron in Node mode to enter the ASAR. The actual extension
+// runs outside the ASAR. Resolve standard interpreters locally while preserving
+// explicit commands from the installed extension, with no shell interpolation.
+function desktopInterpreter(command) {
+  const dependencies = join(dirname(process.execPath), 'resources', 'runtime', 'primary-runtime', 'dependencies');
+  const name = command.trim().toLowerCase();
+  if (name === 'node' || name === 'node.exe') {
+    return process.versions.electron ? join(dependencies, 'node', 'bin', 'node.exe') : process.execPath;
+  }
+  if (/^python3?(?:\.exe)?$/.test(name)) return join(dependencies, 'python', 'python.exe');
+  return command;
+}
 
 function readJson(file) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; }
@@ -96,8 +109,9 @@ export function planLaunch({ env = process.env, readJsonFn = readJson } = {}) {
     ));
   }
 
+  const desktop = env.ROOST_DESKTOP_MANAGED === '1' || Boolean(process.versions.electron);
   return {
-    id, extDir, command: manifest.command, args, cwd, childEnv,
+    id, extDir, command: desktop ? desktopInterpreter(manifest.command) : manifest.command, args, cwd, childEnv,
     apiUrl, token, missingSecret: !token,
   };
 }
@@ -118,6 +132,7 @@ export function main() {
   const child = spawn(plan.command, plan.args, {
     cwd: plan.cwd,
     env: plan.childEnv,
+    windowsHide: true,
     stdio: 'inherit',
   });
   child.on('error', (e) => {

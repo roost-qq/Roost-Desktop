@@ -5,10 +5,10 @@ import { state } from './state.js';
 import { $, $$ } from './dom.js';
 import { renderAppearance } from './appearance.js';
 import { loadConfig, loadNotify } from './pages-config.js';
-import { loadEvents, loadLedger, loadMarket, loadPlugins, loadStats, pluginPageUrl, startPluginDashPolling, startStatsPolling, stopPluginDashPolling, stopStatsPolling } from './pages-plugins.js';
-import { loadDelivery, loadGroups, loadIdentity, loadOnebot, loadPeople, loadReach, loadRoles, loadRoster, loadSearch } from './pages-people.js';
+import { loadEvents, loadLedger, loadPlugins, loadStats, pluginPageUrl, startPluginDashPolling, startStatsPolling, stopPluginDashPolling, stopStatsPolling } from './pages-plugins.js';
+import { initLogs, loadDelivery, loadGroups, loadIdentity, loadOnebot, loadPeople, loadReach, loadRoles, loadRoster, loadSearch } from './pages-people.js';
 import { activeTabName, guardCfgDirty } from './p1.js';
-import { loadDev } from './pages-dev.js';
+import { loadServices, ensureOverviewCheck } from './pages-overview.js';
 import { chat, chatApplySeenSplit, chatBind, chatLoadSessions, chatMarkSeen, chatScrollToLatest, loadMedia, startSandboxPolling, stopSandboxPolling } from './chat.js';
 
 
@@ -95,7 +95,7 @@ window.addEventListener('unhandledrejection', (e) => {
 });
 
 
-export function activateTab(name) {
+export function activateTab(name, { startup = false } = {}) {
   const btn = tabButton(name);
   if (!btn) return;
   /** 切走消息页时记一下分界线（此刻 chat 常量可能还没初始化，放到回调里读） */
@@ -113,13 +113,16 @@ export function activateTab(name) {
   $$('.panel').forEach((p) => p.classList.toggle('active', p.id === `tab-${name}`));
   /** 消息记录页要全宽（像 QQ），给 main 打标；不用 :has，老浏览器也认 */
   document.querySelector('main')?.classList.toggle('wide-main', name === 'chat');
-  // 插件指标只在插件页轮询，切走就停——别在后台白耗请求
+  if (name === 'overview') {
+    if (!startup) ensureOverviewCheck();
+    if ($('#runtimeDetails')?.open) safeLoad(name, loadServices);
+  }
+  if (name === 'logs') safeLoad(name, initLogs);
+  // 列表和市场各在首次展示时加载。启动阶段已经请求过动态页面目录。
   if (name === 'plugins') {
-    // 每次进插件页先回到「已安装」；市场数据在后台预拉，不阻塞列表渲染
     setPluginSubtab('installed');
-    safeLoad('plugins', loadPlugins);
+    safeLoad('plugins', () => loadPlugins({ refreshPages: !startup }));
     startPluginDashPolling();
-    safeLoad('market', () => loadMarket({ reveal: false }));
   } else {
     stopPluginDashPolling();
   }
@@ -177,7 +180,10 @@ export function activateTab(name) {
    * 色块和取色器要跟当前状态对齐。
    */
   if (name === 'appearance') renderAppearance();
-  if (name === 'dev') safeLoad('dev', loadDev);
+  if (name === 'dev') safeLoad('dev', async () => {
+    const { loadDev } = await import('./pages-dev.js');
+    if (activeTabName() === 'dev') await loadDev();
+  });
   if (name === 'groups') safeLoad('groups', loadGroups);
   if (name === 'reach') safeLoad('reach', loadReach);
   if (name === 'delivery') safeLoad('delivery', loadDelivery);
@@ -208,7 +214,10 @@ export function activateTab(name) {
 $('nav')?.addEventListener('click', async (e) => {
   const btn = e.target.closest('.tab[data-tab], .tab-item[data-tab]');
   if (!btn || !btn.isConnected) return;
-  if (btn.dataset.tab === location.hash.slice(1)) return; // 点当前页不问
+  if (btn.dataset.tab === activeTabName()) {
+    syncNav(btn.dataset.tab);
+    return;
+  }
   if (!(await guardCfgDirty())) return;
   activateTab(btn.dataset.tab);
   // 记进地址栏，刷新后还停在这一页，也方便直接分享 /#config
@@ -290,10 +299,12 @@ export function syncNav(name) {
   const group = btn?.closest('.tab-group');
   if (group?.classList.contains('group-collapsed')) setGroupCollapsed(group, false);
   // 选完页就把抽屉 / 平板展开态收起来
+  if (document.documentElement.dataset.embedded && nav.contains(document.activeElement)) $('#navToggle')?.focus();
   nav.classList.remove('drawer-open', 'expanded');
   const toggle = $('#navToggle');
   if (toggle) toggle.setAttribute('aria-expanded', 'false');
   if (more) more.setAttribute('aria-expanded', 'false');
+  document.documentElement.dataset.view = name;
 }
 
 
@@ -333,7 +344,7 @@ export function setGroupCollapsed(group, on) {
 export function applyNavPrefs() {
   let list = null;
   try {
-    if (localStorage.getItem(NAV_COMPACT_KEY) === '1') {
+    if (!document.documentElement.dataset.embedded && localStorage.getItem(NAV_COMPACT_KEY) === '1') {
       document.body.classList.add('nav-compact');
     }
     const raw = localStorage.getItem(NAV_GROUPS_KEY);

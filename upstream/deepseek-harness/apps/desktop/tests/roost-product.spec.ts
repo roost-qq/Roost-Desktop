@@ -12,7 +12,7 @@ import {
   desktopAboutVersion,
   desktopProductMessage,
   desktopWindowTitle,
-  resolveRoostSeedDirectory,
+  resolveRoostProgramDirectory,
   selectDesktopProduct,
   shouldShowDesktopWelcome,
   type RoostDesktopProduct,
@@ -133,9 +133,8 @@ describe('early Roost bootstrap', () => {
       Dsh_Roost_Data: 'C:\\Users\\Fallback\\.dsh\\dsh-roost',
       roost_home: 'C:\\Users\\Fallback\\.dsh\\services\\roost',
       roost_desktop_managed: '0',
-      ROOST_DESKTOP_KERNEL_ROOT: 'C:\\stale-kernel',
-      roost_desktop_kernel_root: 'C:\\other-kernel',
-      ROOST_DESKTOP_KERNEL_PROXIES: 'untrusted',
+      ROOST_DESKTOP_QQ_DIR: 'C:\\stale-qq',
+      roost_desktop_qq_dir: 'C:\\other-qq',
       roost_desktop_parent_origin: 'https://stale.example',
       dsh_desktop_user_data_dir: 'C:\\stale-user-data',
     }
@@ -160,11 +159,11 @@ describe('early Roost bootstrap', () => {
       `prepare:${win32.join(dataRoot, 'shell')}`,
       `prepare:${win32.join(dataRoot, 'shell', 'session')}`,
       `prepare:${win32.join(dataRoot, 'logs')}`,
+      `prepare:${win32.join(dataRoot, 'services', 'roost')}`,
       `path:userData:${win32.join(dataRoot, 'shell')}`,
       `path:sessionData:${win32.join(dataRoot, 'shell', 'session')}`,
       `path:logs:${win32.join(dataRoot, 'logs')}`,
     ])
-    expect(calls.some(call => call.includes('services\\roost'))).toBe(false)
     expect(environment.DSH_HOME).toBe(win32.join(dataRoot, 'dsh-home'))
     expect(environment.DSH_ROOST_DATA).toBe(win32.join(dataRoot, 'dsh-roost'))
     expect(environment.ROOST_HOME).toBe(win32.join(dataRoot, 'services', 'roost'))
@@ -175,9 +174,8 @@ describe('early Roost bootstrap', () => {
     expect(environment.Dsh_Roost_Data).toBeUndefined()
     expect(environment.roost_home).toBeUndefined()
     expect(environment.roost_desktop_managed).toBeUndefined()
-    expect(environment.ROOST_DESKTOP_KERNEL_ROOT).toBeUndefined()
-    expect(environment.roost_desktop_kernel_root).toBeUndefined()
-    expect(environment.ROOST_DESKTOP_KERNEL_PROXIES).toBeUndefined()
+    expect(environment.ROOST_DESKTOP_QQ_DIR).toBeUndefined()
+    expect(environment.roost_desktop_qq_dir).toBeUndefined()
     expect(environment.roost_desktop_parent_origin).toBeUndefined()
     expect(environment.dsh_desktop_user_data_dir).toBeUndefined()
   })
@@ -217,7 +215,7 @@ describe('early Roost bootstrap', () => {
   })
 })
 
-describe('Roost seed and display integration', () => {
+describe('Roost program path and display integration', () => {
   function roostProduct(development: boolean): RoostDesktopProduct {
     const product = bootstrapDesktopProduct({
       application: mockApplication(),
@@ -235,23 +233,23 @@ describe('Roost seed and display integration', () => {
     return product
   }
 
-  it('uses only the packaged seed directory', () => {
-    expect(resolveRoostSeedDirectory(roostProduct(false), {}, 'C:\\Program Files\\Roost Desktop\\resources'))
-      .toBe('C:\\Program Files\\Roost Desktop\\resources\\roost-seed')
+  it('uses only the packaged QQ program directory', () => {
+    expect(resolveRoostProgramDirectory(roostProduct(false), {}, 'C:\\Program Files\\Roost Desktop\\resources'))
+      .toBe('C:\\Program Files\\Roost Desktop\\resources\\roost-qq')
   })
 
-  it('requires an explicit development seed directory', () => {
-    expect(() => resolveRoostSeedDirectory(roostProduct(true), {}, 'C:\\unused')).toThrow('ROOST_DESKTOP_SEED_DIR')
-    expect(() => resolveRoostSeedDirectory(
+  it('requires an explicit development QQ program directory', () => {
+    expect(() => resolveRoostProgramDirectory(roostProduct(true), {}, 'C:\\unused')).toThrow('ROOST_DESKTOP_SEED_DIR')
+    expect(() => resolveRoostProgramDirectory(
       roostProduct(true),
-      { ROOST_DESKTOP_SEED_DIR: 'relative\\roost-seed' },
+      { ROOST_DESKTOP_SEED_DIR: 'relative\\roost-qq' },
       'C:\\unused',
     )).toThrow('absolute Windows path')
-    expect(resolveRoostSeedDirectory(
+    expect(resolveRoostProgramDirectory(
       roostProduct(true),
-      { ROOST_DESKTOP_SEED_DIR: 'D:\\开发 数据\\roost-seed' },
+      { ROOST_DESKTOP_SEED_DIR: 'D:\\开发 数据\\roost-qq' },
       'C:\\unused',
-    )).toBe('D:\\开发 数据\\roost-seed')
+    )).toBe('D:\\开发 数据\\roost-qq')
   })
 
   it('changes only the product token in localized copy', () => {

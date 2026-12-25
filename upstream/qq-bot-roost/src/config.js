@@ -5,6 +5,7 @@ import { stdin, stdout } from 'node:process';
 import { ROOT, DIRS, PATHS, botPaths, ensureDirs, listBotIds, rel } from './paths.js';
 import { createLogger } from './logger.js';
 import { SMTP_DEFAULTS } from './mail/defaults.js';
+import { normalizePluginFilters } from './plugin-filter-expr.js';
 const log = createLogger('config');
 // 兼容旧的导入方式
 export { ROOT, PATHS, DIRS };
@@ -89,7 +90,7 @@ export const GLOBAL_DEFAULTS = {
         allowUnsigned: false,
     },
     /**
-     * 下载源。国内直连 GitHub 经常超时，插件市场和框架更新都会失败。
+     * 下载源。国内直连 GitHub 经常超时，插件市场可能会无法访问。
      * 这里让用户自己选，面板上有「测速」按钮，按自己网络实际情况挑。
      *
      *   mirror      auto（直连优先，失败切 Gitee）/ github / gitee / custom
@@ -159,21 +160,6 @@ export const GLOBAL_DEFAULTS = {
         enabled: false,
         at: '',
         everyHours: 0,
-    },
-    /**
-     * 框架自身更新。
-     * autoCheck 只检查不安装（默认），发现新版在面板提示。
-     * autoApply 会自动装——**默认关**，开了就要接受装到有 bug 版本的风险。
-     */
-    update: {
-        autoCheck: true,
-        autoApply: false,
-        intervalHours: 6,
-        /**
-         * 检查更新时看哪个渠道：stable（默认，只看正式版）/ beta（含 GitHub prerelease）。
-         * beta 版本只在 GitHub 发，不发 npm；beta 版本的更新照常走签名与指纹校验。
-         */
-        channel: 'stable',
     },
     plugins: {
         autoInstallDeps: true,
@@ -501,6 +487,16 @@ export const BOT_DEFAULTS = {
         muteUpdateBelow: '',
     },
     /**
+     * 插件过滤器：按插件 id 配置受限表达式（U55）。
+     *
+     *   { "<pluginId>": { prompt?: string, expression: string } }
+     *
+     * 表达式为 false 时该插件的中间件 / 命令 / 监听器都会被静默跳过；
+     * 空对象表示不启用任何过滤。必须在 `saveBotConfig` 白名单里显式列出，
+     * 否则面板保存一次就会把过滤器静默抹掉。
+     */
+    pluginFilters: {},
+    /**
      * 群管能力。官方群管理接口分两档：
      *   公开  —— 禁言、撤回、群基本信息、机器人群内状态，随时可用
      *   内邀  —— 群成员列表/信息、批量移除（踢人）、群黑名单，
@@ -678,8 +674,19 @@ export async function loadGlobalConfig() {
         if (Number.isInteger(p) && p > 0 && p < 65536)
             cfg.webui.port = p;
     }
+    /**
+     * 两把钥匙，别混：
+     *   - `ROOST_WEBUI_KEY` → `webui.accessKey`：接口密钥，给机器调用（X-Access-Key /
+     *     ?key=）用；对外暴露时需 ≥16 位随机串。
+     *   - `ROOST_WEBUI_LOGIN_PASSWORD` → `webui.loginPassword`：面板登录页密码，给人用；
+     *     对外暴露时需 ≥8 位且非常见口令。
+     * 两者都只在环境变量**有值**时覆盖；强度/缺失校验仍由 src/web/server.ts 启动期做，
+     * 不在这里放宽。
+     */
     if (env.ROOST_WEBUI_KEY)
         cfg.webui.accessKey = env.ROOST_WEBUI_KEY;
+    if (env.ROOST_WEBUI_LOGIN_PASSWORD)
+        cfg.webui.loginPassword = env.ROOST_WEBUI_LOGIN_PASSWORD;
     // 反代场景常靠环境变量开，省得进容器改配置文件
     if (env.ROOST_WEBUI_TRUST_PROXY) {
         cfg.webui.trustProxy = /^(1|true|yes|on)$/i.test(String(env.ROOST_WEBUI_TRUST_PROXY).trim());
@@ -711,7 +718,7 @@ export async function saveGlobalConfig(cfg) {
      * 用排除法，不再用白名单。
      *
      * 白名单已经漏过两次（webhook / network），这次又漏了
-     * services / cleanup / restart / update——面板保存一次日志级别，
+     * services / cleanup / restart——面板保存一次日志级别，
      * 就会把用户配好的「每天 04:00 重启」从文件里抹掉，重启后静默失效。
      * 除下划线开头的内部字段外，一律原样写回。
      */
@@ -739,6 +746,13 @@ export async function loadBotConfig(id) {
     cfg.id = id;
     if (!cfg.name)
         cfg.name = id;
+    /**
+     * 插件过滤器：内存只使用归一化后的合法项；非法项保留在 `_pluginFilterErrors`
+     * （下划线前缀，`saveGlobalConfig` 的排除口径同源）供面板提示，不回写文件。
+     */
+    const filterNorm = normalizePluginFilters(cfg.pluginFilters);
+    cfg.pluginFilters = filterNorm.filters;
+    cfg._pluginFilterErrors = filterNorm.errors;
     // 环境变量只在配置文件没写时才兜底，避免多机器人时互相串
     if (!cfg.appId && process.env.QQ_BOT_APPID)
         cfg.appId = process.env.QQ_BOT_APPID;
@@ -836,6 +850,11 @@ export async function saveBotConfig(id, cfg) {
          * 旧版配置文件没有这一段时 `normalizeHostConfig` 会补成「默认关」。
          */
         host: normalizeHostConfig(cfg.host),
+        /**
+         * 插件过滤器（U55）。白名单式写盘，漏掉这个键 = 任意面板保存都会把
+         * 用户的过滤器静默抹掉；空对象也写 `{}`（D3 推荐 A），读写形态一致。
+         */
+        pluginFilters: normalizePluginFilters(cfg.pluginFilters).filters,
         // 脏值（字符串 / 数组 / 旧配置里混进来的东西）一律规范成默认关，别污染配置文件
         media: { placeholderSpace: cfg.media?.placeholderSpace === true },
         /**

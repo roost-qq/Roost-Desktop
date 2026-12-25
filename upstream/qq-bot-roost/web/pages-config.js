@@ -30,8 +30,10 @@ export function fillForm(c) {
     // @ 别的机器人静默：默认开，所以用 !== false（老配置没这个字段也算开）
     f.ignoreOtherBotMention.checked = c.plugins?.ignoreOtherBotMention !== false;
     const safeBox = $("#pluginSafeMode");
-    if (safeBox)
+    if (safeBox) {
         safeBox.checked = c.plugins?.safeMode === true;
+        safeBox.disabled = false;
+    }
     f.groupOnlyMentioned.checked = c.plugins?.groupOnlyMentioned === true;
     f.commandRequiresMention.checked = c.plugins?.commandRequiresMention === true;
     // 静默消息交给协议层：默认开，所以用 !== false（老配置没这个字段也算开）
@@ -56,23 +58,6 @@ export function fillForm(c) {
     f.groupInvited.checked = Boolean(c.groupManage?.invited);
     // 严格只认 true：老配置文件里没这个字段时保持关闭
     f.mediaPlaceholderSpace.checked = c.media?.placeholderSpace === true;
-    /**
-     * 自更新签名校验开关（字段名仍是 security.trust.enforce，自更新那边要读）。
-     *
-     * 只管「框架升级」这一条链路：插件市场从 2026-11-19 起不再做签名校验。
-     * `pubkeySet: false` 时必须说清楚「开了也没用」——否则用户打开开关、
-     * 以为已经受保护，实际什么都没发生，这比没有开关更糟。
-     */
-    const trust = c.security?.trust ?? {};
-    f.trustEnforce.checked = Boolean(trust.enforce);
-    const trustHint = $('#trustHint');
-    if (trustHint) {
-        trustHint.textContent = !trust.pubkeySet
-            ? '当前框架没有内置信任公钥，这个开关即使打开也不起作用（框架自更新照常放行）。'
-            : !trust.pubkeyValid
-                ? '信任公钥配错了，解析不了——这个开关打开也不会生效。检查配置里的 security.trust.pubkey。'
-                : '开启后，框架自更新会校验 SHA256SUMS 签名，不符或缺失时拒绝更新；插件市场不做签名校验（内容哈希在「插件市场」页单独开关，默认开）。';
-    }
 }
 /* ---------------- 事件订阅 intents ---------------- */
 export const INTENTS = [
@@ -355,15 +340,55 @@ export function bindIntentsUI() {
         renderIntentsDirty();
     });
 }
-export async function loadConfig() {
+let configRead = 0;
+export async function loadConfig(showInstances = true) {
+    const current = ++configRead;
+    const safeBox = $('#pluginSafeMode');
+    safeBox.disabled = true;
+    const bot = state.CURRENT_BOT;
     try {
-        fillForm(await api('/api/config'));
+        const cfg = await api('/api/config');
+        if (current !== configRead || bot !== state.CURRENT_BOT)
+            return;
+        fillForm(cfg);
     }
     catch (e) {
+        if (current !== configRead || bot !== state.CURRENT_BOT)
+            return;
         $('#cfgMsgTop').textContent = '读取配置失败: ' + e.message;
+        if ($('#tab-plugins.active'))
+            toast('安全模式状态读取失败，请刷新重试', 'error');
     }
-    refreshInstances();
+    if (showInstances)
+        refreshInstances();
 }
+// 仅保存此次修改的设置。延迟提交时也要写回当时选中的机器人。
+function saveSettings(bot, patch) {
+    const path = bot ? '/api/config?bot=' + encodeURIComponent(bot) : '/api/config';
+    return api(path, { method: 'PUT', body: JSON.stringify(patch) });
+}
+// 安全模式开关在插件页，不能依赖配置表单的 change 事件。
+$('#pluginSafeMode')?.addEventListener('change', async (event) => {
+    const box = event.target;
+    const safeMode = box.checked;
+    const bot = state.CURRENT_BOT;
+    box.disabled = true;
+    try {
+        await saveSettings(bot, { plugins: { safeMode } });
+        if (bot === state.CURRENT_BOT)
+            toast('已保存，重启后生效', 'ok');
+    }
+    catch (error) {
+        if (bot === state.CURRENT_BOT) {
+            box.checked = !safeMode;
+            toast('保存失败：' + errText(error), 'error');
+        }
+    }
+    finally {
+        if (bot === state.CURRENT_BOT)
+            box.disabled = false;
+    }
+});
 /* ---------------- 实例锁 ---------------- */
 /**
  * 拉实例表并渲染。
@@ -503,7 +528,6 @@ export function collectAutoPayload(f) {
         dedupWindowSec: Number(f.dedupWindowSec.value) || 0,
         plugins: {
             ignoreOtherBotMention: f.ignoreOtherBotMention.checked,
-            safeMode: $("#pluginSafeMode")?.checked === true,
             groupOnlyMentioned: f.groupOnlyMentioned.checked,
             commandRequiresMention: f.commandRequiresMention.checked,
             forwardSilentToProtocol: f.forwardSilentToProtocol.checked,
@@ -525,7 +549,6 @@ export function collectAutoPayload(f) {
         },
         groupManage: { invited: f.groupInvited.checked },
         media: { placeholderSpace: f.mediaPlaceholderSpace.checked },
-        security: { trust: { enforce: f.trustEnforce.checked } },
     };
 }
 export function bindAutoSave() {
@@ -550,11 +573,13 @@ export function bindAutoSave() {
             return;
         if (state.autoSaveTimer)
             clearTimeout(state.autoSaveTimer);
+        const bot = state.CURRENT_BOT;
+        const patch = collectAutoPayload(form);
         // 500ms 合并连点：勾一串开关只存一次
         state.autoSaveTimer = setTimeout(async () => {
             state.autoSaveTimer = null;
             try {
-                await api('/api/config', { method: 'PUT', body: JSON.stringify(collectAutoPayload(form)) });
+                await saveSettings(bot, patch);
                 toast('已生效', 'ok');
             }
             catch (err) {
@@ -607,7 +632,6 @@ export async function saveCfgForm({ fromQr = false } = {}) {
         dedupWindowSec: Number(f.dedupWindowSec.value) || 0,
         plugins: {
             ignoreOtherBotMention: f.ignoreOtherBotMention.checked,
-            safeMode: $("#pluginSafeMode")?.checked === true,
             groupOnlyMentioned: f.groupOnlyMentioned.checked,
             commandRequiresMention: f.commandRequiresMention.checked,
             forwardSilentToProtocol: f.forwardSilentToProtocol.checked,
@@ -633,10 +657,6 @@ export async function saveCfgForm({ fromQr = false } = {}) {
         // 发图兼容：和 groupManage 一样是每台机器人一份，勾选后立即生效
         media: {
             placeholderSpace: f.mediaPlaceholderSpace.checked,
-        },
-        // 全局设置（config/bot.json），和 webui 一样不写进机器人配置
-        security: {
-            trust: { enforce: f.trustEnforce.checked },
         },
     };
     const btn = f.querySelector('button[type=submit]');

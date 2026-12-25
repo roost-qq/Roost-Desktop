@@ -56,9 +56,8 @@ const MANAGED_ENVIRONMENT_KEYS = new Set([
   'DSH_ROOST_DATA',
   'ROOST_HOME',
   'ROOST_DESKTOP_MANAGED',
-  'ROOST_DESKTOP_KERNEL_ROOT',
+  'ROOST_DESKTOP_QQ_DIR',
   'ROOST_DESKTOP_WORKSPACE_ROOT',
-  'ROOST_DESKTOP_KERNEL_PROXIES',
   'ROOST_DESKTOP_PARENT_ORIGIN',
   'DSH_DESKTOP_USER_DATA_DIR',
 ])
@@ -157,7 +156,7 @@ export function bootstrapDesktopProduct(options: BootstrapDesktopProductOptions)
 
   options.application.setName(PRODUCT_CONFIG.identity.productName)
   options.application.setAppUserModelId(PRODUCT_CONFIG.identity.appId)
-  for (const path of [paths.shell, paths.sessionData, paths.logs]) options.preparePath?.(path)
+  for (const path of [paths.shell, paths.sessionData, paths.logs, paths.roostHome]) options.preparePath?.(path)
   options.application.setPath('userData', paths.shell)
   options.application.setPath('sessionData', paths.sessionData)
   options.application.setPath('logs', paths.logs)
@@ -185,26 +184,26 @@ export function bootstrapDesktopProduct(options: BootstrapDesktopProductOptions)
 }
 
 /**
- * Resolve the only accepted packaged seed path or the explicit development path.
+ * Resolve the only accepted packaged QQ program path or the explicit development path.
  * @param product - Recognized Roost product.
  * @param environment - Desktop process environment.
  * @param resourcesPath - Installed Electron resources directory.
- * @returns Absolute seed directory owned by this release or the explicit development workspace.
+ * @returns Absolute QQ program directory owned by this release or the explicit development workspace.
  */
-export function resolveRoostSeedDirectory(
+export function resolveRoostProgramDirectory(
   product: RoostDesktopProduct,
   environment: Readonly<Record<string, string | undefined>>,
   resourcesPath: string,
 ): string {
-  if (!product.isDevelopment) return win32.join(resourcesPath, 'roost-seed')
-  const seedDirectory = environmentValue(environment, 'ROOST_DESKTOP_SEED_DIR')?.trim()
-  if (seedDirectory === undefined || seedDirectory.length === 0) {
+  if (!product.isDevelopment) return win32.join(resourcesPath, 'roost-qq')
+  const programDirectory = environmentValue(environment, 'ROOST_DESKTOP_SEED_DIR')?.trim()
+  if (programDirectory === undefined || programDirectory.length === 0) {
     throw new Error('desktop product: ROOST_DESKTOP_SEED_DIR is required for a Roost development launch')
   }
-  if (!win32.isAbsolute(seedDirectory)) {
+  if (!win32.isAbsolute(programDirectory)) {
     throw new Error('desktop product: ROOST_DESKTOP_SEED_DIR must be an absolute Windows path')
   }
-  return seedDirectory
+  return programDirectory
 }
 
 /**

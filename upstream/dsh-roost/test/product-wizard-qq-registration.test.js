@@ -541,7 +541,7 @@ test('first launch auto-checks installation once and Back stays on the environme
     assert.equal(rig.saves.length, 1)
     assert.equal(rig.calls.filter(([, path]) => path === '/setup').length, 1)
     fireEvent.click(button('上一步'))
-    await screen.findByText('已安装 1.2.3')
+    await screen.findByText('已就绪')
     assert.match(currentStep(), /环境确认/)
     assert.equal(rig.progress.currentStep, 'environment')
     assert.equal(rig.saves.length, 2)
@@ -650,7 +650,8 @@ test('one click per configured step saves and checks without model calls, QQ sen
     fireEvent.click(button('下一步'))
     await screen.findByText('已有账号在线')
     assert.equal(screen.queryByRole('combobox'), null)
-    assert.equal(rig.progress.steps.model.check.status, 'passed')
+    assert.equal(rig.progress.steps.model.check.status, 'checked')
+    assert.match(document.querySelector('.rpp-steps').textContent, /待测试/)
     const modelWrites = rig.calls.filter(([, , body]) => body?.op === 'model.set')
     assert.equal(modelWrites.length, 1)
     assert.equal(modelWrites[0][2].arg.default.provider, 'deepseek-official')
@@ -836,7 +837,8 @@ test('QQ card offers takeover reconnect, does not claim delivery, and waits for 
   assert.equal(screen.queryByText('需用真实账号验证'), null)
   assert.equal(posts.length, 0)
   fireEvent.click(button('重新连接'))
-  await screen.findByText('发条消息试试')
+  await screen.findByText('等待直连接通')
+  assert.equal(screen.queryByText('可以接收消息'), null)
   assert.equal(screen.queryByText('重新连接'), null)
   assert.deepEqual(posts, [{ path: '/desktop/qq-reconnect', body: {}, header: '1' }])
   home.unmount()
@@ -1332,6 +1334,25 @@ test('non-QQ wizard steps never auto-start Roost', async () => {
   }
 })
 
+test('QQ gate recommends reinstalling the app if the bundled service is missing after start', async () => {
+  const rig = createWizardRig({
+    running: false,
+    setupReads: [
+      { ok: true, installed: true, running: false },
+      { ok: true, installed: false, running: false },
+    ],
+  })
+  const result = await renderWizard(rig, { waitForRegistration: false })
+  try {
+    await screen.findByText('未找到内置服务')
+    assert.ok(screen.getByText(/请重新安装 Roost Desktop/))
+    assert.equal(rig.setupStartCount, 1)
+  } finally {
+    result.unmount()
+    rig.dispose()
+  }
+})
+
 test('QQ gate reports unavailable, unknown and uninstalled states without starting', async () => {
   const cases = [
     {
@@ -1342,7 +1363,7 @@ test('QQ gate reports unavailable, unknown and uninstalled states without starti
           { ok: true, installed: false, running: false },
         ],
       },
-      expected: 'Roost 尚未安装',
+      expected: '未找到内置服务',
     },
     {
       label: 'unknown',
@@ -1361,6 +1382,7 @@ test('QQ gate reports unavailable, unknown and uninstalled states without starti
     const result = await renderWizard(rig, { waitForRegistration: false })
     try {
       await screen.findByText(item.expected)
+      if (item.label === 'uninstalled') assert.ok(screen.getByText(/请重新安装 Roost Desktop/))
       assert.equal(rig.setupStartCount, 0, item.label)
     } finally {
       result.unmount()

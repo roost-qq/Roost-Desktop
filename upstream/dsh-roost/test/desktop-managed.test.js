@@ -11,7 +11,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { loadConfig, saveConfig } from '../src/config.js';
-import { readDesktopComponentUpdates } from '../src/desktop-component-updates.js';
 import {
   applyDesktopManagedConfig,
   createDesktopHostTarget,
@@ -67,6 +66,7 @@ const MANAGED_KEYS = [
   'ROOST_DESKTOP_MANAGED',
   'ROOST_DESKTOP_PARENT_ORIGIN',
   'ROOST_HOME',
+  'ROOST_DESKTOP_QQ_DIR',
   'DSH_ROOST_DATA',
 ];
 
@@ -78,21 +78,23 @@ async function withManagedEnvironment(run) {
   const dataDir = join(root, 'dsh-roost-data');
   const roostHome = join(root, 'services', 'roost');
 
-  mkdirSync(join(roostHome, 'src'), { recursive: true });
+  const program = join(root, 'Roost Desktop', 'resources', 'roost-qq');
+  mkdirSync(join(program, 'src'), { recursive: true });
   mkdirSync(join(roostHome, 'data'), { recursive: true });
-  writeFileSync(join(roostHome, 'src', 'main.js'), '// test fixture\n', 'utf8');
+  writeFileSync(join(program, 'src', 'main.js'), '// test fixture\n', 'utf8');
   writeFileSync(
-    join(roostHome, 'package.json'),
+    join(program, 'package.json'),
     JSON.stringify({ name: 'qq-bot-roost', version: 'test' }),
     'utf8',
   );
 
   process.env.ROOST_DESKTOP_MANAGED = '1';
   process.env.ROOST_HOME = roostHome;
+  process.env.ROOST_DESKTOP_QQ_DIR = program;
   process.env.DSH_ROOST_DATA = dataDir;
 
   try {
-    return await run({ root, dataDir, roostHome });
+    return await run({ root, dataDir, roostHome, program });
   } finally {
     for (const key of MANAGED_KEYS) {
       if (previous[key] === undefined) delete process.env[key];
@@ -208,17 +210,12 @@ test('stopped managed core shows its installed version without starting a proces
       log: () => {},
       spawnRoost,
     });
-    for (const force of [false, true]) {
-      const result = await readDesktopComponentUpdates(setup, { force });
-      assert.equal(result.running, false);
-      assert.equal(result.framework.state, 'unavailable');
-      assert.equal(result.framework.current, '1.2.5');
-      assert.equal(result.framework.latest, '');
-      assert.equal(result.framework.hasUpdate, false);
-      assert.equal(result.plugins.state, 'unavailable');
-      assert.match(result.framework.message, /尚未运行/);
-      assert.match(result.plugins.message, /尚未运行/);
-    }
+    const result = await setup.componentStatus();
+    assert.equal(result.running, false);
+    assert.equal(result.version, 'test');
+    assert.equal(result.dir, roostHome);
+    delete process.env.ROOST_DESKTOP_QQ_DIR;
+    assert.equal((await setup.componentStatus()).installed, false);
     assert.equal(spawnRoost.mock.callCount(), 0);
     for (const call of fetch.mock.calls) {
       assert.match(String(call.arguments[0]), /^http:\/\/127\.0\.0\.1:\d+\/healthz$/);
@@ -257,15 +254,9 @@ test('managed mode rejects core install, replacement, removal, directory changes
       /Roost Desktop 统一管理核心，受管模式不允许/,
     );
 
-    const manual = await setup.frameworkUpdateApply();
-    assert.equal(manual.ok, false);
-    assert.match(manual.error, /Roost Desktop 统一管理核心/);
-
-    const automatic = await setup.maybeAutoUpdate();
-    assert.equal(automatic.ok, false);
-    assert.equal(automatic.skipped, 'desktop_managed');
-    assert.match(automatic.error, /Roost Desktop 统一管理核心/);
-
+    for (const removed of ['frameworkUpdateApply', 'frameworkUpdateStatus', 'maybeAutoUpdate']) {
+      assert.equal(removed in setup, false);
+    }
   });
 });
 
@@ -311,7 +302,7 @@ test('managed Electron launch keeps process.execPath and argument array, sets th
       assert.equal(calls.length, 1, '并发启动只能调用一次 spawn');
       const [command, args, options] = calls[0];
       assert.equal(command, process.execPath);
-      assert.deepEqual(args, ['src/main.js', '--serve', '--no-open']);
+      assert.deepEqual(args, [join(process.env.ROOST_DESKTOP_QQ_DIR, 'src', 'main.js'), '--serve', '--no-open']);
       assert.equal(options.cwd, roostHome);
       assert.equal(options.env.ROOST_HOME, roostHome);
       assert.equal(

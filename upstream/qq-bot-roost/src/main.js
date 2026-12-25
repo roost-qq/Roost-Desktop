@@ -18,7 +18,6 @@ import { openBrowser } from './browser.js';
 import { WebhookServer } from './webhook.js';
 import { startWebServer } from './web/server.js';
 import { Services } from './services/index.js';
-import { recoverInterruptedUpdate } from './updater.js';
 import { emitMessage } from './message-bus.js';
 import { MailService, setSharedMail } from './mail/service.js';
 import { VerifyStore } from './mail/verify.js';
@@ -757,6 +756,8 @@ function createMockApi(botName, metrics = null) {
     // 素材页的本地桩：纯内存，重启即清空，不会碰官方 100 张配额
     const mockImages = new Map();
     let mockImageSeq = 0;
+    /** 出站消息 id 必须唯一：账本按 botId:msgId 去重，固定 'mock' 会让第二条起的回复全被吞 */
+    let mockMsgSeq = 0;
     const echo = (scene) => async (target, body) => {
         metrics?.bump('sent');
         // markdown 消息单独打印正文，否则一堆 JSON 没法看
@@ -764,7 +765,7 @@ function createMockApi(botName, metrics = null) {
             ? `[markdown]\n${body.markdown.content}`
             : body?.content ?? JSON.stringify(body);
         console.log(`\n→ [${botName}] [${scene} ${target}] ${text}`);
-        return { id: 'mock', timestamp: Date.now() };
+        return { id: `mock-${Date.now()}-${++mockMsgSeq}`, timestamp: Date.now() };
     };
     return {
         sendGroup: echo('群'),
@@ -1079,26 +1080,6 @@ async function main() {
     });
     if (globalCfg.logs?.enabled !== false) {
         await attachLogFile('core', PATHS.coreLog, { maxBytes: globalCfg.logs?.maxBytes });
-    }
-    /**
-     * 上次更新如果被强杀（断电 / 任务管理器结束），src/ 可能是半新半旧。
-     * 必须在加载任何代码之前回滚——晚一步就是在混着两个版本的进程里跑。
-     */
-    const recovered = await recoverInterruptedUpdate().catch((e) => {
-        log.error(`检查未完成的更新时出错：${e.message}`);
-        return { recovered: false };
-    });
-    if (recovered.recovered) {
-        /**
-         * 回滚后**必须退出**，不能接着跑。
-         *
-         * 模块是在这行之前 import 的，此刻内存里装的还是「被打断的那一版」，
-         * 而磁盘已经回到旧版了。继续跑就是「用新代码读旧文件」，
-         * 报错会指向一堆莫名其妙的地方。让用户重启一次，两边就一致了。
-         */
-        log.warn(`已回滚上次未完成的更新（${recovered.from} → ${recovered.to}），请重新启动一次`);
-        await flushLogs().catch(() => { });
-        process.exit(0);
     }
     // 单机器人 → 多机器人结构迁移（只跑一次）
     const mig = await migrateToMultiBot();

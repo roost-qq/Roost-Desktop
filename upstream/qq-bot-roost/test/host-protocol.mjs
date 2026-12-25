@@ -680,7 +680,7 @@ test('传输：带 Origin 且不同源直接拒，同源放行', async (t) => { 
 async function readSse(port, query, n) {
   const ctrl = new AbortController();
   const res = await fetch(`${base(port)}/events?${query}`, {
-    headers: auth, signal: ctrl.signal,
+    headers: auth, signal: AbortSignal.any([ctrl.signal, AbortSignal.timeout(5000)]),
   });
   assert.equal(res.status, 200);
   assert.match(res.headers.get('content-type'), /text\/event-stream/);
@@ -777,6 +777,78 @@ test('补拉语义：差太多发 gap、恰好接上补事件、首次连接不�
 
 /** 顶层 await：load 在没装时返回 null，不抛 */
 const wsMod = typeof WebSocket === 'undefined' ? null : await extDeps.load('ws');
+
+test('桌面首连仅补发启动时间及最近一分钟内的消息，同实例正常补拉仍按序号', () => {
+  const bridge = new HostBridge({ runtime: makeRuntime(), cfg: {}, botId: 'test-bot' });
+  const now = Date.now();
+  const start = now - 5000;
+  bridge.seq = 6;
+  bridge.buffer = [
+    { seq: 1, event: 'message', at: now - 61000 },
+    { seq: 2, event: 'message', at: start - 1 },
+    { seq: 3, event: 'message', at: start },
+    { seq: 4, event: 'notice', at: start + 1 },
+    { seq: 5, event: 'message', at: start + 2 },
+    { seq: 6, event: 'message', at: now + 60000 },
+  ];
+  const replay = (since, desktopSince, previousInstanceId = '') =>
+    bridge.replaySince(since, { desktopSince, previousInstanceId }).map(frame => frame.seq);
+  assert.deepEqual(replay(0, String(start)), [3, 5]);
+  assert.deepEqual(replay(0, now - 120000), [2, 3, 5]);
+  assert.deepEqual(replay(0, start, bridge.instanceId), [3, 5]);
+  assert.deepEqual(replay(12, start, 'old-instance'), [3, 5]);
+  assert.deepEqual(replay(3, start, bridge.instanceId), [4, 5, 6]);
+  assert.deepEqual(replay(3, undefined), [4, 5, 6]);
+  for (const invalid of [undefined, null, false, 'invalid', 0, -1, NaN, Infinity, [start], start + 0.5, now + 30000]) {
+    assert.deepEqual(replay(0, invalid), []);
+  }
+});
+
+async function earlyMessages(t) {
+  const bridge = new HostBridge({
+    runtime: makeRuntime(), botId: 'test-bot',
+    cfg: { enabled: true, token: TOKEN, host: '127.0.0.1' },
+    createServer: options => createHostServer({ ...options, port: 0 }),
+  });
+  t.after(() => bridge.stop());
+  await bridge.start();
+  assert.equal(bridge.state, 'running');
+  const start = Date.now();
+  for (const kind of ['c2c', 'group']) {
+    bridge.onMessage({ kind, chatId: 'fixture-' + kind, id: 'early-' + kind, addressed: true, content: 'hello' });
+  }
+  return { bridge, start };
+}
+
+test('SSE 桌面订阅在 QQ 私聊、群 @ 之后建立也能按顺序收到首批消息', async t => {
+  const { bridge, start } = await earlyMessages(t);
+  const frames = await readSse(bridge.port, 'since=0&desktopSince=' + start, 3);
+  assert.equal(frames[0].type, 'welcome');
+  assert.deepEqual(frames.slice(1).map(f => f.data.msgId), ['early-c2c', 'early-group']);
+  const afterRestart = await readSse(bridge.port, 'since=49&previousInstanceId=old&desktopSince=' + start, 3);
+  assert.deepEqual(afterRestart.slice(1).map(f => f.seq), [1, 2]);
+  const same = await readSse(bridge.port, 'since=1&previousInstanceId=' + bridge.instanceId + '&desktopSince=' + start, 2);
+  assert.equal(same[1].seq, 2);
+});
+
+test('WS 桌面握手的旧实例水位不能跳过新实例的第一条消息', { skip: !wsMod, timeout: 5000 }, async t => {
+  const { bridge, start } = await earlyMessages(t);
+  const ws = new WebSocket(`ws://127.0.0.1:${bridge.port}/ws?access_token=${TOKEN}`);
+  t.after(() => ws.close());
+  const frames = [];
+  await new Promise((resolve, reject) => {
+    ws.addEventListener('error', reject, { once: true });
+    ws.addEventListener('open', () => ws.send(JSON.stringify({
+      type: 'hello', client: 'dsh-roost', since: 77, desktopSince: start, previousInstanceId: 'old',
+    })), { once: true });
+    ws.addEventListener('message', e => {
+      frames.push(JSON.parse(String(e.data)));
+      if (frames.length === 3) resolve();
+    });
+  });
+  assert.equal(frames[0].type, 'welcome');
+  assert.deepEqual(frames.slice(1).map(f => f.data.msgId), ['early-c2c', 'early-group']);
+});
 
 test('WS 主通道：hello/welcome → req/res → 事件推送', { skip: !wsMod && '没装 ws 或 Node 没有内置 WebSocket' }, async (t) => {
   const { methods } = makeMethods();

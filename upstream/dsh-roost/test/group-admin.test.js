@@ -174,7 +174,7 @@ test('muteStatus：框架缺这条出口时翻译成 need_framework，不说成�
   const r = await adm.muteStatus('g1');
   assert.equal(r.ok, false);
   assert.equal(r.reason, 'need_framework');
-  assert.match(r.message, /升级框架/);
+  assert.match(r.message, /升级 Roost 桌面版/);
 });
 
 test('members：官方内邀没开时退回账本，并标明来源', async () => {

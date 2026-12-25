@@ -44,7 +44,7 @@ const REASON_TEXT = Object.freeze({
   /** 写请求本身报错（权限 / 网络 / 参数），和「请求通了但没生效」要分开说 */
   write_failed: '写入请求本身失败了（权限、网络或参数问题），原因见详情',
   /** 框架版本太旧，协议层还没有这个方法 */
-  need_framework: '框架版本太旧，缺这条群管出口；升级框架后可用',
+  need_framework: '当前版本不支持这项群管理操作，请升级 Roost 桌面版后重试',
   no_msg_id: '这条撤回不了：账本里没有记下官方消息 ID',
   need_confirm: '这个动作影响全群，得先确认一次',
 });
@@ -107,7 +107,7 @@ export function createGroupAdmin({
   /**
    * 框架版本比本模块旧时，协议层没有这个方法，回的是 `NOT_FOUND` +
    * 「没有这个方法：group.xxx」。翻译成 `need_framework`，别让面板把它
-   * 当成「群不支持」——两者要用户做的事完全不同（一个升级框架，一个去申请内邀）。
+   * 当成「群不支持」——两者要用户做的事完全不同（一个升级桌面版，一个去申请内邀）。
    */
   const isMissingMethod = (e) =>
     String(e?.code ?? '') === 'NOT_FOUND' || /没有这个方法/.test(String(e?.message ?? ''));

@@ -23,17 +23,6 @@ type InvokeHandler = (event: InvokeEvent, ...args: unknown[]) => unknown
 const fileDrag = vi.hoisted(() => ({ dispose: vi.fn<() => Promise<void>>(), install: vi.fn() }))
 vi.mock('../src/file-drag.ts', () => ({ installDesktopFileDrag: () => { fileDrag.install(); return fileDrag.dispose } }))
 
-const roostSeed = vi.hoisted(() => ({ materialize: vi.fn(async () => {}) }))
-// tsdown resolves this virtual module to the managed plugin during packaging.
-vi.mock('../src/desktop-kernel.js', () => ({
-  resolveKernelProxies: async () => '{}',
-  prepareDesktopKernel: async (home: string, seed: string, materialize: (source: string, target: string) => Promise<void>) => {
-    await materialize(seed, home)
-    return {}
-  },
-}))
-vi.mock('../src/roost-seed.ts', () => ({ materializeRoostSeed: roostSeed.materialize }))
-
 const sharedTextures = vi.hoisted(() => ({ reset: vi.fn(async () => {}) }))
 vi.mock('../src/shared-texture/main.ts', () => ({
   createDesktopSharedTextures: () => ({ channel: { attach: () => () => false }, reset: sharedTextures.reset, dispose: async () => {} }),
@@ -572,7 +561,7 @@ describe('desktop main startup', () => {
     vi.spyOn(product, 'bootstrapDesktopProduct').mockImplementation(options => bootstrap({
       ...options, manifest: {
         dshDesktopAppId: 'com.roost.desktop',
-        roostDesktop: { productRelease: '0.3.0-beta.4', updateMode: 'manual' },
+        roostDesktop: { productRelease: '0.4.0-beta.4', updateMode: 'manual' },
       },
     }))
     return installation
@@ -593,6 +582,7 @@ describe('desktop main startup', () => {
     expect(primary!.show).not.toHaveBeenCalled()
     harness.prepared.resolve()
     await harness.hostStarted.promise
+    expect(harness.hosts[0]!.options.environment?.ROOST_DESKTOP_QQ_DIR).toBe('desktop-test-resources\\roost-qq')
     expect(harness.hosts[0]!.options.environment?.ROOST_DESKTOP_WORKSPACE_ROOT).toBe(join(installation, 'workspaces'))
     harness.hosts[0]!.ready.resolve()
     await primary!.shown.promise
@@ -685,7 +675,7 @@ describe('desktop main startup', () => {
 
     await readyForUpdate()
 
-    expect(roostSeed.materialize).toHaveBeenCalledOnce()
+    expect(process.env.ROOST_DESKTOP_QQ_DIR).toBe('C:\\roost-seed-fixture')
     expect(await invoke(MANDATORY_IPC.status, 'app')).toBeUndefined()
     expect(invoke(DESKTOP_IPC.loginItemGet, 'app')).toBe('unsupported')
     expect(invoke(DESKTOP_IPC.loginItemSet, 'app', true)).toBe('unsupported')

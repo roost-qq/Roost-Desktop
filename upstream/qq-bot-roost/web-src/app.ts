@@ -15,7 +15,6 @@ import './pages-config.js';
 import './pages-plugins.js';
 import './pages-people.js';
 import './p1.js';
-import './pages-dev.js';
 import './chat.js';
 import { boot } from './boot.js';
 

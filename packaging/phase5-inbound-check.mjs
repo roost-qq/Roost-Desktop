@@ -7,20 +7,23 @@
  * --control keeps the configured port valid to compare older builds.
  * --memory-link exercises a local, temporary TLS pairing on a private adapter.
  * --reconnect checks the packaged host and framework routes with a displaced fixture bot.
- * --local-kernel also loads the locally built .rku after verifying it against product/kernel.json.
+ * --early sends messages before the initial subscription and after a sequence
+ * reset, then verifies ordinary live delivery on the same connection.
+ * --skip-first returns two model silences followed by an ordinary reply in one chat.
+ * --review verifies that the reviewed text is sent in place of the draft.
+ * --delegate runs one text-only subtask per permission scope with a synthetic owner.
  */
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
-import { appendFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { appendFile, cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 import { DesktopHostProcess } from '../upstream/deepseek-harness/apps/desktop/src/host-process.ts'
 import { applyRoostProfileDefaults, createPluginProfile, installationWorkspaces } from '../upstream/deepseek-harness/apps/desktop/src/project-manager.ts'
-import { materializeRoostSeed } from '../upstream/deepseek-harness/apps/desktop/src/roost-seed.ts'
 import { mockServer, textEvents } from '../upstream/deepseek-harness/packages/llm/llm-deepseek/tests/mock-server.ts'
 
 const repo = resolve(import.meta.dirname, '..')
@@ -29,15 +32,21 @@ const folder = resolve(process.argv[2] || join(harness, 'apps/desktop/.desktop-b
 const resources = join(folder, 'resources')
 const runtime = join(resources, 'runtime')
 const report = process.argv[3] || join(repo, 'reports/phase5-inbound.json')
-const restart = process.argv.includes('--restart')
+const early = process.argv.includes('--early')
+const restart = early || process.argv.includes('--restart')
 const memoryLink = process.argv.includes('--memory-link')
 const reconnect = process.argv.includes('--reconnect')
-const localKernel = process.argv.includes('--local-kernel')
+const review = process.argv.includes('--review')
+const delegate = process.argv.includes('--delegate')
+const skipFirst = process.argv.includes('--skip-first')
+if (skipFirst && (review || memoryLink || reconnect || restart || delegate)) throw new Error('Run --skip-first separately')
+if (delegate && (review || memoryLink || reconnect || restart)) throw new Error('Run --delegate separately')
 const drift = !process.argv.includes('--control')
 const stage = join(repo, 'staging/phase5')
 await mkdir(stage, { recursive: true })
 const work = await mkdtemp(join(stage, 'inbound-'))
 const roost = join(work, 'services/roost')
+const program = join(work, 'resources/roost-qq')
 const deps = join(harness, 'node_modules/.pnpm')
 const wsDir = (await readdir(deps)).filter(name => /^ws@8\.\d+\.\d+$/.test(name)).sort().at(-1)
 assert.ok(wsDir, 'Local WebSocket transport dependency missing')
@@ -121,6 +130,7 @@ async function exercise(transport, { buildMessage, HostBridge, createHostServer 
   const token = randomUUID()
   const replies = []
   const via = []
+  const subscriptions = []
   const bot = {
     id: 'main', name: 'Local fixture', state: 'running', online: true, mock: true,
     cfg: { id: 'main', appId: memoryLink ? '123456789' : 'test-only', owners: [] },
@@ -136,12 +146,39 @@ async function exercise(transport, { buildMessage, HostBridge, createHostServer 
       ...options, port, ws: transport === 'sse' ? null : ws,
       attach: (sink, info) => {
         via.push(info.via)
-        return options.attach(sink, info)
+        const result = options.attach(sink, info)
+        if (early) subscriptions.push({ via: info.via, since: info.since, welcomeSeq: result.welcome.seq,
+          replayed: result.frames.filter(frame => frame.type === 'event').length })
+        return result
       },
     }),
   })
   let bridge = createBridge()
-  const model = await mockServer(Array.from({ length: 5 }, () => ({ kind: 'sse', events: textEvents })))
+  const verdictEvents = textEvents.map(line => {
+    const event = JSON.parse(line)
+    if (event.type !== 'content_block_delta') return line
+    event.delta.text = JSON.stringify({ verdict: 'fix', text: 'reviewed hello', dims: ['tone'], reason: 'fixture' })
+    return JSON.stringify(event)
+  })
+  const scope = transport === 'auto' ? 'workspace' : 'host'
+  const expectedResult = 'DESKTOP_' + scope.toUpperCase() + '_OK'
+  const delegateEvents = [
+    JSON.parse(textEvents[0]),
+    { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'toolu_fixture', name: 'roost_task', input: {} } },
+    { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: JSON.stringify({
+      action: 'start', goal: 'Only output ' + expectedResult + '. Do not use tools. test_id=standalone_check.',
+    }) } },
+    { type: 'content_block_stop', index: 0 },
+    { type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage: { output_tokens: 4 } },
+    { type: 'message_stop' },
+  ].map(entry => JSON.stringify(entry))
+  const childEvents = textEvents.map(line => line.replace('hello', expectedResult))
+  const skipEvents = textEvents.map(line => line.replace('hello', '<<skip>>'))
+  const model = await mockServer(Array.from({ length: 10 }, (_, index) => ({
+    kind: 'sse',
+    events: skipFirst && index < 2 ? skipEvents
+      : delegate ? (index === 0 ? delegateEvents : childEvents) : (review && index % 2 ? verdictEvents : textEvents),
+  })))
   let staleConnections = 0
   const decoy = createServer((request, response) => {
     if (request.url === '/health') response.writeHead(200).end('{}')
@@ -169,7 +206,13 @@ async function exercise(transport, { buildMessage, HostBridge, createHostServer 
     })).trim().split('\n').filter(Boolean).length
     await writeFile(join(data, 'config.json'), JSON.stringify({
       server: { token: randomUUID() },
-      roostHost: { enabled: true, autoStart: false, url: 'http://127.0.0.1:' + (drift ? stalePort : bridge.port), token, transport },
+      review: { enabled: review, mode: 'tone' },
+      ...(delegate ? {
+        ownerAliases: ['fixture-friend'], speakUp: { chatId: 'fixture-friend' },
+        chat: { tools: scope === 'host', subagent: { enabled: true, forceDelegate: true } },
+      } : {}),
+      roostHost: { enabled: true, autoStart: false, url: 'http://127.0.0.1:' + (drift ? stalePort : bridge.port), token, transport,
+        ...(skipFirst ? { merge: { waitSec: 0.1, groupWaitSec: 0.1 } } : {}) },
     }))
     const environment = {
       ...Object.fromEntries(Object.entries(process.env).filter(([key]) =>
@@ -180,7 +223,7 @@ async function exercise(transport, { buildMessage, HostBridge, createHostServer 
       APPDATA: join(sandbox, 'roaming'), LOCALAPPDATA: join(sandbox, 'local'),
       NARB_NATIVE_CACHE_DIR: join(sandbox, 'cache'), TEMP: temp, TMP: temp,
       ROOST_HOME: roost, DSH_ROOST_DATA: data, ROOST_DESKTOP_WORKSPACE_ROOT: workspace, ROOST_DESKTOP_MANAGED: '1',
-      ...(localKernel ? { ROOST_DESKTOP_KERNEL_ROOT: join(work, 'kernel') } : {}),
+      ROOST_DESKTOP_QQ_DIR: program,
     }
     // DesktopHostProcess launches only the Node-mode plugin host, not the GUI.
     host = new DesktopHostProcess(join(folder, 'Roost Desktop.exe'), join(resources, 'app.asar/dsh'), profile, {
@@ -205,8 +248,14 @@ async function exercise(transport, { buildMessage, HostBridge, createHostServer 
       assert.equal(response.status, expectedStatus, path)
       return response.json()
     }
-    const { build } = await request('/desktop/kernel')
-    assert.ok(build)
+    const build = JSON.parse(await readFile(join(program, 'package.json'))).version
+    assert.equal(build, '1.2.8')
+    for (const removed of ['kernel', 'component-updates']) {
+      const response = await fetch(new URL('/roost/api/desktop/' + removed, ready.url), {
+        headers: { cookie: ready.authenticationCookie, 'sec-fetch-site': 'same-origin' }, redirect: 'error',
+      })
+      assert.equal(response.status, 404, 'Old desktop updater must be absent: ' + removed)
+    }
     let explicitLogins = 0
     const startOwned = async () => {
       const displace = reconnect ? marker + '.displace-' + explicitLogins : null
@@ -250,25 +299,32 @@ async function exercise(transport, { buildMessage, HostBridge, createHostServer 
       assert.equal((await request('/roost/pair/test', {})).ok, false, 'Cannot test the saved port before the owned panel starts')
       assert.equal(staleConnections, 0, 'Unverified direct port received a request on startup')
     }
-    await startOwned()
-    const test = await request('/roost/pair/test', {})
-    assert.equal(test.ok, true, 'Pairing RPC')
-    assert.equal(test.stream?.ok, true, 'Pairing stream')
-    assert.equal(test.stream.connections, 1)
+    const startAndCheck = async () => {
+      await startOwned()
+      const test = await request('/roost/pair/test', {})
+      assert.equal(test.ok, true, 'Pairing RPC')
+      assert.equal(test.stream?.ok, true, 'Pairing stream')
+      assert.equal(test.stream.connections, 1)
+    }
+    if (!early) await startAndCheck()
     const chats = async () => (await request('/chats')).chats
     assert.equal((await chats()).length, 0)
     assert.equal(model.requests.length, 0)
     const linked = memoryLink ? await (await import('./memory-link-check.mjs')).openTestLink(ready) : null
     const cases = []
-    const events = ['C2C_MESSAGE_CREATE', 'GROUP_AT_MESSAGE_CREATE']
+    const events = delegate ? ['C2C_MESSAGE_CREATE'] : ['C2C_MESSAGE_CREATE', 'GROUP_AT_MESSAGE_CREATE']
     // Both message types should be the first new event after a sequence reset.
     if (transport === 'sse') events.reverse()
+    if (skipFirst) events.splice(1, 1, events[0], events[0])
+    let lastCompleted = 0
+    let firstSession
     // The next member uses the same desktop group session. A prior member's phone
     // transcript must not have been committed into that session's message history.
     if (linked) events.push('GROUP_AT_MESSAGE_CREATE')
+    if (early && !linked) events.push(...events)
     for (const event of events) {
       const group = event === 'GROUP_AT_MESSAGE_CREATE'
-      const otherMember = group && cases.length === 2
+      const otherMember = !skipFirst && group && cases.length === 2
       const afterRestart = restart && cases.length === 1
       if (afterRestart) {
         const previous = bridge.snapshot()
@@ -285,10 +341,7 @@ async function exercise(transport, { buildMessage, HostBridge, createHostServer 
         await bridge.start()
         assert.equal(bridge.port, previous.port)
         assert.equal(bridge.snapshot().seq, 0)
-        await startOwned()
-        const retest = await request('/roost/pair/test', {})
-        assert.equal(retest.ok, true)
-        assert.equal(retest.stream?.ok, true)
+        if (!early) await startAndCheck()
       }
       const chatId = group ? 'fixture-group' : 'fixture-friend'
       const marker = 'offline-' + randomUUID()
@@ -300,37 +353,116 @@ async function exercise(transport, { buildMessage, HostBridge, createHostServer 
       msg.eventId = randomUUID()
       assert.equal(msg.chatId, chatId)
       assert.equal(msg.kind, group ? 'group' : 'c2c')
-      const index = cases.length
+      const index = replies.length
+      const requestIndex = index * (review ? 2 : 1)
+      const beforeSubscription = early && cases.length < 2
+      if (beforeSubscription) {
+        assert.equal(bridge.snapshot().connections, 0)
+        assert.equal(bridge.snapshot().seq, 0)
+        assert.equal(subscriptions.length, cases.length)
+      }
       bridge.onMessage(msg)
       bridge.onMessage(msg) // A repeated platform event must not produce another turn.
+      if (beforeSubscription) {
+        assert.equal(bridge.snapshot().seq, 2, 'Both messages must be buffered before the panel is launched')
+        assert.equal(bridge.snapshot().connections, 0)
+        await startAndCheck()
+        assert.equal(subscriptions.length, cases.length + 1)
+        assert.ok(subscriptions.at(-1).welcomeSeq >= 2, 'The first subscription must cover the buffered messages')
+        // Keep collecting the other transport and live controls on a broken build.
+        // Fail the run *after* the complete diagnostic receipt has been saved.
+        const deadline = Date.now() + 6000
+        while (Date.now() < deadline && !(await chats()).some(row => row.chatId === chatId)) await delay(100)
+        if (!(await chats()).some(row => row.chatId === chatId)) {
+          assert.equal(model.requests.length, requestIndex)
+          assert.equal(replies.length, index)
+          cases.push({ event, afterRestart, beforeSubscription, inPanel: false, modelSawInput: false,
+            replyMatchesSource: false, error: 'Missing first message after successful subscription' })
+          continue
+        }
+      }
       const inPanel = await waitFor(async () => (await chats()).find(row => row.chatId === chatId),
         event + ' visible in /chats via ' + via.at(-1) + (afterRestart ? ' after sequence reset and healthy pairing test' : ''))
       assert.ok(inPanel.sessionId)
-      const reply = await waitFor(() => replies[index], event + ' captured reply', 30000)
+      if (skipFirst) {
+        firstSession ??= inPanel.sessionId
+        assert.equal(inPanel.sessionId, firstSession, 'All three turns must use the same session')
+        const turn = cases.length
+        const input = await waitFor(() => model.requests[turn], event + ' reached the local model')
+        assert.ok(JSON.stringify(input.messages).includes(marker), 'The new input reached the expected model request')
+        const completed = await waitFor(async () => {
+          const { lastTurn } = await request('/status')
+          return lastTurn?.chatId === chatId && lastTurn.at > lastCompleted && lastTurn
+        }, 'completion of model turn ' + (turn + 1))
+        assert.equal(completed.ok, true)
+        lastCompleted = completed.at
+        // A model turn can finish before the outbound dispatcher. Wait for a
+        // real completion above, including the intentionally silent turn.
+        const deadline = Date.now() + (turn === 1 ? 500 : 2200)
+        while (Date.now() < deadline && !replies[index]) await delay(50)
+        const reply = replies[index]
+        const expected = ['在，消息收到了。', null, 'hello'][turn]
+        const output = reply?.payload?.markdown?.content ?? reply?.payload?.content ?? null
+        const matches = expected === null ? !reply : Boolean(reply && output === expected
+          && reply.kind === msg.kind && reply.target === chatId && reply.payload.msgId === msg.id)
+        assert.equal(model.requests.length, turn + 1, 'Exactly one model request per real input')
+        cases.push({ event, turn: turn + 1, modelResponse: turn < 2 ? '<<skip>>' : 'hello',
+          ...(turn === 0 ? { startupPrompt: JSON.stringify(input).includes('启动后第一次') } : {}),
+          output, expected, replyMatchesSource: matches, sent: replies.length - index, inPanel: true })
+        continue
+      }
+      if (delegate) {
+        const completed = await waitFor(async () => {
+          const snapshot = await request('/tasks')
+          return snapshot.rows?.find(row => row.state === 'completed')
+        }, 'delegated text task in ' + scope, 30000)
+        const ledger = JSON.parse(await readFile(join(data, 'delegation/tasks.json'), 'utf8'))
+        const task = ledger.tasks.find(row => row.id === completed.id)
+        assert.equal(task.state, 'completed')
+        assert.equal(task.scope, scope)
+        assert.equal(task.agentPreset, scope === 'workspace' ? 'roost-subagent-workspace' : 'roost-subagent')
+        assert.equal(task.result, expectedResult)
+        assert.ok(task.sid && task.child && task.child !== task.sid)
+        assert.ok(model.requests[0].tools.some(tool => tool.name === 'roost_task'))
+        assert.equal(staleConnections, 0)
+        return { scope, preset: task.agentPreset, childSession: true, result: task.result, state: task.state }
+      }
+      const reply = await waitFor(async () => {
+        if (review && !replies[index]) {
+          const log = await request('/review/log')
+          const failed = log.items.find(row => row.decision === 'blocked')
+          if (failed) throw new Error('Review blocked (' + model.requests.length + ' model requests): ' + failed.reason)
+        }
+        return replies[index]
+      }, event + ' captured reply', 30000)
       assert.equal(reply.kind, msg.kind)
       assert.equal(reply.target, chatId)
       assert.equal(reply.payload.msgId, msg.id)
-      assert.equal(reply.payload.markdown?.content ?? reply.payload.content, 'hello')
-      assert.ok(JSON.stringify(model.requests[index]?.messages).includes(marker), 'Inbound message reached local model')
-      await linked?.verify({ group, otherMember, marker, modelMessages: model.requests[index]?.messages, messageId: msg.id, waitFor })
+      assert.equal(reply.payload.markdown?.content ?? reply.payload.content, review ? 'reviewed hello' : 'hello')
+      if (review) assert.ok(JSON.stringify(model.requests[requestIndex + 1]?.messages).includes('hello'), 'Reviewer saw draft')
+      assert.ok(JSON.stringify(model.requests[requestIndex]?.messages).includes(marker), 'Inbound message reached local model')
+      await linked?.verify({ group, otherMember, marker, modelMessages: model.requests[requestIndex]?.messages, messageId: msg.id, waitFor })
       const disk = JSON.parse(await readFile(join(data, 'sessions.json'), 'utf8'))
       assert.ok(Object.values(disk.chats).some(row => row.sessionId === inPanel.sessionId))
-      cases.push({ event, afterRestart, ownerConfigured: false, inPanel: true, persisted: true, modelSawInput: true, replyMatchesSource: true })
+      cases.push({ event, afterRestart, ...(early ? { beforeSubscription } : {}), ownerConfigured: false,
+        inPanel: true, persisted: true, modelSawInput: true, replyMatchesSource: true })
     }
     await delay(350)
-    assert.equal(model.requests.length, cases.length)
-    assert.equal(replies.length, cases.length)
-    assert.equal((await chats()).length, 2)
+    const received = cases.filter(row => row.inPanel).length
+    assert.equal(model.requests.length, received * (review ? 2 : 1))
+    if (!skipFirst) assert.equal(replies.length, received)
+    assert.equal((await chats()).length, skipFirst ? 1 : 2)
     assert.equal(bridge.snapshot().connections, 1)
     assert.equal(via.length, restart ? 2 : 1)
-    // The .rku has no optional node_modules/ws. Its automatic mode must fall
-    // back to SSE. The installer itself includes ws and must use it in auto mode.
-    const expectedTransport = transport === 'sse' || localKernel ? 'sse' : 'ws'
+    const expectedTransport = transport === 'sse' ? 'sse' : 'ws'
     for (const channel of via) assert.equal(channel, expectedTransport)
     assert.equal(staleConnections, 0, 'No TCP connections should reach the stale listener')
     const saved = JSON.parse(await readFile(join(data, 'config.json'), 'utf8'))
     assert.equal(saved.roostHost.url, 'http://127.0.0.1:' + (drift ? stalePort : bridge.port))
-    return { build, requestedTransport: transport, actualTransport: via[0], modelRequests: model.requests.length,
+    return { framework: build, review, requestedTransport: transport, actualTransport: via[0], modelRequests: model.requests.length,
+      ...(skipFirst ? { skipFirstPassed: cases[0].startupPrompt && cases.every((item, i) =>
+        item.replyMatchesSource && item.sent === (i === 1 ? 0 : 1)) && replies.length === 2 } : {}),
+      ...(early ? { subscriptions, earlyDelivery: cases.every(row => row.inPanel && row.replyMatchesSource) } : {}),
       ...(reconnect ? { explicitLogins, takeoverRecovered: true, duplicateLoginSuppressed: true } : {}),
       ...(linked ? { memoryLink: await linked.finish() } : {}),
       portDrift: drift, staleConnections, authenticatedPanelReads: await panelReads(), pairingPreserved: true,
@@ -350,31 +482,27 @@ const output = process.stdout.write
 process.stdout.write = () => true
 try {
   process.env.ROOST_HOME = roost
-  if (localKernel) {
-    const { unpackKernel } = await import('../upstream/dsh-roost/src/desktop-kernel.js')
-    const meta = JSON.parse(await readFile(join(repo, 'product/kernel.json')))
-    const asset = await readFile(join(repo, 'staging/kernel/roost-kernel-' + meta.build + '.rku'))
-    for (const [name, bytes] of unpackKernel(asset, meta)) {
-      const path = join(work, 'kernel', name)
-      await mkdir(dirname(path), { recursive: true })
-      await writeFile(path, bytes, { flag: 'wx' })
-    }
-    receipt.externalKernel = { build: meta.build, sha256: meta.sha256 }
-  }
-  await materializeRoostSeed(join(localKernel ? join(work, 'kernel') : resources, 'roost-seed'), roost)
+  process.env.ROOST_DESKTOP_MANAGED = '1'
+  await cp(join(resources, 'roost-qq'), program, { recursive: true })
+  await mkdir(join(roost, 'src'), { recursive: true })
+  await writeFile(join(roost, 'src/main.js'), "throw new Error('stale user code was launched')")
   if (memoryLink || reconnect) {
     await mkdir(join(roost, 'config/bots'), { recursive: true })
     await writeFile(join(roost, 'config/bots/main.json'), JSON.stringify({ id: 'main', enabled: true, appId: '123456789' }), { flag: 'wx' })
   }
-  await writeFile(join(roost, 'src/main.js'), panelLauncher)
-  const seed = name => import(pathToFileURL(join(roost, 'src', name)))
+  await writeFile(join(program, 'src/main.js'), panelLauncher)
+  const seed = name => import(pathToFileURL(join(program, 'src', name)))
   const { buildMessage } = await seed('message.js')
   const { HostBridge } = await seed('host/index.js')
   const { createHostServer } = await seed('host/server.js')
   for (const transport of ['auto', 'sse']) {
     receipt.cases.push(await exercise(transport, { buildMessage, HostBridge, createHostServer }))
   }
+  if (early) receipt.status = receipt.cases.every(run => run.earlyDelivery) ? 'passed' : 'failed'
+  if (skipFirst) receipt.status = receipt.cases.every(run => run.skipFirstPassed) ? 'passed' : 'failed'
   await writeFile(report, JSON.stringify(receipt, null, 2) + '\n')
+  if (early) assert.equal(receipt.status, 'passed', 'One or more pre-subscription messages were lost')
+  if (skipFirst) assert.equal(receipt.status, 'passed', 'Unexpected first-turn silence, prompt, or follow-up behavior')
 } finally {
   process.stdout.write = output
   assert.equal(dirname(work), stage)

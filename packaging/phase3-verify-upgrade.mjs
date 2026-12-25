@@ -1,4 +1,5 @@
-/** Exercise the installed product's seed updater and backup routines without registering NSIS in Windows.
+/** Historical 0.3.x and earlier packages only. For 0.4+ use standalone-check.mjs.
+ * Exercise the installed product's seed updater and backup routines without registering NSIS in Windows.
  * node packaging/phase3-verify-upgrade.mjs --releases <release directory> --sevenZip <7za.exe>
  *   --asar <@electron/asar/lib/asar.js> --candidate <exe> --sha256 <frozen hash> --output <report.json>
  * Omit both candidate and sha256 to verify just the two published starting points.

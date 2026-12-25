@@ -63,12 +63,14 @@ test('appearance deep links use the same settings layout and keep preferences af
   assert.ok(button('设置概览'))
   assert.ok(swatch())
   await click(swatch())
+  await click(button('应用'))
   assert.equal(swatch().getAttribute('aria-pressed'), 'true')
   await click(button('设置概览'))
   assert.equal(swatch(), null)
   await click(button('外观与个性化'))
   assert.equal(swatch().getAttribute('aria-pressed'), 'true')
   await click(container.querySelector('.roost-swatch.host'))
+  await click(button('应用'))
 })
 
 test('embedded Roost settings use the page scroll and lock it only while a modal is open', async () => {

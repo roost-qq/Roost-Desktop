@@ -11,7 +11,7 @@ export function ownerBindingCapability(setup) {
     return Object.freeze({
       kind: 'loading',
       title: '主人绑定能力待读取',
-      message: '正在检查当前服务和机器人框架。',
+      message: '正在读取机器人状态。',
       canManage: true,
     })
   }
@@ -19,7 +19,7 @@ export function ownerBindingCapability(setup) {
     return Object.freeze({
       kind: 'service-offline',
       title: 'Roost 服务未运行',
-      message: '请先启动服务，再检查当前框架是否支持在页面内绑定主人。',
+      message: '启动机器人服务后即可继续设置主人。',
       canManage: true,
     })
   }
@@ -34,8 +34,8 @@ export function ownerBindingCapability(setup) {
   if (setup.ownersApi === false) {
     return Object.freeze({
       kind: 'unsupported',
-      title: '当前框架不支持页面内绑定',
-      message: '可从高级机器人管理继续绑定主人，或升级服务所使用的 Roost 框架。',
+      title: '此处暂时无法绑定主人',
+      message: '请在高级机器人管理中设置主人。',
       canManage: true,
     })
   }
@@ -803,7 +803,7 @@ export function createConnectionPanels(React, uiDeps = {}) {
             owners.map((id) => h('div', { className: 'rpp-list-row', key: id },
               h('div', { className: 'rpp-list-row-main' },
                 h('div', { className: 'rpp-list-row-title rpp-code' }, `${id.slice(0, 8)}…${id.slice(-4)}`),
-                h('div', { className: 'rpp-list-row-meta' }, '框架 owners')),
+                h('div', { className: 'rpp-list-row-meta' }, '已绑定的主人')),
               h(Button, {
                 variant: 'danger',
                 busy: busy === `remove:${id}`,
@@ -905,7 +905,7 @@ export function createConnectionPanels(React, uiDeps = {}) {
     return h(StatusCard, {
       title: 'QQ 账号',
       status: { tone, label },
-      source: '/account/bots（框架实际账号状态）',
+      source: '/account/bots（账号在线状态）',
       checkedAt: state.checkedAt,
       action: h(Button, { onClick: load }, '重新检查账号'),
     },

@@ -13,7 +13,6 @@
  * 这段脚本由宿主**注入到页面最前面**（`/ext-pages` 发 HTML 时拼进去），
  * 所以它一定先于页面自己的脚本执行。
  */
-
 export const PAGE_SHIM = `<script>(function(){
 "use strict";
 if (window.__roostBridge) return;
@@ -50,7 +49,10 @@ window.addEventListener("message", function (e) {
     var vals = d.vars && typeof d.vars === "object" ? d.vars : {};
     var applied = 0;
     for (var k in vals) {
-      if (!Object.prototype.hasOwnProperty.call(vars, k)) continue;
+      if (!Object.prototype.hasOwnProperty.call(vals, k)) continue;
+      /** D2：宿主 --dsw-alias-* 令牌快照按前缀放行，原有 3 个键照旧 */
+      var isAlias = k.indexOf("--dsw-alias-") === 0;
+      if (!Object.prototype.hasOwnProperty.call(vars, k) && !isAlias) continue;
       var v = String(vals[k] == null ? "" : vals[k]);
       /** 只挡注入通道（多写声明 / url 外链 / 尖括号）；color-mix 嵌套括号放行 */
       if (!v || /[;{}<>"']/.test(v) || /url|expression/i.test(v)) continue;
@@ -104,7 +106,10 @@ try { SELF = new URLSearchParams(location.search).get("id") || ""; } catch (e) {
  * 真正的数据外泄通道是 JSON，堵住这里就够了。
  */
 function pinSelf(abs) {
-  if (!SELF || abs.pathname.indexOf("/roost/api/ext-pages") !== 0) return false;
+  if (!SELF) return false;
+  /** 子路径部署（/app/Harness/dsh/roost/api/ext-pages）也要认：只认路径结尾，防 /xroost 误命中 */
+  var pi = abs.pathname.indexOf("/roost/api/ext-pages");
+  if (pi < 0 || abs.pathname.slice(pi) !== "/roost/api/ext-pages") return false;
   if (abs.searchParams.get("id") === SELF) return false;
   abs.searchParams.set("id", SELF);
   return true;
@@ -115,7 +120,8 @@ window.fetch = function (input, init) {
   var url = typeof input === "string" ? input : ((input && input.url) || "");
   var abs = null;
   try { abs = new URL(url, location.href); } catch (e) {}
-  if (abs && abs.pathname.indexOf("/roost/api/quick") === 0) {
+  var qi = abs ? abs.pathname.indexOf("/roost/api/quick") : -1;
+  if (abs && qi >= 0 && abs.pathname.slice(qi) === "/roost/api/quick") {
     var body = null;
     try { body = init && init.body ? JSON.parse(String(init.body)) : null; } catch (e) {}
     return call(String((body && body.op) || ""), (body && body.arg) || {});
@@ -138,11 +144,12 @@ if (typeof XMLHttpRequest === "function" && XMLHttpRequest.prototype && XMLHttpR
   };
 }
 })();</script>`;
-
 /** 把垫片插到页面最前面：有 `<head>` 就紧跟其后，没有就直接拼在最前。 */
 export function injectShim(html) {
-  const s = String(html ?? '');
-  if (!s) return s;
-  if (/<head[^>]*>/i.test(s)) return s.replace(/<head[^>]*>/i, (m) => m + PAGE_SHIM);
-  return PAGE_SHIM + s;
+    const s = String(html ?? '');
+    if (!s)
+        return s;
+    if (/<head[^>]*>/i.test(s))
+        return s.replace(/<head[^>]*>/i, (m) => m + PAGE_SHIM);
+    return PAGE_SHIM + s;
 }

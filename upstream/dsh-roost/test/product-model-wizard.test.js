@@ -32,13 +32,16 @@ const effortField = () => screen.getByLabelText(/^思考强度/)
 const testButton = () => screen.getByRole('button', { name: '测试连接' })
 
 // Exercise the real client wire adapter without a provider, API key, or network.
-function fixture({ compact = true, initial = {}, getFailure = false, global = account } = {}) {
+function fixture({ compact = true, initial = {}, getFailure = false, global = account, wizardModel } = {}) {
   const listeners = new Set()
   const requestedTests = []
   const state = {
     credentialSaved: false,
     defaultSel: initial,
     revision: 'rev-1',
+    wizardModel,
+    results: [],
+    rejected: false,
     getFailure,
     mode: 'ok',
     calls: [],
@@ -68,7 +71,7 @@ function fixture({ compact = true, initial = {}, getFailure = false, global = ac
       if (body.op === 'model.get') {
         if (state.getFailure) return json({ ok: false, message: '无法读取设置' }, 503)
         return json({
-          ok: true, revision: state.revision, kind: '', defaultSel: state.defaultSel,
+          ok: true, revision: state.revision, kind: '', defaultSel: state.defaultSel, wizardModel: state.wizardModel,
           global, effective: state.defaultSel.provider ? state.defaultSel : global,
           routeCredentials: { 'deepseek-official': state.credentialSaved ? 'configured' : 'missing', 'deepseek-account': 'configured' },
           byKindAll: { c2c: {}, group: {} }, byChat: {}, effort: '',
@@ -105,6 +108,8 @@ function fixture({ compact = true, initial = {}, getFailure = false, global = ac
     requestScope: service.requestScope,
     compact,
     wizardSaveRef,
+    onModelTestResult: result => state.results.push(result),
+    onRejectionChange: rejected => { state.rejected = rejected },
   }))
   return {
     state,
@@ -112,10 +117,10 @@ function fixture({ compact = true, initial = {}, getFailure = false, global = ac
     view,
     listeners,
     calls: op => state.calls.filter(call => call.op === op),
-    async testConnection(reply) {
-      assert.equal(testButton().disabled, false)
+    async testConnection(reply, button = testButton()) {
+      assert.equal(button.disabled, false)
       requestedTests.push(reply)
-      await act(async () => { fireEvent.click(testButton()) })
+      await act(async () => { fireEvent.click(button) })
       assert.equal(state.calls.filter(call => call.op === 'model.ping').length, requestedTests.length)
     },
     async closeSettings() {
@@ -143,6 +148,86 @@ function fixture({ compact = true, initial = {}, getFailure = false, global = ac
     },
   }
 }
+
+test('wizard restores a failed connection, allows a key change and leaves the new configuration untested', async () => {
+  const rig = fixture({ initial: account, wizardModel: { revision: 'a', test: 'failed' } })
+  try {
+    await screen.findByText('上次连接测试失败')
+    assert.equal(rig.state.rejected, true)
+    assert.equal((await rig.save()).ok, false)
+    assert.deepEqual(rig.state.results, [])
+    await rig.closeSettings()
+    assert.equal((await rig.save()).ok, false)
+    rig.state.wizardModel = { revision: 'b', test: 'untested' }
+    await rig.closeSettings()
+    assert.equal(screen.queryByText('上次连接测试失败'), null)
+    assert.ok(screen.getByText(/待测试，可以先保存/))
+    assert.equal(rig.state.rejected, false)
+    assert.deepEqual(await rig.save(), { ok: true })
+    assert.equal(rig.calls('model.ping').length, 0)
+    assert.equal(rig.calls('model.set').length, 0)
+  } finally {
+    rig.dispose()
+  }
+})
+
+test('an explicit non-auth failure overrides a prior pass until a successful retest', async () => {
+  const rig = fixture({ initial: account, wizardModel: { revision: 'a', test: 'passed' } })
+  try {
+    await screen.findByText('连接测试已通过')
+    // Flush the initial selection effect before issuing a new, user-owned ping.
+    await act(async () => {})
+    await rig.testConnection({ ok: false, code: 'MODEL_QUOTA', message: 'fixture-private' })
+    await screen.findByText('模型额度不足')
+    assert.equal(rig.state.rejected, true)
+    assert.equal((await rig.save()).ok, false)
+    assert.deepEqual(rig.state.results, [{ ...account, status: 'failed' }])
+    await rig.testConnection({ ok: true })
+    assert.equal(rig.state.rejected, false)
+    assert.deepEqual(rig.state.results, [{ ...account, status: 'failed' }, { ...account, status: 'passed' }])
+    assert.deepEqual(await rig.save(), { ok: true })
+    rig.state.wizardModel = { revision: 'b', test: 'untested' }
+    await rig.closeSettings()
+    assert.doesNotMatch(rig.view.container.textContent, /连接成功|连接测试已通过|fixture-private/)
+  } finally {
+    rig.dispose()
+  }
+})
+
+test('a failed API test never blocks selecting the independently configured account route', async () => {
+  const rig = fixture({ initial: official, wizardModel: { revision: 'api', test: 'failed' } })
+  try {
+    await screen.findByText('请先配置模型凭据')
+    await rig.closeSettings()
+    await screen.findByText('上次连接测试失败')
+    fireEvent.change(modelField(), { target: { value: accountKey } })
+    assert.equal(rig.state.rejected, false)
+    assert.equal(screen.queryByText('上次连接测试失败'), null)
+    rig.state.wizardModel = { revision: 'login', test: 'untested' }
+    assert.deepEqual(await rig.save(), { ok: true })
+    assert.equal(rig.state.defaultSel.provider, account.provider)
+    assert.equal(rig.calls('model.ping').length, 0)
+  } finally {
+    rig.dispose()
+  }
+})
+
+test('standalone catalog row tests report the clicked model and never overwrite another route', async () => {
+  const rig = fixture({ compact: false, initial: account, wizardModel: { revision: 'a', test: 'passed' } })
+  try {
+    await screen.findByText('生效模型已通过测试')
+    await rig.closeSettings()
+    const rows = screen.getAllByRole('button', { name: '连通测试（可能计费）' })
+    await rig.testConnection({ ok: false, code: 'MODEL_RATE_LIMIT' }, rows[1])
+    assert.deepEqual(rig.state.results, [{ ...official, status: 'failed' }])
+    assert.ok(screen.getByText('生效模型已通过测试'))
+    assert.equal(rig.state.rejected, false)
+    fireEvent.change(modelField(), { target: { value: officialKey } })
+    assert.equal(rig.state.rejected, true)
+  } finally {
+    rig.dispose()
+  }
+})
 
 test('wizard catches inherited official API without a key before writing or testing', async () => {
   const rig = fixture({ global: official })

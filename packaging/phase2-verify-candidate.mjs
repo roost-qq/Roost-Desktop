@@ -206,7 +206,7 @@ function isCriticalPayloadPath(path) {
   return normalized === 'Roost Desktop.exe'
     || normalized === 'resources/app.asar'
     || normalized.startsWith('resources/app.asar.unpacked/')
-    || normalized.startsWith('resources/roost-seed/')
+    || normalized.startsWith('resources/roost-qq/')
     || CRITICAL_RUNTIME_FILES.includes(normalized)
 }
 
@@ -331,11 +331,14 @@ async function main() {
     const expectedPayloadFiles = criticalPayloadEntries
       .map(entry => normalizeAsarPath(entry.normalizedPath))
       .sort()
+    if (entries.some(entry => /^resources\/(?:roost-seed|kernel)(?:\/|$)|\.rku$/iu.test(entry.normalizedPath))) {
+      throw new Error('installer contains a legacy standalone update payload')
+    }
     for (const requiredPayloadPath of [
       'Roost Desktop.exe',
       'resources/app.asar',
-      'resources/roost-seed/package.json',
-      'resources/roost-seed/roost-seed-manifest.json',
+      'resources/roost-qq/package.json',
+      'resources/roost-qq/roost-seed-manifest.json',
       ...CRITICAL_RUNTIME_FILES,
     ]) {
       if (!expectedPayloadFiles.includes(requiredPayloadPath)) {
@@ -361,7 +364,7 @@ async function main() {
         'Roost Desktop.exe',
         'resources\\app.asar',
         'resources\\app.asar.unpacked\\*',
-        'resources\\roost-seed\\*',
+        'resources\\roost-qq\\*',
         ...CRITICAL_RUNTIME_FILES.map(path => path.replaceAll('/', '\\')),
       ],
       report.sevenZipCommands,
@@ -420,6 +423,13 @@ async function main() {
 
     const asar = findAsarApi()
     const appAsar = createAsarReader(asar, extractedAsar)
+    const obsolete = appAsar.entries.filter(name =>
+      /^dsh\/node_modules\/dsh-roost\/(?:src\/(?:desktop-kernel|desktop-component-updates|update)|client\/src\/(?:shared\/component-updates|product\/update-notice))\.js$/u.test(name))
+    if (obsolete.length !== 0) throw new Error('obsolete update modules: ' + obsolete.join(', '))
+    const launcher = appAsar.extract('lib/main.js').toString('utf8')
+    if (!launcher.includes('ROOST_DESKTOP_QQ_DIR') || /ROOST_DESKTOP_KERNEL_ROOT|prepareDesktopKernel/u.test(launcher)) {
+      throw new Error('desktop bootstrap must use the bundled QQ service only')
+    }
     const packageJson = JSON.parse(
       appAsar.extract('package.json').toString('utf8'),
     )
@@ -435,12 +445,12 @@ async function main() {
     )
     const extractedSeedRoot = join(
       payloadDirectory,
-      'resources/roost-seed',
+      'resources/roost-qq',
     )
     const seedPackage = JSON.parse(
       readFileSync(join(extractedSeedRoot, 'package.json'), 'utf8'),
     )
-    const kernelVersions = [
+    const componentVersions = [
       {
         id: 'deepseek-harness',
         packagePath: 'package.json',
@@ -455,7 +465,7 @@ async function main() {
       },
       {
         id: 'qq-bot-roost',
-        packagePath: 'resources/roost-seed/package.json',
+        packagePath: 'resources/roost-qq/package.json',
         expected: sourceLockVersions.get('qq-bot-roost'),
         actual: seedPackage.version,
       },
@@ -465,8 +475,8 @@ async function main() {
         typeof version.expected === 'string'
         && version.actual === version.expected,
     }))
-    if (kernelVersions.some(version => !version.matches)) {
-      throw new Error('packaged kernel package versions differ from source-lock')
+    if (componentVersions.some(version => !version.matches)) {
+      throw new Error('packaged component versions differ from source-lock')
     }
 
     const requiredSourceFiles = packagedSourceFiles(projectRoot)
@@ -481,6 +491,9 @@ async function main() {
         source: pluginSource + name,
         asar: 'dsh/node_modules/dsh-roost/src/' + name,
       })
+    }
+    for (const name of ['icon.svg', 'cordis.patch.yml']) {
+      requiredSourceFiles.push({ role: 'resource:' + name, source: 'upstream/dsh-roost/' + name, asar: 'dsh/node_modules/dsh-roost/' + name })
     }
     for (const [group, name, file] of [
       ['boot', 'app-boot', 'index.js'],
@@ -530,7 +543,7 @@ async function main() {
         || packaged.packagedSha256 !== frozen.expectedSha256
       ) {
         throw new Error(
-          `Phase 1 frozen bytes differ inside source or package: ${frozen.source}`,
+          `Pinned runtime bytes differ inside source or package: ${frozen.source}`,
         )
       }
     }
@@ -610,7 +623,7 @@ async function main() {
         },
       },
       metadata,
-      kernelVersions,
+      componentVersions,
       sourceCoverage: {
         ...sourceCoverage,
         pluginRuntimeFiles: pluginFiles.length,
@@ -626,12 +639,12 @@ async function main() {
         fixedToolchainMatches: true,
       },
       packagedSources: sourceChecks,
-      phase1FrozenBytes: {
+      pinnedRuntime: {
         files: frozenFiles,
         sourceAndPackagedMatch: true,
       },
       roostSeed: {
-        manifest: 'resources/roost-seed/roost-seed-manifest.json',
+        manifest: 'resources/roost-qq/roost-seed-manifest.json',
         source: 'installer payload',
         schemaVersion: seedManifest.schemaVersion,
         kind: seedManifest.kind,

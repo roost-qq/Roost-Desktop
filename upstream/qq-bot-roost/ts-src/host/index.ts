@@ -123,6 +123,8 @@ export class HostBridge {
     this.error = '';
     this.port = 0;
     this.version = '';
+    // A restarted bridge starts a new sequence even if the bot and port did not change.
+    this.instanceId = crypto.randomUUID();
     this.seq = 0;
     this.buffer = [];
     this.lastEventAt = 0;
@@ -252,6 +254,8 @@ export class HostBridge {
         ownerOnly: c.ownerOnly,
         /** 客户端可以要求「能直呼但不进菜单」，与插件命令的 hidden 同义 */
         hidden: c.hidden,
+        /** 别名 / 重名改名条目标出主名，供 `commands.list` 只读快照展示（无则省略，RPC 输出为 null） */
+        ...(from ? { aliasOf: from } : {}),
         plugin: c.pluginName,
         pluginId: c.pluginId,
         /** 宿主命令进「指令」组，扩展命令单独一组，免得把内核菜单挤乱 */
@@ -262,7 +266,7 @@ export class HostBridge {
       for (const [i, name] of [c.name, ...c.aliases].entries()) {
         const isPrimary = i === 0;
         try {
-          registry.addCommand(c.pluginId, name, metaOf(name, isPrimary ? {} : { hidden: true }), handler);
+          registry.addCommand(c.pluginId, name, metaOf(name, isPrimary ? {} : { hidden: true, aliasOf: c.name }), handler);
           continue;
         } catch (e: any) {
           const alt = fit(`${ns}-${name}`);
@@ -486,6 +490,7 @@ export class HostBridge {
       welcome: {
         protocol: HOST_PROTOCOL,
         app: 'roost-host',
+        instanceId: this.instanceId,
         version: this.version,
         bot: {
           id: this.runtime.id,
@@ -499,7 +504,7 @@ export class HostBridge {
         dynamicTools: true,
         features: this.methods?.names() ?? [],
       },
-      frames: this.replaySince(since),
+      frames: this.replaySince(since, info),
     };
   }
 
@@ -508,7 +513,20 @@ export class HostBridge {
    * 不做成 #private：补拉边界（缓冲过期 / 恰好接上）是必须能被测试钉死的契约，
    * 私有方法只能靠「起一个真服务」间接验，太脆。
    */
-  replaySince(since) {
+  replaySince(since, { desktopSince, previousInstanceId = '' }: { desktopSince?: number | string, previousInstanceId?: string } = {}) {
+    // QQ may already be online before Desktop receives its first welcome.
+    // A cursor from a previous bridge is meaningless in this instance.
+    const start = typeof desktopSince === 'string' && /^\d{1,16}$/.test(desktopSince)
+      ? Number(desktopSince) : desktopSince;
+    const now = Date.now();
+    if (typeof start === 'number' && Number.isSafeInteger(start) && start > 0 && start <= now
+        && typeof previousInstanceId === 'string' && previousInstanceId.length <= 128
+        && (since === 0 || previousInstanceId !== this.instanceId)) {
+      const cutoff = Math.max(start, now - 60_000, now - (Number(this.cfg.historyTtlMs) || 3_600_000));
+      return this.buffer
+        .filter((e) => e.event === 'message' && e.at >= cutoff && e.at <= now)
+        .map((e) => ({ type: 'event', ...e }));
+    }
     if (!Number.isFinite(since) || since <= 0) return [];
     const oldest = this.buffer.length ? this.buffer[0].seq : this.seq + 1;
     if (since < oldest - 1) {

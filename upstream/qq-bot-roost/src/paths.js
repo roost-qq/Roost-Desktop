@@ -35,22 +35,17 @@ import path from 'node:path';
  * 它存在的全部意义就是横跨机器人——放进 `data/bots/<id>/` 就等于换机器人
  * 那一刻又对不上，而这个功能要解决的正是那件事。**别把它当 bug 修掉。**
  */
-/** 代码根目录（src/ web/ plugins/ package.json 都在这下面），永远跟着仓库走 */
+/** 代码根目录（src/ web/ package.json），永远跟着仓库走 */
 export const ROOT = path.resolve(import.meta.dirname, '..');
-/**
- * 运行数据根目录：config / logs / data 放哪。
- *
- * 默认就是仓库根。设  可以整体挪走——
- * 测试要的就是这个：跑 e2e 不该写开发者自己的 config 和权限表。
- * plugins/ 不跟着走，它是代码不是数据。
- */
 const HOME = process.env.ROOST_HOME ? path.resolve(process.env.ROOST_HOME) : ROOT;
+/** 桌面版从安装目录加载程序，实例标识、用户插件及全部存档归属于同一个用户目录。 */
+export const INSTANCE_ROOT = process.env.ROOST_DESKTOP_MANAGED === '1' ? HOME : ROOT;
 export const DIRS = {
     config: path.join(HOME, 'config'),
     logs: path.join(HOME, 'logs'),
     data: path.join(HOME, 'data'),
-    /** 插件代码目录，全局共享（**不跟着 HOME 走**，它是代码不是数据） */
-    plugins: path.join(ROOT, 'plugins'),
+    /** 每个桌面用户共享一份插件代码，不写安装目录 */
+    plugins: path.join(INSTANCE_ROOT, 'plugins'),
     /** 机器人配置文件目录 */
     botsConfig: path.join(HOME, 'config', 'bots'),
     /** 机器人数据目录 */
@@ -91,7 +86,7 @@ export const PATHS = {
     /** 全局配置 */
     globalConfig: path.join(DIRS.config, 'bot.json'),
     /** 旧版根目录配置，迁移用 */
-    legacyConfig: path.join(ROOT, 'config.json'),
+    legacyConfig: path.join(INSTANCE_ROOT, 'config.json'),
     /** 全局日志 */
     coreLog: path.join(DIRS.logs, 'bot.log'),
     /** 实例互斥记录 */
@@ -239,5 +234,5 @@ export async function listBotIds() {
 }
 /** 相对路径显示，日志里比绝对路径好读 */
 export function rel(p) {
-    return path.relative(ROOT, p).replace(/\\/g, '/') || '.';
+    return path.relative(INSTANCE_ROOT, p).replace(/\\/g, '/') || '.';
 }

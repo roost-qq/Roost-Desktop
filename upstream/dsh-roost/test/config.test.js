@@ -32,7 +32,7 @@ test('配置：没有配置文件时用新默认值（85/75）', () => {
 });
 
 test('配置 revision：缺失文件有正式 token，其他读取错误不被吞掉', () => {
-  const workspaceTmp = fileURLToPath(new URL('../../../.tools/tmp/', import.meta.url));
+  const workspaceTmp = tmpdir();
   const d = mkdtempSync(join(workspaceTmp, 'roost-config-revision-'));
   process.env.DSH_ROOST_DATA = d;
   assert.equal(configRevision(), ABSENT_CONFIG_REVISION);

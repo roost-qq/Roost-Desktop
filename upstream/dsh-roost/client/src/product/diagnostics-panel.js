@@ -101,7 +101,7 @@ export async function readDesktopMetadataProjection(services) {
   if (typeof read !== 'function') {
     return {
       kind: 'refused',
-      message: '产品版本与 DSH 内核版本暂未读取',
+      message: '版本信息暂未读取',
       field: 'desktopMetadata',
     }
   }
@@ -111,7 +111,7 @@ export async function readDesktopMetadataProjection(services) {
       ? { kind: 'ok', value, checkedAt: Date.now() }
       : {
           kind: 'refused',
-          message: '产品版本与 DSH 内核版本暂未读取',
+          message: '版本信息暂未读取',
           field: 'desktopMetadata',
         }
   }
@@ -326,7 +326,7 @@ export function createDiagnosticsPanel(React, uiDeps = {}) {
           ? messageOf(supportResult, '版本与健康摘要读取失败')
           : ''
         const metadataError = outcomeOf(metadataResult).kind !== 'ok'
-          ? messageOf(metadataResult, '产品版本与 DSH 内核版本暂未读取')
+          ? messageOf(metadataResult, '版本信息暂未读取')
           : ''
         setMetadataState((previous) => metadataValue
           ? { status: 'ready', error: '', checkedAt: Date.now() }
@@ -499,9 +499,9 @@ export function createDiagnosticsPanel(React, uiDeps = {}) {
       : []
     const versionRows = [
       ['产品版本', versions.product || '暂未读取'],
-      ['DSH 内核', versions.dsh || '暂未读取'],
-      ['dsh-roost 组件', versions.roost || '暂未读取'],
-      ['QQ Bot Roost', versions.qqBot || '暂未读取'],
+      ['会话引擎', versions.dsh || '暂未读取'],
+      ['Roost 功能版本', versions.roost || '暂未读取'],
+      ['QQ 连接版本', versions.qqBot || '暂未读取'],
     ]
 
     if (page === 'logs' && typeof legacy?.LegacyPage === 'function') {
@@ -602,15 +602,15 @@ export function createDiagnosticsPanel(React, uiDeps = {}) {
         : null,
       h(Section, {
         index: '03',
-        title: '组件版本',
-        description: '版本来自当前桌面应用和正在读取的 Roost 组件；未读到的项目不会用其他版本代替。',
+        title: '版本信息',
+        description: '排查问题时，请一并提供桌面版本和以下运行信息。',
       },
         h('div', { className: 'rpp-surface rpp-card rpp-stack' },
           metadataState.status === 'loading' || metadataState.status === 'stale-loading'
-            ? h(Status, { tone: 'info' }, '正在读取产品版本与 DSH 内核版本')
+            ? h(Status, { tone: 'info' }, '正在读取版本信息')
             : metadataState.status === 'unavailable' || metadataState.status === 'stale'
               ? h(Status, { tone: metadataState.status === 'stale' ? 'stale' : 'warn' },
-                  metadataState.error || '产品版本与 DSH 内核版本暂未读取')
+                  metadataState.error || '版本信息暂未读取')
               : null,
           h(KeyValue, { rows: versionRows }))),
       h(Section, {

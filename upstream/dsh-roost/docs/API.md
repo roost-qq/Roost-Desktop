@@ -3,7 +3,7 @@
 > 本文件由 `scripts/build-ext-docs.mjs` **从源码生成**，不要手改。
 > 改端点 / scope / 清单字段后跑 `node scripts/build-ext-docs.mjs`，CI 用 `--check` 校验。
 >
-> 对应版本：`1.4.13`
+> 对应版本：`1.5.0`
 
 ## 1. 扩展是什么
 
@@ -33,6 +33,9 @@
 | `memory` | **保留字段**：`onClear` / `maxRows` 由 store 读取但安装时不会写入；`visibility` 未映射到 ACL |
 | `usage` | 可选，覆盖自动生成的能力说明（单条上限 **200 字**、全部合计 **2048 字节**） |
 | `config` | 可选，**可调设置**的声明（见 §3.1）。面板据此画表单，宿主负责存储与下发 |
+| `form` | 扩展形态（**必须是字符串**，写数字直接拒装）。决定它落在哪一档、能不能被继承；认不出的值按 L3 最保守处理，不拒装 |
+| `overrides` | 覆写声明（字符串数组）：要接管的内置能力名。去重去空后逐项判，认不出的能力同样按最保守处理 |
+| `ui` | 自带页面 / 运行方式：`nav` 必填，`page`（自己的 html）或 `view`（声明式）**二选一**。安装时按 `normalizeUiSpec` 校验，坏声明直接拒装；完整字段见 `docs/extension.d.ts` 的 `ExtensionUiSpec` |
 | `sha256` / `size` / `publishedAt` | 市场条目用于本地完整性校验；**编辑 usage 后 `sha256` 会被宿主置空并标注「已本地修改，不再参与更新校验」** |
 
 **清单不许自带 `env` 键**（方案 L：env 由 launcher 注入）。受管块里只允许下面这几个变量名
@@ -109,6 +112,9 @@
 - `proactive:write`（**敏感**：面板发放要二次确认）
 - `session:write`（**敏感**：面板发放要二次确认）
 - `prompt:write`（**敏感**：面板发放要二次确认）
+- `history:read`（**敏感**：面板发放要二次确认）
+- `subscriptions:read`
+- `subscriptions:write`（**敏感**：面板发放要二次确认）
 - `config:write`（**敏感**：面板发放要二次确认）
 - `rule:write`（**敏感**：面板发放要二次确认）
 - `groups:read`（**敏感**：面板发放要二次确认）
@@ -119,6 +125,7 @@
 - `group:write`（**敏感**：面板发放要二次确认）
 - `core:write`（**敏感**：面板发放要二次确认）
 - `agent:write`（**敏感**：面板发放要二次确认）
+- `mood:write`（**敏感**：面板发放要二次确认）
 
 最小授权默认 `memory:write` + `state:read`；敏感 scope 需要单独勾选确认。
 
@@ -140,11 +147,13 @@
 | GET | `/v1/ext-ui/actions` | `state:read` | ✅ 可用 | 取走面板上点过的按钮动作（读即消费，只返回本扩展的） |
 | GET | `/v1/ext.data.path` | `state:read` | ✅ 可用 | 拿到**你自己**的数据目录绝对路径（`<dataDir>/extension-data/<id>/`，首次调用会建出来）和共享依赖目录 `depsDir`。市场更新扩展不会动这个目录，备份会带上它 |
 | POST | `/v1/ext.data.read` | `state:read` | ✅ 可用 | 读自己数据目录里的一个文件（`{ path }`，相对路径）；超过 512KB 截断并标 `truncated` |
-| POST | `/v1/ext.data.write` | `state:write` | ✅ 可用 | 写自己数据目录里的一个文件（`{ path, text }` 或 `{ path, base64 }`）；后缀限数据类（json/md/txt/sqlite 等）、单文件 ≤512KB（受 `/v1` 的 1MB 请求体上限约束，大文件请用 `ext.data.path` 拿到的路径自己写）、原子替换 |
+| POST | `/v1/ext.data.write` | `state:write` | ✅ 可用 | 写自己数据目录里的一个文件（`{ path, text }` 或 `{ path, base64 }`）；后缀限数据类（json/md/txt/sqlite 等）、单文件 ≤512KB（`DATA_MAX_BYTES` 自身限制；同时受 `/v1` 的 2 MB 请求体上限约束，大文件请用 `ext.data.path` 拿到的路径自己写）、原子替换 |
 | GET | `/v1/group/info` | `state:read` | ✅ 可用 | 群基本信息（人数、管理员、机器人权限）：`?groupId=` |
-| POST | `/v1/group/kick` | `group:write` | ✅ 可用 | 移出群成员：`{ groupId, targets:[openid], addToBlacklist?, confirm:true }`；主人自己在本地就被挡住 |
-| POST | `/v1/group/mute` | `group:write` | ✅ 可用 | 禁言：`{ groupId, targets:[openid], seconds, confirm:true }`；`seconds:0` 是解除 |
+| POST | `/v1/group/kick` | `group:write` | ✅ 可用 | 移出群成员：`{ groupId, targets:[openid], addToBlacklist?, confirm?, approvalId? }`；主人自己在本地就被挡住。U61 票据流程同 `/v1/group/mute`（202 pending + `approvalId`，批准后重试兑换一次；拒绝/过期/参数不符失败关闭） |
+| POST | `/v1/group/mute` | `group:write` | ✅ 可用 | 禁言：`{ groupId, targets:[openid], seconds, confirm?, approvalId? }`；`seconds:0` 是解除。U61 起 `confirm:true` 不再直接执行：宿主发主人私聊票据并回 202 `{ ok:false, pending:true, approvalId, op }`，主人批准后带 `approvalId` 重试兑换一次（`security.approval.legacyConfirmFlags=false` 时只认 `approvalId`；`enabled=false` 退回旧 `confirm:true` 行为） |
+| POST | `/v1/history` | `history:read（scopeRequired:false 时 memory:read 也可）` | ✅ 可用 | 只读历史消息（账本原文）：`{ op: recent / chats / search / around, chatId?, limit?, cursor?, from?, to?, q?, uid?, messageId?, include?, before?, after? }`。要 `history:read`（`config.extensions.history.scopeRequired=false` 时 `memory:read` 也行）；跨会话默认关、别人的私聊永不开放；附件只给类型与描述（不含 base64、不含本地路径）。`limit` 默认 100，上限 `maxLimit`（配置项 `extensions.history.maxLimit`，默认 500，夹在 1–2000）；响应仅在实际触发上限时带 `clampedTo`（值=`maxLimit`）：`recent` / `search` / `chats` 是 `limit > maxLimit` 时带，`around` 是总窗口（中心+前+后）超 `maxLimit` 时带，不再因无关的 `limit` 误报；`around` 的 `before` / `after` 默认 20、单侧夹 0–200，总行数超 `maxLimit` 时保中心按比例重分配前后（余量先补后、再补前），单侧超过 200 被静默夹掉时不带 `clampedTo`（例 `before=999, after=0, maxLimit=500` → 实际 `before=200`、无 `clampedTo`）。失败一律非 200 并带 `reason`：`history_disabled` / `scope_denied` / `cross_chat_denied` / `no_chat` / `not_found` / `retention_expired` / `query_failed` |
 | GET | `/v1/journal` | `memory:read` | ✅ 可用 | 她的日记：`?chatId=&q=&limit=&digests=1`；有 `q` 走全文检索，否则给最近的。正文按 500 字截断 |
+| POST | `/v1/llm.text` | `agent:write` | ✅ 可用 | 纯文本单轮生成：`{ prompt, system?, maxTokens?, temperature?, sel? }` → `{ text, model, ms }`。不挂工具、不走附件服务、单轮；`prompt` ≤2000 字、`system` ≤1000 字、`maxTokens` 夹 16..400（默认 120）、`temperature` 夹 0..1（默认 0.7）；scope 复用 `agent:write`（同样是让模型跑一次、消耗额度） |
 | POST | `/v1/llm.vision` | `agent:write` | ✅ 可用 | 把 1–4 张 base64 图 + 一段提示词交给当前模型，换回一段文字（图要先经附件服务登记，所以只能在宿主做） |
 | GET | `/v1/memory` | `memory:read` | ✅ 可用 | 读当前会话的记忆（列表形态）；scope:global 会带上全局那层 |
 | POST | `/v1/memory` | `memory:write` | ✅ 可用 | 往**当前会话**的记忆里写一条；**不能写 global**（会影响所有会话），要记自己的东西用 /v1/memory/ext.add |
@@ -153,6 +162,7 @@
 | POST | `/v1/memory/facts/edit` | `memory:write` | ✅ 可用 | 改一条事实：`{ id, chatId, text?, pin?, tier?, archived? }`；**只能改会话那一层**（全局记忆只读，`memory:write` 是默认 scope，放开就等于谁都能污染所有会话）；**没有硬删**，`archived: true` 是归档（可恢复），理由见模块注释 |
 | POST | `/v1/message` | `message:write` | ✅ 可用 | 把一条消息送进 QQ（复用现有入站链路，不另写一条） |
 | GET | `/v1/mood` | `state:read` | ✅ 可用 | 读当前心情：`{ valence, energy, sociability, reason, reasonAt, updatedAt, emotions }`。`emotions` 是**自定义情绪项的值对象**（`{ 键名: 0..1 }`），没配置时为空对象；键名清单在 `config.mood.emotions`（面板「心情」页可加） |
+| POST | `/v1/mood/nudge` | `mood:write` | ✅ 可用 | 调一下她的心情：`{ delta, reason? }`。只改 `valence`（取当前值 + `delta` 再夹 -1..1），`delta` 必须是非零有限数字，单次幅度夹在 ±0.5 以内；`reason` 可选（≤60 字）。scope 用专用的 `mood:write`——心情是全局宿主状态，会影响她之后所有对话的语气，和写扩展自己数据目录的 `state:write` 不是一回事。响应 `{ ok, applied, valence, energy, sociability, reason, reasonAt, updatedAt }`；宿主未注入写入能力时回 501 `not_configured` |
 | GET | `/v1/personas` | `prompt:write` | ✅ 可用 | 列出人格库里有哪些人格、当前用哪个；`?chatId=` 看该会话实际生效的那个，`?senderId=`（**发送者 openid**）看**这个人**实际生效的那个。响应带 `byChat` 与 `bySender` 两层覆盖（不返回正文） |
 | POST | `/v1/personas/create` | `prompt:write` | ✅ 可用 | 新建一份人格（`id` + 可选 `raw` / `label` / `selfName` / `tags`）；已存在回 409，要覆盖传 `overwrite: true` |
 | GET | `/v1/personas/read` | `prompt:write` | ✅ 可用 | 读一份人格的正文（`?id=`），写回时原样传 `raw` |
@@ -169,18 +179,21 @@
 | POST | `/v1/say` | `say:write` | ✅ 可用 | 让机器人主动说一句；`pending` 表示进审核，不是已发出 |
 | GET | `/v1/self` | `state:read` | ✅ 可用 | 她现在的对外形象（名字 / 签名 / 头像设定）+ 最近 10 条变更历史；不含平台实时状态 |
 | POST | `/v1/self/propose` | `prompt:write` | ✅ 可用 | **提议**改名字 / 签名 / 头像：`{ kind: name / sign / avatar, value }`。响应 `pending:true` = 已发到主人私聊，他点确认按钮才真的改 |
-| POST | `/v1/send` | `message:write` | ✅ 可用 | 扩展直接把文本 / 文件 / 官方图文卡片发进会话，不跑模型；`target` 可填 `owner` 由宿主解析主人，或 `recent` 挑最近说过话且有授权的群 |
+| POST | `/v1/send` | `message:write` | ✅ 可用 | 扩展直接把文本 / 文件 / 语音 / 官方图文卡片发进会话，不跑模型；`target` 可填 `owner` 由宿主解析主人，或 `recent` 挑最近说过话且有授权的群；`voice` 传扩展数据目录内的 .silk 绝对路径可主动发语音条（须绑 extId），响应体 `voice` 给出发送结果，无语音时为 null |
 | POST | `/v1/session.configure` | `prompt:write` | ✅ 可用 | 切人格 / 设模型 / 清覆盖：`{ chatId?, senderId?, persona?, model?, clear? }`。`chatId` 改**这个会话**，`senderId`（**发送者 openid**）改**这个人**（走到哪都用他那一套，优先级高于会话），都不传才是全局。`model` 只能按会话配，和 `senderId` 一起用会 400 |
 | POST | `/v1/session.ensure` | `session:write` | ✅ 可用 | 确保会话存在 |
 | GET | `/v1/state` | `state:read` | ✅ 可用 | 读机器人与当前会话的状态（在线、绑定、档位） |
 | GET | `/v1/stickers` | `state:read` | ✅ 可用 | 表情库列表（`rel` = `分类/文件名`，**不给绝对路径**）；`?q=&category=&limit=` |
 | GET | `/v1/stickers/file` | `state:read` | ✅ 可用 | 取一张表情的字节（base64）：`?path=分类/文件名`；拿到的内容落一份到自己目录再用 `/v1/send` 发 |
+| GET | `/v1/subscriptions/list` | `subscriptions:read` | ✅ 可用 | 只读返回**这个扩展自己**的来源 / feature / 目标 / 最近播报摘要（不含正文，每来源最多 20 条）；`?room=` 可按会话 roomKey 过滤目标与播报 |
+| POST | `/v1/subscriptions/publish` | `subscriptions:write` | ✅ 可用 | 投递一条播报：`{ source, notice:{ feature, key, content, source, expiresAt?, distribution? } }`；`source` 必须是这个扩展自己注册的来源；`notice.source` 必须是合法会话（完整五元组，或只写 `{ type, id }` 由宿主补齐 `platform` / `botId` / `selfId`，同样支持别名 `{ type:"private", id:"owner" }` 与 `{ type:"group", id:"recent" }`；别名解析不到或补不齐仍 400），仅作来源标注（归属哪个会话），不是投递目标。返回 `{ ok, receipts:[{ target, ids }] }`（SubDelivery），不返回其他扩展的来源，也不落正文 |
+| POST | `/v1/subscriptions/register` | `subscriptions:write` | ✅ 可用 | 注册 / 更新**这个扩展自己**的订阅来源：`{ id, name, emptyHint?, features:[{ id, name, description?, identity?, origins? }] }`；来源 id 按令牌 `extId` 归属（同名被占回 403）。origins 可写完整会话五元组，也可只写 `{ type, id }`（`platform` / `botId` / `selfId` 由宿主按当前 bot 身份补齐），并支持别名 `{ type:"private", id:"owner" }`（主人的私聊，也可写 `me` / `@owner` / `private`）与 `{ type:"group", id:"recent" }`（最近有 `group_push` 授权的群，也可写 `recent-group` / `group:recent`；`group:<chatId>` 去前缀按真群号用）。别名解析不到（没配主人 / 没有授权群）时该条 origin 被跳过、其余照常，全部跳过则 `origins: []`；其它非法会话仍 400。响应回显解析并补齐后的会话五元组。`callbacks`（cancel / deduplicate）暂不支持，传了回 `unsupported`。来源只存内存，重启后需重新注册 |
+| POST | `/v1/subscriptions/unregister` | `subscriptions:write` | ✅ 可用 | 注销**这个扩展自己**的来源：`{ id }`（兼容 `source` 别名）；幂等，别人的来源一律 403 |
 | POST | `/v1/tts` | `say:write` | ✅ 可用 | 把一句话合成语音，**只返回字节不发出去**：`{ text }`（≤500 字）→ `{ audio(base64), contentType, bytes, provider, silk }` |
 | GET | `/v1/usage` | `state:read` | ✅ 可用 | 模型用量与花费，`?days=`（1–90，默认 7） |
 | GET | `/v1/whoami` | （任意有效令牌） | ✅ 可用 | 回显令牌身份（不含 hash / 明文） |
 
-> 未接线的 0 条端点已预留路由与鉴权（scope 校验、限频、幂等都在生效），
-> 只差业务实现。第三方可以先按此契约开发，但**不要**把它们当成已可用能力。
+> 当前没有未接线的端点。第三方可以按此契约开发。
 
 ### 幂等与限频
 
@@ -212,7 +225,7 @@
 | 401 `unauthorized` | 令牌无效、已吊销，或扩展的 `secrets/<id>.json` 缺失（宿主已记 `ext.auth_failed`） |
 | 403 `forbidden` | scope 不足（每条端点要的 scope 见端点表）。2026-11-14 起已取消「扩展令牌一律不许调某些端点」的硬隔离，改由清单声明 + 安装时分级告知 |
 | 404 `not_found` | 没有这个 `/v1` 端点 |
-| 413 `request_too_large` | 请求体超过 1 MB |
+| 413 `request_too_large` | 请求体超过 2 MB |
 | 429 `rate_limited` | 每客户端每分钟 120 次（响应带 `retry-after`） |
 | 501 `not_implemented` | 该端点业务尚未接线（见第 6 节「状态」列；**当前 0 条**，收到这个码说明是新加的占位还没实现） |
 
@@ -233,3 +246,17 @@
 
 两个示例都会被 `test/ext-examples.test.js` 真跑：发 `initialize` / `tools/list` / `tools/call`，
 断言工具真的能调。
+
+## 11. 面板只读接口：后台任务摘要
+
+面板「群与频道 → 群聊策略 → 所有群默认 → 后台任务」卡读取一条只读接口：
+
+- `GET /roost/api/tasks` —— 后台任务委派（`roost_task` 子会话）台账摘要。
+  - 鉴权：与所有面板接口同口径（宿主 webServer 准入 + 面板栅栏，非主人 403）。
+  - **只读**：仅 GET，其它方法 405；不提供任何写操作（派活 / 取消 / 验收都走聊天里的 `roost_task` 工具）。
+  - 响应：`{ ok, active, rows }`。`active` 为在跑任务数；`rows` 为脱敏摘要数组，
+    字段仅 `id / state / created / endedAt / ms / notice`（`notice` 只含 `state / attempts`），
+    活跃优先、最多 20 条。
+  - **绝不返回**目标（goal）、结果（result）、补充指令、子会话工作目录 / 路径、
+    正文、完整 chatId 或用户 openid、群号。需要详情请在聊天里用 `roost_task status`（限本人本会话）。
+  - 委派运行时未启用 / 不可用时返回 `{ ok:true, active:0, rows:[] }`，不报错、不建目录。

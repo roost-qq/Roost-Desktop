@@ -16,6 +16,7 @@ import { createSetup, healthDirHash } from '../src/setup.js';
 const ENV_KEYS = [
   'ROOST_DESKTOP_MANAGED',
   'ROOST_HOME',
+  'ROOST_DESKTOP_QQ_DIR',
   'DSH_ROOST_DATA',
 ];
 const TEST_PORT = 46321;
@@ -35,13 +36,14 @@ async function withManagedEnvironment(run) {
   const dataDir = join(root, 'dsh-data');
   const roostHome = join(root, '服务 目录', 'roost core');
 
-  mkdirSync(join(roostHome, 'src'), { recursive: true });
+  const program = join(root, 'Roost Desktop', 'resources', 'roost-qq');
+  mkdirSync(join(program, 'src'), { recursive: true });
   mkdirSync(join(roostHome, 'config'), { recursive: true });
   mkdirSync(join(roostHome, 'data'), { recursive: true });
   mkdirSync(dataDir, { recursive: true });
-  writeFileSync(join(roostHome, 'src', 'main.js'), '// lifecycle fixture\n', 'utf8');
+  writeFileSync(join(program, 'src', 'main.js'), '// lifecycle fixture\n', 'utf8');
   writeFileSync(
-    join(roostHome, 'package.json'),
+    join(program, 'package.json'),
     JSON.stringify({ name: 'qq-bot-roost', version: 'test' }),
     'utf8',
   );
@@ -53,10 +55,11 @@ async function withManagedEnvironment(run) {
 
   process.env.ROOST_DESKTOP_MANAGED = '1';
   process.env.ROOST_HOME = roostHome;
+  process.env.ROOST_DESKTOP_QQ_DIR = program;
   process.env.DSH_ROOST_DATA = dataDir;
 
   try {
-    return await run({ root, dataDir, roostHome });
+    return await run({ root, dataDir, roostHome, program });
   } finally {
     for (const key of ENV_KEYS) {
       if (previous[key] === undefined) delete process.env[key];

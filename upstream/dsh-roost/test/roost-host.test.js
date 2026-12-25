@@ -325,6 +325,65 @@ test('事件处理抛错不能把流带崩（后面还有消息要收）', async
 const eventFrame = (seq, content) => ({ type: 'event', seq, event: 'message', data: { content } });
 const eventBlock = (...frames) => new TextEncoder().encode(frames.map(f => 'data: ' + JSON.stringify(f) + '\n\n').join(''));
 
+for (const transport of ['ws', 'sse']) {
+  test(transport + '：桌面首连、补拉中断、框架重启均从实际收到的位置续传', async (t) => {
+    const WS = fakeWsClass();
+    const streams = [];
+    const seen = [];
+    let start = 1798000000000;
+    const host = createRoostHost({
+      baseUrl: 'http://127.0.0.1:6810', transport, desktopSince: () => start,
+      loadWs: async () => WS,
+      fetchImpl: async url => new Response(new ReadableStream({
+        start(controller) { streams.push({ url, controller }); },
+      })),
+      onMessage: data => seen.push(data.content),
+    });
+    t.after(() => host.stop());
+    const connect = async (instanceId, since, previous, ...frames) => {
+      host.stop();
+      const index = WS.made.length + streams.length;
+      const before = host.status().frames;
+      host.start();
+      await waitFor(() => WS.made[index]?.sent.length || streams[index]);
+      const socket = WS.made[index];
+      const url = new URL((socket || streams[index]).url);
+      assert.equal(url.searchParams.get('since'), String(since));
+      const hello = socket ? JSON.parse(socket.sent[0]) : Object.fromEntries(url.searchParams);
+      assert.equal(Number(hello.desktopSince), start);
+      assert.equal(Number(hello.since), since);
+      assert.equal(hello.previousInstanceId ?? '', previous);
+      const all = [{ type: 'welcome', instanceId, seq: 7 }, ...frames];
+      if (socket) for (const frame of all) socket.handlers.message(JSON.stringify(frame));
+      else streams[index].controller.enqueue(eventBlock(...all));
+      await waitFor(() => host.status().frames === before + all.length);
+    };
+    await connect('old', 0, '');
+    await connect('old', 0, 'old', eventFrame(1, '首条'));
+    await connect('old', 1, 'old', eventFrame(1, '重复'), eventFrame(7, '第二条'));
+    start += 500;
+    await connect('new', 7, 'old');
+    await connect('new', 0, 'new', eventFrame(1, '重启首条'), eventFrame(1, '重复'));
+    assert.deepEqual(seen, ['首条', '第二条', '重启首条']);
+  });
+}
+
+test('SSE：远程直连和无有效桌面起点不请求启动补拉', async (t) => {
+  for (const [address, desktopSince] of [
+    ['http://fixture.invalid', Date.now()], ['http://localhost:6810', 0],
+    ['http://127.0.0.1:6810', -10], ['http://[::1]:6810', NaN],
+  ]) {
+    let endpoint;
+    const host = createRoostHost({
+      baseUrl: address, transport: 'sse', desktopSince,
+      fetchImpl: async url => { endpoint = url; return new Response(new ReadableStream()); },
+    });
+    t.after(() => host.stop());
+    host.start();
+    assert.equal(endpoint, address + '/events?since=0');
+  }
+});
+
 test('SSE：先探活再读取本机地址，只有当前连接收到 welcome 才算已订阅', async (t) => {
   let url = '';
   const streams = [];
@@ -673,10 +732,13 @@ test('合并：maxSec 到了必须放行，对方一直发也不能无限等', a
   const flushed = [];
   const m = createMerger({ waitSec: 0.5, maxSec: 0.12, onFlush: (_id, b) => flushed.push(b) });
   const t = setInterval(() => m.add(mkEvt('x')), 30);
-  await new Promise((r) => setTimeout(r, 260));
-  clearInterval(t);
-  assert.ok(flushed.length >= 1, 'maxSec 到点必须交出去');
-  m.dispose();
+  try {
+    await new Promise((r) => setTimeout(r, 260));
+    assert.ok(flushed.length >= 1, 'maxSec 到点必须交出去');
+  } finally {
+    clearInterval(t);
+    m.dispose();
+  }
 });
 
 test('合并：dispose 只清定时器，不往外发', async () => {

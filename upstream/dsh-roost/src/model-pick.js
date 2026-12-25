@@ -19,7 +19,6 @@
  *      此时不要传显式 effort，让 adapter 用默认值。只有探测接口缺失或
  *      探测抛错时才保留原值。
  */
-
 /**
  * 选这次要用的模型：单个聊天 > 会话类型默认 > 所有聊天的默认 > 全局默认。
  *
@@ -33,24 +32,25 @@
  * @returns {{provider:string, model:string, reasoningEffort:string}|null}
  */
 export function pickModelFor({ byChat, byKind, defaultSel, chatId = '', kind = '', globalSel } = {}) {
-  const pick = (o) => {
-    if (!o || typeof o !== 'object') return null;
-    const provider = String(o.provider ?? '').trim();
-    const model = String(o.model ?? '').trim();
-    if (!provider || !model) return null;
-    return {
-      provider,
-      model,
-      reasoningEffort: String(o.reasoningEffort ?? '').trim(),
+    const pick = (o) => {
+        if (!o || typeof o !== 'object')
+            return null;
+        const provider = String(o.provider ?? '').trim();
+        const model = String(o.model ?? '').trim();
+        if (!provider || !model)
+            return null;
+        return {
+            provider,
+            model,
+            reasoningEffort: String(o.reasoningEffort ?? '').trim(),
+        };
     };
-  };
-  const key = String(chatId ?? '').trim();
-  const own = key && byChat && typeof byChat === 'object' ? byChat[key] : null;
-  const k = String(kind ?? '').trim();
-  const byType = k && byKind && typeof byKind === 'object' ? byKind[k] : null;
-  return pick(own) || pick(byType) || pick(defaultSel) || pick(globalSel);
+    const key = String(chatId ?? '').trim();
+    const own = key && byChat && typeof byChat === 'object' ? byChat[key] : null;
+    const k = String(kind ?? '').trim();
+    const byType = k && byKind && typeof byKind === 'object' ? byKind[k] : null;
+    return pick(own) || pick(byType) || pick(defaultSel) || pick(globalSel);
 }
-
 /**
  * 5.4：按聊天取思考强度（群低 / 私聊高，也能按会话单独覆盖）。
  *
@@ -65,19 +65,28 @@ export function pickModelFor({ byChat, byKind, defaultSel, chatId = '', kind = '
  * 功能本身；如果要逐字保持旧行为，把 `model.effortByKind` 设为 false，
  * 并且别写 `model.effort`（写了就比模型自带优先）。
  */
-export function pickEffortFor({
-  byChat = {}, byKind = {}, globalEffort = '', modelEffort = '',
-  chatId = '', kind = '', recommendByKind = true,
-} = {}) {
-  const s = (v) => String(v ?? '').trim();
-  const k = s(kind);
-  const own = s(chatId) ? byChat?.[s(chatId)]?.reasoningEffort : '';
-  const byType = k ? byKind?.[k]?.reasoningEffort : '';
-  /** 推荐只作兜底：用户显式写过的全局 effort 优先，关掉开关则完全不参与 */
-  const recommend = recommendByKind ? (k === 'c2c' ? 'high' : k === 'group' ? 'low' : '') : '';
-  return s(own) || s(byType) || s(globalEffort) || recommend || s(modelEffort);
+export function pickEffortFor({ byChat = {}, byKind = {}, globalEffort = '', modelEffort = '', chatId = '', kind = '', recommendByKind = true, } = {}) {
+    const s = (v) => String(v ?? '').trim();
+    const k = s(kind);
+    const own = s(chatId) ? byChat?.[s(chatId)]?.reasoningEffort : '';
+    const byType = k ? byKind?.[k]?.reasoningEffort : '';
+    /** 推荐只作兜底：用户显式写过的全局 effort 优先，关掉开关则完全不参与 */
+    const recommend = recommendByKind ? (k === 'c2c' ? 'high' : k === 'group' ? 'low' : '') : '';
+    return s(own) || s(byType) || s(globalEffort) || recommend || s(modelEffort);
 }
-
+/** 062：标准思考强度 7 档（顺序 = 从弱到强；与 aurabot V1 b9f96d1 同口径） */
+export const EFFORT_TIERS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+/** 中文/大小写别名归一：未知值原样返回（不擅自清空，保持 E8「未知保持原值」） */
+export function normalizeEffort(v) {
+    const raw = String(v ?? '').trim();
+    if (!raw)
+        return '';
+    const k = raw.toLowerCase();
+    if (EFFORT_TIERS.includes(k))
+        return k;
+    const zh = { 关: 'off', 最低: 'minimal', 低: 'low', 中: 'medium', 高: 'high', 很高: 'xhigh', 最高: 'max' };
+    return zh[raw] || raw;
+}
 /**
  * E8：这个模型支不支持当前配的思考强度。
  *
@@ -87,27 +96,30 @@ export function pickEffortFor({
  * @returns {Promise<string>} 可以安全传给宿主的值；空串 = 不传、用 adapter 默认
  */
 export async function pickReasoningEffort(sel, resolveModelInfo) {
-  const want = String(sel?.reasoningEffort ?? '').trim();
-  if (!want) return '';
-  if (typeof resolveModelInfo !== 'function') return want;
-  try {
-    const info = await resolveModelInfo(sel.provider, sel.model);
-    const efforts = info?.reasoning?.efforts;
-    /**
-     * 成功解析后必须以非空能力列表为准；没有列表时显式传递会在
-     * provider I/O 之前被宿主拒绝。
-     */
-    if (!Array.isArray(efforts) || efforts.length === 0) return '';
-    const ids = efforts
-      .map((e) => String(e?.id ?? '').trim())
-      .filter(Boolean);
-    return ids.includes(want) ? want : '';
-  } catch {
-    /** 探测失败不该拖垮建会话：维持原值，让宿主自己判 */
-    return want;
-  }
+    const want = normalizeEffort(sel?.reasoningEffort);
+    if (!want)
+        return '';
+    if (typeof resolveModelInfo !== 'function')
+        return want;
+    try {
+        const info = await resolveModelInfo(sel.provider, sel.model);
+        const efforts = info?.reasoning?.efforts;
+        /**
+         * 成功解析后必须以非空能力列表为准；没有列表时显式传递会在
+         * provider I/O 之前被宿主拒绝。
+         */
+        if (!Array.isArray(efforts) || efforts.length === 0)
+            return '';
+        const ids = efforts
+            .map((e) => String(e?.id ?? '').trim())
+            .filter(Boolean);
+        return ids.includes(want) ? want : '';
+    }
+    catch {
+        /** 探测失败不该拖垮建会话：维持原值，让宿主自己判 */
+        return want;
+    }
 }
-
 /**
  * E8 的「看不了图就换成文字提示」**不由我们做**。
  *

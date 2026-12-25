@@ -2,22 +2,24 @@
 
 Roost Desktop 是 Windows x64 桌面整合版。可以在一个窗口里接入模型和 QQ 机器人，管理工作区、会话、人格、记忆、权限和插件。
 
-## 0.3.0-beta.4 · 人格同步与快捷重连
+## 0.4.0-beta.4 · 整版更新
 
-- **设置 → 外观与个性化** 会在分区栏下方直接展开。改完点「收起」或「设置概览」，无需离开当前页面。
-- **工作台 → QQ 账号** 显示在线、离线或「其他设备已接管」。普通断网会自动重试。被另一端接管后，先停止那一端的自动回复，在这里点「重新连接」。
-- **设置 → 手机联动** 可选择同步默认人格，默认关闭。搭配手机版 `0.1.0-alpha.6`，首次在手机上选择以哪端为准。[查看联动范围和操作](docs/电脑联动.md)。
-- 卸载程序会先请求本安装目录中的托盘应用退出。若有未保存的内容，可以取消退出。请安装完整 Windows 包获取此修复，单独更新内核不会替换卸载程序。
+- 桌面版正常退出时记录当前 QQ 账号是否在线。下次启动会恢复同一台电脑上次在线的已配对机器人。手动停止、被手机接管、换号或无法确认状态时保持离线。旧版没有退出记录，首次升级可能需要在工作台点一次「重新连接」。
+- 本机直连建立前已到达 QQ 服务的消息，在首次接通时可从最近 60 秒的缓冲中补收。服务离线期间未到达本机的消息无法补收。
+- 启动后，每个会话第一条通过响应规则的私聊或群 @ 会提示模型优先回答。若模型只返回静默标记，桌面版会通过原有审核流程发送一句「在，消息收到了。」。不额外请求模型，已发送的消息不会重复发送。
+- 启动进入工作台时会核对已保存的向导设置。出现「以下设置需要确认」时，点对应按钮检查该项，保存后可直接返回工作台。单纯升级版本不需要重走向导。
+- 模型标为「待测试」时，当前设置还没有成功的连接记录。旧版只检查了配置是否齐全，升级后可在「模型」里点「测试连接」确认。连接测试可能计费，启动检查不会调用模型或发送 QQ 消息。测试失败时先检查登录状态或 API Key，再重试。
+- 插件列表为空时，可以直接浏览插件市场。已在本机放好插件的用户可以点「扫描本地插件」。
+- 桌面版内置 Roost 1.5.0 的发送前审核、后台任务委派、混合式记忆整理和扩展功能，并同步了 QQ 服务 1.2.8。只需安装一个 Windows 应用。关闭网页、手机或其他 Roost 程序不影响桌面版运行。
+- 在 **设置 → 审核与自动化 → 发送前审核** 查看审核记录或调整策略。开启语气审核会增加模型调用。若机器人收到消息却没有回复，请先查看这里是否记录了拦截，再检查模型和凭据。
+- 账号、对话、工作区、记忆和自行安装的插件沿用现有数据目录。保留手机联动、默认人格同步、被其他设备接管后的快捷重连、开机自启动和托盘退出。
+- 发送前审核、记忆整理和后台任务由本机应用统一管理。使用在线模型时仍需要联网和有效凭据，QQ 收发需要机器人在线。
 
 ## 下载与安装
 
-**[下载 Windows x64 安装包](https://github.com/roost-qq/Roost-Desktop/releases/download/v0.3.0-beta.4/roost-desktop-0.3.0-beta.4-win-x64-unsigned.exe)** · [发布说明与校验文件](https://github.com/roost-qq/Roost-Desktop/releases/tag/v0.3.0-beta.4) · [配套 Android 版](https://github.com/roost-qq/Roost-apk/releases/tag/v0.1.0-alpha.6)
+从 [Roost Desktop 发布页](https://github.com/roost-qq/Roost-Desktop/releases) 下载对应版本的 Windows x64 安装包。测试版未签名，请核对来源和 SHA-256。
 
-首次安装只需下载 `.exe`，已包含兼容内核 `2026121902`。从旧版升级时，请先备份重要配置及工作区文件，从系统托盘彻底退出 Roost Desktop，再运行安装包。此 Windows x64 测试版未签名，请核对下载来源和安装包 SHA-256。
-
-```text
-a3da97fe1564948e0939e7d867ca06edb2b4614313f07f162261ce6168204183
-```
+升级前先备份重要数据和工作区，从托盘退出旧版，再运行完整安装包。建议沿用原安装位置以保留已有工作区路径。旧版下载的独立更新包不会被加载。不要删除整个 `%LOCALAPPDATA%\RoostDesktop` 文件夹，里面还保存着配置、会话、插件和配对信息。
 
 ## 电脑和手机联动
 
@@ -30,35 +32,22 @@ a3da97fe1564948e0939e7d867ca06edb2b4614313f07f162261ce6168204183
 
 联动默认关闭，一台电脑配一部手机。长期事实按通用、私聊、群共享区分。最近 30 分钟内已送达的普通文字问答按私聊或群成员匹配，每人最多 5 轮，合计最多 60 轮。同步内容不会触发 QQ 重发。日记、关系图、插件配置和凭据保留在原设备。传输使用 TLS 1.3 和设备证书绑定。使用在线模型时，相关记忆会随上下文发给配置的模型服务商。详见[电脑联动说明](docs/电脑联动.md)。
 
-## 0.3.0-beta.2 更新
-
-- 修复多套 Roost 同时运行时桌面端连到旧端口、QQ 在线却收不到消息的问题。桌面端会向自己启动的框架确认端口，并检查本机是否已订阅消息。
-- 修复框架重启后新消息被误判为重复的问题。重复投递的同一条消息仍只处理一次。
-- 简化 QQ 账号接入和配置向导。已在线的机器人无需重新扫码。主人可以稍后绑定，跳过直连时会提示如何恢复收信。
-- 区分 DeepSeek 官方 API 和账号登录。模型测试会分别提示凭据、权限、额度和限流问题，关闭设置后自动刷新列表。再次测试需手动点击，可能产生费用。
-- 修复鼠标停在设置页的 Roost 面板内时无法用滚轮上下滚动的问题。
-- 新增 Windows 开机自启动，默认关闭。
-- 内置兼容内核 `2026121605`，包含 dsh-roost `1.4.13` 和 qq-bot-roost `1.2.7`。
-
 ## 开机自启动
 
-安装新版 Windows 桌面外壳后，在 **设置 → 设置概览** 切换 **开机自启动**。默认关闭，点击后立即保存。仅更新内核的旧版外壳需要通过安装包升级。
-
-开启后，当前 Windows 用户下次登录时，Roost Desktop 会在系统托盘运行。点击托盘图标或再次打开快捷方式即可显示工作台。如果托盘不可用，主窗口会直接显示。主动退出后不会自动重开，QQ 连接仍按原配置工作。
-
-若 Windows 禁用了启动项，可在 **Windows 设置 → 应用 → 启动** 中重新启用，或回到 Roost 设置概览移除启动项。此选择只作用于当前 Windows 账户，不随机器人备份迁移。
+在 **设置 → 设置概览** 切换 **开机自启动**。默认关闭。开启后，当前 Windows 用户下次登录时，Roost Desktop 会在托盘运行。点击托盘图标或再次打开快捷方式即可显示工作台。主动退出后不会自动重开。
 
 ## 如何更新
 
-打开 **设置 → 更新**。桌面版会自动检查版本，只有点击 **下载内核更新** 后才会下载安装所需的文件。下载完成后从系统托盘退出，联网重新启动。若首次启动时无法核对版本，会继续使用当前内核，等下次启动再检查。新内核未通过启动确认时，再次启动会回退到之前可用的版本。
+在 **设置 → 关于与下载** 查看桌面版本，点击 **查看新版与安装包** 打开本仓库发布页。运行新版本安装包即可一并升级所有内置功能。用户自行添加的插件、扩展和人设仍在相应页面管理。
 
-| 更新内容 | 操作 |
-| --- | --- |
-| Roost 接入插件和机器人框架 | 使用桌面兼容内核更新。上游版本可能先于兼容内核发布，请以更新页中的可用构建为准。 |
-| 自行安装的市场插件 | 在“插件管理”中单独更新。内核更新保留配置、会话、记忆和用户插件。 |
-| 桌面外壳、Electron 和宿主运行时 | 从本仓库的 [Releases](https://github.com/roost-qq/Roost-Desktop/releases) 下载新版安装包。 |
+## 机器人面板
 
-首次支持独立内核的版本是 `0.2.0-beta.2`。本次安装包已包含同版内核，无需手动解压或导入 `.rku`。更新程序只从本仓库的固定 GitHub HTTPS 地址获取清单和附件，支持 Windows 系统配置的 HTTP 和 HTTPS 代理，并校验 SHA-256、文件路径与组件版本。清单和内核包没有独立的发布者数字签名，更新信任依赖该仓库和 HTTPS。
+桌面版的 **插件管理** 直接显示已安装插件和插件市场。点左上角的 **全部功能** 展开原有页面，窄窗口用三横线按钮。要单独查看完整侧栏，可用 **在浏览器打开**。机器人插件与扩展市场分别管理，插件自带的页面仍在「插件」分组下。
+
+- 顶栏可切换机器人、上下线和切换明暗。完整配色在 **系统 → 外观**。
+- 概览里可暂停当前机器人或暂停全部。**内置插件试运行** 只影响内置插件。连接参数、后台服务和调试发送在下方展开，调试发送会实际投递。
+- 在 **插件 → 插件管理 → 已安装** 切换安全模式，设置会单独保存，重启服务后生效。手动放入插件后点 **扫描本地插件**。
+- **开放平台** 的 Webhook 保存、校验和切换 WebSocket 共用一个操作区。请选择动作再点 **执行**。
 
 ## 上游组件和目录
 
@@ -67,16 +56,16 @@ a3da97fe1564948e0939e7d867ca06edb2b4614313f07f162261ce6168204183
 | 组件 | 版本 | 固定提交 | 源码目录 | 原始归档 |
 | --- | --- | --- | --- | --- |
 | DeepSeek Harness | `0.2.3-alpha.3` | `841f76d3c51966375ebed9b25512ebce4ac02079` | `upstream/deepseek-harness` | `upstream/deepseek-harness-841f76d.zip` |
-| dsh-roost | `1.4.13` | `e7c881b198378f60abab3eac69184f6f515748a5` | `upstream/dsh-roost` | `upstream/dsh-roost-e7c881b.zip` |
-| qq-bot-roost | `1.2.7` | `340f73e0b73b882082d9d0eae34b2d92a918ef72` | `upstream/qq-bot-roost` | `upstream/qq-bot-roost-340f73e.zip` |
+| dsh-roost | `1.5.0` | `cfb4c3327fd45d3c5eb171ac722a1004b256bbf2` | `upstream/dsh-roost` | `upstream/dsh-roost-cfb4c33.zip` |
+| qq-bot-roost | `1.2.8` | `8e2cda2379003c1643760fe8b0b3b476e3318803` | `upstream/qq-bot-roost` | `upstream/qq-bot-roost-8e2cda2.zip` |
 
 原始归档及其校验值由 `source-lock.json` 记录：
 
 | 归档 | SHA-256 |
 | --- | --- |
 | `upstream/deepseek-harness-841f76d.zip` | `b49a28c38bd2f695cce4371d6f24e03a4d6a180f6d435cc51d450ad7b023b27b` |
-| `upstream/dsh-roost-e7c881b.zip` | `8404ffc79ae46861c2d9fc20f01527031e6b647099ca4a216d17b1d4aed22555` |
-| `upstream/qq-bot-roost-340f73e.zip` | `a989ba34bc124a0fbf76cf184598d02ee1897dab246ae0082fef6706567dc235` |
+| `upstream/dsh-roost-cfb4c33.zip` | `618e849b56dfc9c6423926c2343b4ecaa335eb66fd311f637e1f76a2ccef2753` |
+| `upstream/qq-bot-roost-8e2cda2.zip` | `f77bb25faa5e40d82fab4390434707eddcc4cd231b46e32335cf2af78093aad3` |
 
 ## 构建前恢复锁定归档
 
@@ -164,7 +153,7 @@ foreach ($component in $lock.components) {
 | `install-upstream` | 在 DeepSeek Harness 工作区按冻结锁安装 pnpm 依赖。 |
 | `build-upstream` | 构建上游产物。 |
 | `check-roost` | 检查 Roost Windows x64 未签名包配置和工具链。 |
-| `package-roost` | 准备 Roost 种子并执行 Windows x64 未签名打包；内部会运行构建，不是跳过构建的独立封装步骤。 |
+| `package-roost` | 校验内置 QQ 服务文件并构建 Windows x64 未签名安装包。 |
 | `dir-roost` | 执行同一准备和构建链路，生成未打包的目录产物。 |
 | `phase2-preflight` | 检查第二期版本、范围和基线；完整检查需要本地历史基线记录。 |
 | `phase2-p0-report` | 根据本地检查表和证据生成第二期 P0 状态记录。 |
@@ -183,34 +172,36 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\packaging\run-with-too
 
 构建输出和安装产物不随源码仓库发布。仓库中的规则会排除工作区缓存、用户数据、真实配置、凭据、运行日志、安装器、构建产物和上游下载 ZIP；`.env.example` 等模板文件应保留。`reports/` 中的本机验收与历史构建证据也不上传；依赖这些证据的交付审计检查需在本地重新生成记录。
 
-## 独立构建内核
+## 同步上游版本
 
-使用已准备好的 Node.js 24 工具链和上面的锁定归档。更新 `product/source-lock.json` 与组件源码，在 `upstream/dsh-roost/src/desktop-kernel.js` 中同步版本并递增 `KERNEL.build`。如修改了前端，先在 `upstream/dsh-roost` 运行 `node scripts/build-client.mjs`。将审核过的新增运行文件纳入 Git 索引后，回到仓库根目录执行以下命令。
+1. 对照 `product/source-lock.json` 里记录的旧提交和新提交，将上游变化合并到本仓库的桌面实现。保留本地模型适配、工作区修复、用户数据目录、联动、被顶号后的离线等待以及安装和退出逻辑。
+2. 更新来源记录和版本号。核对新增资源、插件接口和运行时依赖。单独检查会话处理和模型选择的差异，变更时同步更新 `packaging/phase2-delivery-lib.mjs` 的源码校验值并回归测试。
+3. 运行 `package-roost` 后执行 `verify-roost-candidate`。打包时把 QQ 程序放在 `resources/roost-qq`，桌面启动时只将这个安装路径传给本机服务。用户的配置、数据、日志和插件都保存在 `ROOST_HOME`。不从用户数据目录选择或更新内置代码。
+4. 使用干净配置和旧版数据副本各测试一次。确认启动、私聊、群 @、审核、重连、双向联动和设置页可用。发布时只提供整版安装包和校验文件。`product/kernel.json` 冻结在旧版最后一次发布的内容，供 0.3 及更早的更新器读取。新版不读取、修改或发布这份清单。
 
-```powershell
-node packaging/build-roost-kernel.mjs --tag v0.3.0-beta.4
-node --test upstream/dsh-roost/test/desktop-kernel.test.js
-```
+### 整版升级、消息与手机联动回归
 
-上面的标签用于复建本版。后续发布请换成新的版本标签。脚本从锁定来源生成框架文件，校验前端构建并完整试解包，输出 `staging/kernel/roost-kernel-<构建号>.rku` 和 `product/kernel.json`。如需核对同版安装包，可加 `--seed <win-unpacked下的resources/roost-seed目录>`。在 Windows 上使用已有的兼容外壳运行离线验证。
-
-```powershell
-node --experimental-transform-types packaging/verify-roost-kernel.mjs <win-unpacked目录> <内核包路径>
-```
-
-### 记忆联动回归
-
-以下命令在桌面源码根目录运行。后两项分别使用打包版插件宿主和隐藏的 Electron 窗口，在独立临时目录创建虚构机器人。运行时需要一张可信局域网网卡，配对期间会短暂监听选中的私有 IPv4 地址。测试不会使用实际 QQ 凭据和在线模型。
+在桌面源码根目录使用锁定的 Node 24 运行以下命令。先完成打包，并确认 `reports` 目录存在。测试使用临时配置、虚构的机器人和本地模型响应。配对测试需要一张可信局域网网卡，配对期间会短暂监听选中的私有 IPv4 地址。
 
 ```powershell
+$app = 'upstream/deepseek-harness/apps/desktop/.desktop-build/targets/win-x64/unsigned-artifacts/win-unpacked'
 node --test upstream/dsh-roost/test/memory-link.test.js upstream/dsh-roost/test/product-memory-sync.test.js
-node --experimental-transform-types packaging/phase5-inbound-check.mjs <win-unpacked目录> <报告路径> --restart --memory-link
-node packaging/memory-link-smoke.mjs
+node --experimental-transform-types packaging/standalone-check.mjs $app reports/standalone.json
+node --experimental-transform-types packaging/desktop-resume-check.mjs $app reports/resume.json
+node --experimental-transform-types packaging/phase5-inbound-check.mjs $app reports/early.json --early
+node --experimental-transform-types packaging/phase5-inbound-check.mjs $app reports/skip-first.json --skip-first
+node --experimental-transform-types packaging/phase5-inbound-check.mjs $app reports/reconnect.json --restart --memory-link --reconnect
+node --experimental-transform-types packaging/phase5-inbound-check.mjs $app reports/review.json --review --restart
+node --experimental-transform-types packaging/phase5-inbound-check.mjs $app reports/delegate.json --delegate
+node --experimental-transform-types packaging/phase5-wizard-smoke.mjs --settings
+node packaging/roost-settings-check.mjs
+node packaging/roost-web-smoke.mjs reports/web-check "$app/resources/roost-qq/web"
+node packaging/roost-embedded-check.mjs reports/embedded-check
 ```
 
-给上述 `phase5-inbound-check.mjs` 命令加上 `--local-kernel`，可改为从 `staging/kernel` 加载与 `product/kernel.json` 匹配的内核做同样检查。外部内核不包含可选的 `ws` 模块，自动传输会使用 SSE。完整安装包的自动传输使用 WebSocket。
+最后两项分别验证独立网页和桌面内嵌面板。独立网页测试使用本地 Chromium，默认路径在脚本中，可以用第三个参数指定浏览器路径。内嵌测试要求输出目录尚不存在，会临时复制打包程序，用本机模拟插件索引检查导航、市场和刷新。
 
-发布时将内核包作为本仓库对应版本的 Release 附件，并将匹配的清单和源码提交至 `main`。兼容协议和宿主依赖不变时，无需重新构建桌面外壳。若协议或宿主依赖变更，请先发布包含适配逻辑的新外壳。
+以上检查覆盖旧版目录复用、重启、内置扩展解释器、私聊和群 @、快捷重连、手机联动、审核改写、两种后台任务权限、向导和设置页。单独在测试机验证覆盖安装、真实 QQ 和模型请求。
 
 ## 许可证和第三方说明
 

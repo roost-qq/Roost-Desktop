@@ -64,7 +64,26 @@ export function createLegacyClient(require) {
     const DESKTOP_PANEL_ID = 'roost-desktop'
     const DESKTOP_EMBED_URL = 'dsh-app://roost/'
     const DESKTOP_PLUGINS_EMBED_URL = 'dsh-app://roost/#plugins'
-    const API = '/roost/api'
+    /**
+     * 面板 API 基址：跟随页面实际部署前缀。
+     *
+     * 网关把 DSH 挂在子路径（如 `/app/Harness/dsh/`）时，根绝对路径
+     * `/roost/api` 会逃出前缀打到网关根（404 HTML）。DSH 注入 `<base href="./">`，
+     * `document.baseURI` 就是页面真实地址，按它解析出同前缀的 API 基址。
+     * 根路径、`about:blank`/`about:srcdoc`、无 `document`（Node 测试夹具）等
+     * 情况一律回退 `/roost/api`，不抛错。
+     */
+    const resolveApiBase = () => {
+      try {
+        const b = typeof document !== 'undefined' && typeof document.baseURI === 'string' ? document.baseURI : ''
+        if (!b || !/^https?:/i.test(b)) return '/roost/api'
+        const p = new URL('roost/api/', b).pathname.replace(/\/+$/, '')
+        return p || '/roost/api'
+      } catch {
+        return '/roost/api'
+      }
+    }
+    const API = resolveApiBase()
     let activeLayout = null
     let desktopManaged = false
 
@@ -126,8 +145,17 @@ export function createLegacyClient(require) {
      * 小图直接给浏览器，省一次 fetch + 重编码；大图（壁纸、长截图）一屏铺
      * 二十张会把面板拖死——先降采样成 320px 宽的 JPEG 再显示，顺手存到
      * 服务端，下次打开就是几十 KB。
+     *
+     * 阈值必须和后端视觉模型的上限对齐：`ts-src/gallery-organize.ts` 的
+     * `MAX_B64 = 400_000`（base64 字符数）。base64 长度 = 4 * ceil(n / 3)，
+     * 原图 300,000 字节正好是 400,000 字符，再大 1 字节就超限。以前写
+     * `700 * 1024`，原图 300,001 ~ 716,800 字节的图既超上限、又不够生成
+     * 缩略图，整理永远报「图太大」——这就是死区。
+     *
+     * 注意**不能写成 300 * 1024（307,200）**：那还留着 300,001 ~ 307,199
+     * 约 7KB 的死区；这里就是精确的 300_000（= Math.floor(400_000 / 4) * 3）。
      */
-    const THUMB_MIN = 700 * 1024
+    const THUMB_MIN = 300_000
     /** 首次创建工作区的默认名字；只影响「还叫目录名」的那些，用户改过的不动 */
     const DEFAULT_WORKSPACE_TITLE = 'Roost·QQ'
     /**
@@ -387,6 +415,15 @@ export function createLegacyClient(require) {
   font:inherit;font-size:12px;line-height:1}
 .roost-pf-order button:hover:not(:disabled){background:var(--hover)}
 .roost-pf-order button:disabled{opacity:.28;cursor:not-allowed}
+/* U65 B3 固定按钮：与排序按钮并排但宽一点（文字 2–4 字）；按下态用强调色边框 */
+.roost-pf-pin{display:inline-flex}
+.roost-pf-pin button{height:26px;padding:0 8px;border-radius:6px;border:1px solid var(--line);
+  background:transparent;color:inherit;cursor:pointer;font:inherit;font-size:11px;line-height:1;
+  white-space:nowrap}
+.roost-pf-pin button:hover:not(:disabled){background:var(--hover)}
+.roost-pf-pin button[aria-pressed="true"]{border-color:var(--accent);
+  color:var(--dsw-alias-label-primary,inherit)}
+.roost-pf-pin button:disabled{opacity:.28;cursor:not-allowed}
 .roost-swatches{display:flex;gap:10px;flex-wrap:wrap;padding:2px 0 6px}
 .roost-swatch{width:32px;height:32px;padding:0;border-radius:9px;border:2px solid transparent;
   background:transparent;cursor:pointer}
@@ -398,24 +435,53 @@ export function createLegacyClient(require) {
 .roost-pf-color{width:44px;height:30px;padding:2px;border:1px solid var(--line);border-radius:8px;
   background:var(--field);cursor:pointer}
 .roost-pf-alpha{width:150px;accent-color:var(--accent);cursor:pointer}
-/* 首次接入向导：全屏遮罩，窄侧栏里也要能滚、不能把按钮挤出屏幕 */
-/* 垂直也居中：卡片贴顶会在大屏上留下半屏空白，看着像没加载完 */
-.roost-wizard{display:flex;align-items:center;justify-content:center;width:100%;height:100%;overflow:auto;padding:20px;box-sizing:border-box}
-.roost-wizard-card{width:100%;max-width:720px;padding:24px 28px;border:1px solid var(--line);border-radius:14px;background:var(--roost-card-fill,var(--card-fill));box-shadow:0 12px 40px color-mix(in srgb, currentColor 8%, transparent);box-sizing:border-box}
-.roost-wizard-card .roost-pill.on{border-color:var(--accent);color:var(--accent)}
-.roost-wiz-body{min-height:260px;margin-top:16px}
-/* 链路对比：旧版划掉、新版高亮，一眼看出少了哪一层 */
-.roost-wiz-chain{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:12px 14px;border:1px solid var(--line-soft);border-radius:10px;margin:10px 0;background:var(--field)}
-.roost-wiz-chain.old{opacity:.55}
-.roost-wiz-chain.now{border-color:var(--accent)}
-.roost-wiz-node{padding:4px 10px;border:1px solid var(--line);border-radius:7px;font-size:12px;white-space:nowrap}
-.roost-wiz-node.gone{text-decoration:line-through;color:var(--bad)}
-.roost-wiz-node.hot{border-color:var(--accent);color:var(--accent);font-weight:600}
-.roost-wiz-arrow{color:var(--muted, currentColor);opacity:.5;font-size:12px}
-.roost-wiz-todo{display:flex;flex-direction:column;gap:8px;margin-top:12px}
-.roost-wiz-todo-row{display:flex;align-items:center;gap:10px;font-size:12.5px}
-.roost-wiz-todo-num{flex:0 0 auto;width:20px;height:20px;display:flex;align-items:center;justify-content:center;border-radius:50%;background:var(--field);border:1px solid var(--line);font-size:11px}
-@container (max-width: 420px){.roost-wizard{padding:8px;align-items:flex-start}.roost-wizard-card{padding:16px}.roost-wiz-body{min-height:0}}
+/* 外观实时预览（U65-2）：未应用提示条 + 顶部样例卡；颜色全走令牌/变量，不写死 hex */
+.roost-appearance-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:0 0 10px;padding:10px 12px;
+  border:1px solid var(--line);border-radius:10px;background:var(--field)}
+.roost-appearance-bar.is-dirty{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,var(--field))}
+.roost-appearance-state{font-weight:650;color:var(--dsw-alias-label-primary,inherit)}
+.roost-appearance-bar.is-dirty .roost-appearance-state{color:var(--accent)}
+.roost-appearance-tip{flex:1 1 220px;min-width:0;font-size:12px;color:var(--dsw-alias-label-secondary,inherit)}
+.roost-appearance-actions{display:flex;gap:8px;flex-wrap:wrap}
+.roost-appearance-actions button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.roost-appearance-preview{--ap-accent:var(--roost-accent,var(--accent));margin:0 0 14px;padding:12px 14px;
+  border:1px solid var(--line);border-radius:12px;background:var(--roost-card-fill,var(--card-fill));
+  color:var(--dsw-alias-label-primary,inherit);box-shadow:var(--shadow-card)}
+@media (prefers-color-scheme: light){
+  .roost-appearance-preview{--ap-accent:var(--roost-accent-light,var(--roost-accent,var(--accent)))}
+}
+.roost-ap-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:8px;
+  font-size:12px;color:var(--dsw-alias-label-secondary,inherit)}
+.roost-ap-title{font-weight:650;color:var(--dsw-alias-label-primary,inherit)}
+.roost-ap-card{display:flex;flex-direction:column;gap:9px;padding:11px 12px;border:1px solid var(--line-soft);
+  border-radius:10px;background:color-mix(in srgb,var(--ap-accent) 6%,transparent)}
+.roost-ap-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.roost-ap-label{font-weight:650;font-size:12.5px}
+.roost-ap-pill{padding:2px 9px;border-radius:999px;font-size:11.5px;color:var(--ap-accent);
+  border:1px solid color-mix(in srgb,var(--ap-accent) 40%,transparent);
+  background:color-mix(in srgb,var(--ap-accent) 12%,transparent)}
+.roost-ap-text{margin:0;font-size:12px;color:var(--dsw-alias-label-secondary,inherit)}
+.roost-ap-actions{display:flex;gap:8px;flex-wrap:wrap}
+.roost-ap-btn{display:inline-flex;align-items:center;justify-content:center;padding:6px 12px;border-radius:8px;
+  border:1px solid var(--line);font-size:12.5px;white-space:nowrap;background:transparent;
+  transition:background .16s ease,transform .16s ease}
+.roost-ap-primary{border-color:transparent;background:var(--ap-accent);font-weight:600;
+  color:var(--dsw-alias-label-primary-foreground,var(--dsw-alias-bg-base,inherit))}
+.roost-ap-switch{position:relative;display:inline-flex;width:34px;height:18px;border-radius:999px;
+  background:color-mix(in srgb,var(--ap-accent) 28%,var(--field));border:1px solid var(--line)}
+.roost-ap-switch::after{content:"";position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;
+  background:var(--ap-accent);transition:transform .16s ease}
+.roost-ap-switch[data-on="1"]::after{transform:translateX(16px)}
+@container (max-width: 420px){
+  .roost-appearance-bar{align-items:flex-start}
+  .roost-appearance-tip{flex-basis:100%}
+  .roost-appearance-actions{width:100%}
+  .roost-appearance-actions button{flex:1 1 auto}
+  .roost-ap-row{align-items:flex-start}
+}
+@media (prefers-reduced-motion:reduce){
+  .roost-ap-btn,.roost-ap-switch::after{transition:none}
+}
 /* 页头：标题 + 通道 + 页签，永远在、不参与滚动 */
 .roost-head{flex:0 0 auto;width:100%;box-sizing:border-box;padding:0}
 /**
@@ -472,6 +538,28 @@ export function createLegacyClient(require) {
 .roost-primary:hover:not(:disabled){filter:brightness(1.08);transform:translateY(-1px)}
 .roost-primary:active:not(:disabled){transform:scale(.97)}
 .roost-primary:disabled{opacity:.55;cursor:not-allowed}
+/* 组合类 roost-btn + roost-primary（数据页库切换、筛选等 8 处）：
+   .roost-btn:not(:disabled) 的特异性 (0,2,0) 压过 .roost-primary 的 (0,1,0)，
+   把白字改回深色主文字色 → 近黑底上黑底黑字纯黑块；hover 的 (0,3,0) 也会把
+   主色底刷成 --hover 浅灰。这里用更高特异性把底色与前景字色补回来。 */
+.roost-btn.roost-primary{
+  background:var(--dsw-alias-button-primary-fill, var(--accent));
+  border-color:transparent;
+  color:var(--dsw-alias-label-primary-foreground, #fff);
+  font-weight:600;
+  transition:filter .16s ease,transform .16s ease;
+}
+.roost-btn.roost-primary:hover:not(:disabled){
+  background:var(--dsw-alias-button-primary-fill, var(--accent));
+  color:var(--dsw-alias-label-primary-foreground, #fff);
+  filter:brightness(1.08);
+}
+.roost-btn.roost-primary:active:not(:disabled){transform:scale(.97)}
+.roost-btn.roost-primary:disabled{
+  background:var(--dsw-alias-button-primary-fill, var(--accent));
+  color:var(--dsw-alias-label-primary-foreground, #fff);
+  opacity:.55;cursor:not-allowed;
+}
 /* 强调按钮：class 里带 roost-btn-primary 的按钮在面板里用了十几处，
    但这条样式规则一直是缺的——那些「主要操作」全都跟次要按钮长得一模一样。
    只补配色，尺寸留给 roost-btn（roost-primary 的 padding 更大，混排会参差）。 */
@@ -568,10 +656,32 @@ export function createLegacyClient(require) {
   border-radius:2px;background:transparent;transition:background .16s ease}
 .roost-tab[data-on="1"]{color:var(--dsw-alias-label-primary,inherit);font-weight:600}
 .roost-tab[data-on="1"]::after{background:var(--accent)}
+/* U65 B3 固定到组顶：只用 CSS 小圆点指示，不向按钮写字符/SVG 文字，
+   保证二级行文本严格等于页名（固定页 data-pin="1" 才出点）。 */
+.roost-tab[data-pin="1"]::before{content:"";position:absolute;left:3px;top:50%;
+  width:4px;height:4px;margin-top:-2px;border-radius:50%;background:var(--accent)}
 /* 隐藏页的当前位置标记：样式接近二级选中态，但不可点 */
 .roost-nav-current{padding:8px 11px;border-radius:6px;font-size:12.5px;font-weight:600;
   color:var(--dsw-alias-label-primary,inherit);
   background:color-mix(in srgb,var(--accent) 14%,transparent)}
+/* 导航右键菜单（U65-1 + U65 B3）：fixed 挂在 RoostPage 根节点层（不进 .roost-scroll-body），
+   坐标由 menuPos 按视口夹取；项高 ≥32px，禁用态只给 aria-disabled 保留说明。
+   U65-1 五项（刷新此页 / 上移 / 下移 / 隐藏或恢复显示 / 去个性化管理）+ U65 B1 复制链接/新标签页打开 + U65 B2 重命名 + U65 B3 固定与一级分组菜单；
+   页签名走独立键 roost.ui.labels.v1、固定走 roost.ui.pins.v1，均不改 roost.ui.v1。改名弹窗遮罩 z-index:100 高于菜单。
+   一级分组 3 项：去个性化管理本组 / 重置本组顺序 / 隐藏本组页签（保护页保留、将消失前确认）。 */
+.roost-ctx-menu{position:fixed;z-index:90;min-width:176px;max-width:min(240px,calc(100vw - 16px));
+  padding:5px;border-radius:10px;border:1px solid var(--line);
+  background:var(--dsw-alias-bg-layer-2,var(--surface));color:var(--dsw-alias-label-primary,inherit);
+  box-shadow:var(--shadow-card);font-size:12.5px;line-height:1.4;
+  animation:roost-ctx-in .12s ease-out}
+@keyframes roost-ctx-in{from{opacity:0;transform:translateY(-2px)}to{opacity:1;transform:none}}
+.roost-ctx-item{display:flex;align-items:center;gap:8px;width:100%;min-height:34px;padding:6px 10px;
+  border:0;border-radius:7px;background:transparent;color:inherit;font:inherit;text-align:left;
+  cursor:pointer;white-space:nowrap}
+.roost-ctx-item:hover{background:var(--hover)}
+.roost-ctx-item:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.roost-ctx-item[aria-disabled="true"]{opacity:.45;cursor:not-allowed}
+.roost-ctx-item[aria-disabled="true"]:hover{background:transparent}
 /* 分节头：编号徽标 + 标题 + 操作槽 + 折叠开关，下边框代替原先标题右侧的细线。
    整页按 8pt 网格走，标题/正文/说明只留三级字阶。 */
 /* 2026-11-24 主人改口径：所有页的「分节卡片」都用同一张底，不再只给数据页。
@@ -587,7 +697,6 @@ export function createLegacyClient(require) {
 /* 透明度拉满 = 全透明：连描边和投影一起撤掉。只把 background 放透明的话，
    卡片仍留一圈边和一层阴影，看着就像没生效（主人 2026-11-24 反馈）。 */
 .roost-root.card-transparent .roost-sec:not(.roost-plain),
-.roost-root.card-transparent .roost-wizard-card,
 .roost-root.card-transparent .pv-name-sec{
   background:transparent;border-color:transparent;box-shadow:none}
 .roost-sec:first-child{margin-top:2px}
@@ -1037,6 +1146,40 @@ export function createLegacyClient(require) {
 .ov-rowline .t{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ov-rowline .v{flex:0 0 auto;font-variant-numeric:tabular-nums;opacity:.8}
 .ov-empty{font-size:11px;color:var(--dsw-alias-label-tertiary,inherit);padding:6px 0}
+/* 193 · U65-3 用量图形化：范围 chips / 趋势柱 / 横向条 / 命中率条 / 数据表回退 */
+.usage-figure{margin:0;min-width:0}
+.usage-figure-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.usage-figcap{font-size:10.5px;color:var(--dsw-alias-label-secondary,inherit);line-height:1.4}
+.usage-range{display:flex;gap:2px;padding:1px;border:1px solid var(--line-soft);border-radius:6px;background:var(--field,transparent);flex:none}
+.usage-range-btn{border:0;background:transparent;font:inherit;font-size:10.5px;line-height:1;padding:3px 7px;border-radius:5px;cursor:pointer;white-space:nowrap;color:var(--dsw-alias-label-secondary,inherit);transition:background-color .2s ease,color .2s ease}
+.usage-range-btn:hover{background:var(--hover);color:var(--dsw-alias-label-primary,inherit)}
+.usage-range-btn[data-on="1"]{background:var(--dsw-alias-button-primary-fill,var(--accent));color:var(--dsw-alias-label-primary-foreground,#fff)}
+.usage-range-btn:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.usage-bars{display:grid;gap:2px;height:104px;align-items:end;border-bottom:1px solid var(--line-soft);margin-top:6px}
+.usage-bar{height:100%;min-width:0;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:2px}
+.usage-bar i{display:block;width:100%;max-width:10px;border-radius:3px 3px 0 0;background:#3b82f6;min-height:2px;transition:opacity .2s ease,filter .2s ease}
+.usage-bar:hover i{filter:brightness(1.15)}
+.usage-bar span{font-size:9px;line-height:1.2;color:var(--dsw-alias-label-secondary,inherit);white-space:nowrap;font-variant-numeric:tabular-nums}
+.usage-axis{display:flex;justify-content:space-between;gap:6px;font-size:9px;color:var(--dsw-alias-label-tertiary,inherit);margin-top:3px;font-variant-numeric:tabular-nums}
+.usage-table{margin-top:8px;font-size:11px}
+.usage-table summary{cursor:pointer;color:var(--dsw-alias-label-secondary,inherit);outline:none}
+.usage-table summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
+.usage-table table{width:100%;border-collapse:collapse;margin-top:6px;font-size:10.5px;font-variant-numeric:tabular-nums}
+.usage-table th,.usage-table td{padding:3px 6px;border-bottom:1px solid var(--line-soft);text-align:right;white-space:nowrap}
+.usage-table th:first-child,.usage-table td:first-child{text-align:left}
+.usage-table th{font-weight:600;color:var(--dsw-alias-label-secondary,inherit)}
+.usage-hit{margin-top:8px}
+.usage-hit-head{display:flex;justify-content:space-between;gap:8px;font-size:10.5px;color:var(--dsw-alias-label-secondary,inherit);margin-bottom:3px}
+.usage-hit-head b{font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-primary,inherit)}
+.usage-track{flex:1 1 auto;min-width:0;height:8px;border-radius:999px;overflow:hidden;background:color-mix(in srgb,var(--dsw-alias-label-secondary,inherit) 16%,transparent)}
+.usage-track i{display:block;height:100%;border-radius:999px;background:#3b82f6;transition:width .2s ease}
+.usage-hrow{display:flex;align-items:center;gap:8px;min-width:0;font-size:11px;padding:3px 0}
+.usage-hlabel{flex:0 0 96px;max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.usage-hval,.usage-hpct,.usage-hyuan{flex:0 0 auto;font-variant-numeric:tabular-nums;opacity:.85;font-size:10.5px;white-space:nowrap}
+.usage-hval{min-width:44px;text-align:right}
+.usage-hpct{min-width:42px;text-align:right}
+.usage-hyuan{min-width:54px;text-align:right}
+.usage-priced-note{margin-top:0}
 /* 会话筛选与卡片：尺寸、字号、圆角、过渡对齐 dsh-context overview.css 的
    lc-ov-search / lc-ov-cover / lc-gran / lc-ov-chip / lc-ov-grid / lc-ov-session。
    卡内指标换成我们自己的四类 Token 与 DSH 会话号，不照搬费用或上下文占用。 */
@@ -1047,6 +1190,16 @@ export function createLegacyClient(require) {
 .ov-filter .roost-input{width:auto}
 .ov-filter .ov-search{flex:1 1 160px;min-width:0;padding:4px 10px;font-size:12px}
 .ov-filter .ov-cover{flex:none;padding:4px 8px;border-radius:6px;font-size:12px}
+/* 数据页（266）：库切换行的表下拉外层与内层按钮同宽同高、一个圆角框里放
+   文字 + ▾；筛选行按控件类型分配宽度，窄面板自然换行且整组不超出面板。
+   只作用于 db-lib-bar / db-filter-bar，不改全局 .ov-filter 的其它页。 */
+.ov-filter.db-lib-bar .roost-dropdown-btn{width:100%;box-sizing:border-box}
+.db-filter-bar .roost-input{width:auto;min-width:0}
+.db-filter-bar .roost-input.ov-search{flex:1 1 160px;min-width:120px}
+.db-filter-bar .db-date{flex:none;width:142px}
+.db-filter-bar .db-chat-id{flex:1 1 180px;min-width:140px}
+.db-filter-bar .db-kind{flex:0 1 110px;min-width:90px}
+.db-filter-bar .roost-btn{flex:none}
 .ov-gran{display:flex;gap:2px;padding:1px;border:1px solid var(--line-soft);
   border-radius:6px;background:var(--field,transparent)}
 .ov-gran button{border:0;background:transparent;font:inherit;font-size:11px;line-height:1;
@@ -1160,7 +1313,7 @@ export function createLegacyClient(require) {
 @media (prefers-reduced-motion:reduce){
   .ov-first>*,.ov-stats>*,.ov-tiles>*,.ov-sessions>*{animation:none}
   .ov-panel,.ov-card,.ov-chip,.ov-bar i,.ov-heat i,.ov-gran button,
-  .ov-donut .ov-seg,.ovc-ring .ov-seg{transition:none}
+  .ov-donut .ov-seg,.ovc-ring .ov-seg,.usage-range-btn,.usage-bar i,.usage-track i{transition:none}
 }
 .roost-banner{display:flex;flex-direction:column;gap:3px;padding:12px 16px;margin-bottom:16px;
   border-radius:12px;border:1px solid var(--line-soft);background:var(--surface)}
@@ -2089,208 +2242,6 @@ export function createLegacyClient(require) {
       return null
     }
 
-    /* ---------------- 更新横幅（概览页） ---------------- */
-
-    /** localStorage：这一版先不提醒 / 上次看到过的版本（用来判断「刚更新完」） */
-    const UPD_SKIP = 'roost.update.skip'
-    const UPD_SEEN = 'roost.update.seen'
-    const lsGet = (k) => { try { return localStorage.getItem(k) || '' } catch { return '' } }
-    const lsSet = (k, v) => { try { localStorage.setItem(k, v) } catch {} }
-
-    /** RELEASE_NOTES 一段太长：横幅里只放「一句话」那行，完整内容折进 details */
-    const notesBrief = (s) => {
-      const t = String(s || '')
-      const m = t.match(/^一句话[：:]\s*(.+)$/m)
-      if (m) return m[1].trim()
-      const line = t.split('\n').find((l) => l.trim() && !/^#/.test(l))
-      return line ? line.trim() : ''
-    }
-
-    /**
-     * 装不了时，为什么只能给命令（三种装法各有各的说法）。
-     *
-     * `link:` 装法**不能给 add 命令**：`dsh plugin add` 就是把参数转发给
-     * pnpm，`pnpm add dsh-roost@x` 会把 `"link:…"` 换成真实版本，
-     * 符号链接当场变目录、改源码不再生效。开发机的更新方式是 git pull。
-     */
-    const whyManual = (i) => i.linked || i.kind === 'linked'
-      ? '开发模式（link: 装法）：这是源码目录，更新请 git pull 后重启 DSH。别跑 plugin add——那会把符号链接换成真实目录，之后改源码就不再生效。'
-      : i.hasManager === false
-        ? '这个 DSH 版本没有 pluginManager：把下面这行粘到 PowerShell 里跑，跑完重启 DSH。'
-        : i.kind === 'unknown'
-          ? '找不到已安装的目录：确认下面命令里的 profile 名对不对，再跑。'
-          /**
-           * 真实目录 + 有 pluginManager，却还是不给按钮 = 这个 DSH 只有
-           * `installBundle`（按包名拒绝已存在的包），没有升级用的 `updateBundle`。
-           * 这时候「DSH 不让面板自己装」是误导——它让装新包，只是升不了级。
-           */
-          : i.kind === 'real' && i.hasManager
-            ? '这个 DSH 版本的插件面板只能装新包、装不了升级：把下面那行粘到 PowerShell 里跑，跑完重启 DSH。'
-            : 'DSH 不让面板自己装：把下面这行粘到 PowerShell 里跑，跑完重启 DSH。'
-
-    /**
-     * 概览页顶部的更新横幅。
-     *
-     * **自己不查更新**：只读 `/update/check` 的后台快照——插件启动 10 秒后查
-     * 一次、之后每 6 小时一次，结果存在服务端。没新版就返回空，一个像素不占；
-     * 也不会因为「用户打不打开面板」决定有没有人检查。
-     *
-     * 能自更新（真实目录 + 有 pluginManager）就直接给按钮，点一下装完；
-     * 装不了（开发模式 / 老 DSH / DSH 拒绝重装）才把手动命令顶上来。
-     */
-    function UpdateBanner({ toast }) {
-      const [info, setInfo] = useState(null)
-      const [busy, setBusy] = useState(false)
-      const [skip, setSkip] = useState(() => lsGet(UPD_SKIP))
-      /** 刚更新完：显示这一版改了什么（只在版本变过时出现一次） */
-      const [notes, setNotes] = useState(null)
-
-      const fetchInfo = async (force) => {
-        try {
-          const r = await get('/update/check' + (force ? '?force=1' : ''))
-          setInfo(r)
-          return r
-        } catch {
-          setInfo(null)
-          return null
-        }
-      }
-
-      /**
-       * `pending` = 后台还没查完（刚启动 10 秒内）：4 秒后再问一次。
-       *
-       * 最多重试 5 次就停：后台检查被环境变量关掉时（`DSH_ROOST_NO_UPDATE_WATCH=1`）
-       * 会永远 pending，无上限重试等于给首页挂了一个永不停机的定时器。
-       */
-      useEffect(() => {
-        let timer = null
-        let alive = true
-        let tries = 0
-        const tick = async () => {
-          const r = await fetchInfo(false)
-          if (!alive) return
-          if (r && r.pending && tries++ < 5) timer = setTimeout(tick, 4000)
-        }
-        tick()
-        return () => { alive = false; if (timer) clearTimeout(timer) }
-      }, [])
-
-      /** 版本变过才弹「这次改了什么」；第一次装（没记录）只记下版本，不弹 */
-      const own = info && info.own ? info.own : ''
-      useEffect(() => {
-        if (!own) return
-        const seen = lsGet(UPD_SEEN)
-        if (!seen) { lsSet(UPD_SEEN, own); return }
-        if (seen === own) return
-        get('/update/notes').then((r) => { if (r && r.notes) setNotes(r) }).catch(() => {})
-      }, [own])
-
-      const copy = async (text) => {
-        try {
-          await navigator.clipboard.writeText(text)
-          toast('命令复制好了，粘到 PowerShell 里跑')
-        } catch {
-          toast('复制失败，手动选中那行命令复制')
-        }
-      }
-
-      const doSelf = async () => {
-        setBusy(true)
-        try {
-          /**
-           * 横幅只有一颗按钮，所以**冷却期内直接带 `fresh`**。
-           *
-           * 不带的话 pnpm 的 `minimumReleaseAge` 会把刚发的版本过滤掉：
-           * 轻则静默装回旧版，重则 `no-matching-version`——用户看到的就是
-           * 「有新版本、点了没反应」。设置页那边有单独的「立即安装」按钮，
-           * 这里没有，就别让他为了一条 yaml 豁免多跑一趟。
-           */
-          const fresh = Boolean(info && (info.cooling || info.coolingUnknown))
-          const r = await post('/update/self', { fresh })
-          toast(r.message || (r.ok ? '装好了，重启 DSH 生效' : '没更新成'))
-          await fetchInfo(true)
-        } finally {
-          setBusy(false)
-        }
-      }
-
-      const pending = Boolean(info && info.pending)
-      const restart = Boolean(info && info.ok !== false && info.pendingRestart && !info.hasUpdate)
-      /** 源地址只留主机名（和设置页同一口径） */
-      const hostOf = (u) => String(u || '').replace(/^https?:\/\//, '').replace(/\/+$/, '')
-      /** 跳过的是**这一版**：出了下一版还会提示 */
-      const upd = Boolean(info && info.ok !== false && info.hasUpdate && info.latest
-        && !pending && skip !== info.latest)
-
-      return h('div', null,
-        notes
-          ? h('div', { className: 'roost-banner' },
-              h('div', { style: { display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' } },
-                h('b', null, `已更新到 v${notes.version || own}`),
-                h('span', { style: { flex: '1 1 auto' } }),
-                h('button', {
-                  type: 'button', className: 'roost-btn',
-                  onClick: () => { lsSet(UPD_SEEN, own); setNotes(null) },
-                }, '知道了')),
-              h('i', null, notesBrief(notes.notes)),
-              h('details', { className: 'roost-note', style: { marginTop: 6 } },
-                h('summary', { style: { cursor: 'pointer', fontSize: 11.5 } }, '这次改了什么'),
-                h('div', { style: { whiteSpace: 'pre-wrap', marginTop: 6, lineHeight: 1.7 } }, notes.notes)))
-          : null,
-
-        upd
-          ? h('div', { className: 'roost-banner warn' },
-              h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
-                h('b', null, `有新版本 v${info.latest}`),
-                h('i', { style: { margin: 0 } }, `（现在是 v${info.own}）`),
-                h('span', { style: { flex: '1 1 auto' } }),
-                info.canSelf
-                  ? h('button', {
-                      type: 'button', className: 'roost-primary', disabled: busy, onClick: doSelf,
-                    }, busy ? '安装中…' : `更新到 v${info.latest}`)
-                  : null,
-                h('button', {
-                  type: 'button', className: 'roost-btn',
-                  title: '这一版先不提醒；出了下一版还会提示',
-                  onClick: () => { lsSet(UPD_SKIP, info.latest); setSkip(info.latest) },
-                }, '这版先不提醒')),
-              h('i', null, info.canSelf
-                ? '装完重启 DSH 才生效；设置、人格、记忆、扩展都不动。'
-                : whyManual(info)),
-              /**
-               * 镜像滞后时把话说在前面：用户看到「你的源上是旧版」就不会以为
-               * 是更新坏了，也不会为了更新去手动换源——这次装的是官方那份。
-               */
-              info.mirrorLag
-                ? h('i', null, info.canSelf
-                  ? `你配的源（${hostOf(info.registry)}）还没同步 v${info.latest}，`
-                    + '这次直接从官方源装，装完重启 DSH 才生效。'
-                  // 装不了的时候别许一个我们做不到的承诺（link: 装法根本没按钮）；
-                  // 下面那行手动命令已经自带 --registry，不用再叮嘱一遍
-                  : `你配的源（${hostOf(info.registry)}）还没同步 v${info.latest}。`)
-                : null,
-              /** `link:` 装法没有可用命令（服务端返回空串）：只留上面那句「git pull 后重启」 */
-              info.command
-                ? h(info.canSelf ? 'details' : 'div', { className: 'roost-cmd' },
-                    info.canSelf
-                      ? h('summary', null, '或者自己在 PowerShell 里跑（一行就够）')
-                      : null,
-                    h('code', null, info.command),
-                    h('button', {
-                      type: 'button', className: 'roost-btn',
-                      onClick: () => copy(info.command),
-                    }, '复制'))
-                : null)
-          : null,
-
-        restart
-          ? h('div', { className: 'roost-banner' },
-              h('b', null, `v${info.installed} 已经装好，等重启`),
-              h('i', null, '重启 DSH 之后版本号和功能才会变；设置、人格、记忆、扩展都不受影响。'))
-          : null,
-      )
-    }
-
     /**
      * 接入步骤：普通分节 + 标题行状态徽章。
      * 主人 2026-11-24 明确不要左侧圆圈 + 竖线那套进度条：长步骤会把线拉断，反而乱。
@@ -2349,6 +2300,41 @@ export function createLegacyClient(require) {
       }, arm ? confirmLabel : label)
     }
 
+    /**
+     * 217：群印象清空确认（两步按钮 + 可选「同时关闭本群自动整理」复选）。
+     * 已关闭自动整理的群不显示复选项；默认不勾。
+     */
+    function ChatClearConfirm({ label, confirmLabel, onConfirm, autoDisabled = false, style = null }) {
+      const [arm, setArm] = useState(false)
+      const [alsoDisable, setAlsoDisable] = useState(false)
+      useEffect(() => {
+        if (!arm) return
+        const t = setTimeout(() => { setArm(false); setAlsoDisable(false) }, 4000)
+        return () => clearTimeout(t)
+      }, [arm])
+      return h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 6, marginLeft: 6, ...(style || {}) } },
+        arm && !autoDisabled
+          ? h('label', { style: { fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 4 } },
+              h('input', {
+                type: 'checkbox', checked: alsoDisable,
+                onChange: (e) => setAlsoDisable(Boolean(e?.target?.checked)),
+              }),
+              '同时关闭本群自动整理')
+          : null,
+        h('button', {
+          type: 'button',
+          className: 'roost-btn danger' + (arm ? ' armed' : ''),
+          onClick: () => {
+            if (!arm) { setArm(true); return }
+            setArm(false)
+            const disableAuto = !autoDisabled && alsoDisable
+            setAlsoDisable(false)
+            onConfirm({ disableAuto })
+          },
+        }, arm ? confirmLabel : label),
+      )
+    }
+
     /* ---------------- 概览 ---------------- */
 
     /**
@@ -2388,6 +2374,431 @@ export function createLegacyClient(require) {
       }
     }
 
+    /* ---------------- 用量图形化（193 · U65-3） ----------------
+       纯函数 + 无状态组件，全部 Node 可直测（不依赖 DOM）。
+       ContextTab 的 8 个来源标签也引用这里这一份，避免两处漂移。 */
+
+    const USAGE_SOURCE_LABELS = {
+      chat: '主对话',
+      review: '发送前审核',
+      system: '系统',
+      proactive: '主动',
+      background: '后台整理',
+      'ext-llm': '扩展直调',
+      other: '其它',
+      unknown: '未分来源（旧数据）',
+    }
+    const USAGE_RANGES = [7, 30, 90]
+    const USAGE_SLICE_DEFS = [
+      { key: 'uncached', label: '未缓存输入', color: '#3b82f6' },
+      { key: 'cacheRead', label: '缓存读取', color: '#14b8a6' },
+      { key: 'cacheWrite', label: '缓存写入', color: '#f59e0b' },
+      { key: 'output', label: '模型输出', color: '#8b5cf6' },
+    ]
+    /** 非负有限数；非法/缺失/负数一律按 0（与后端 normalizeBucket 同态度） */
+    const usageNum = (x) => {
+      const n = Number(x)
+      return Number.isFinite(n) && n > 0 ? n : 0
+    }
+    const usageFmtNum = (v) => {
+      const n = Number(v)
+      if (!Number.isFinite(n)) return '—'
+      return n >= 1e6 ? `${(n / 1e6).toFixed(1)}M`
+        : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n)
+    }
+    const usagePctText = (v, total) => {
+      if (!Number.isFinite(v) || !Number.isFinite(total)) return '—'
+      if (!(total > 0) || !(v > 0)) return '—'
+      const p = v / total * 100
+      return p < 0.1 ? '<0.1%' : `${p.toFixed(1)}%`
+    }
+    const usageBucketSums = (days) => {
+      const out = { uncached: 0, cacheRead: 0, cacheWrite: 0, output: 0, turns: 0 }
+      const list = Array.isArray(days) ? days : []
+      for (const d of list) {
+        if (!d || typeof d !== 'object' || Array.isArray(d)) continue
+        out.uncached += usageNum(d.uncached)
+        out.cacheRead += usageNum(d.cacheRead)
+        out.cacheWrite += usageNum(d.cacheWrite)
+        out.output += usageNum(d.output)
+        out.turns += usageNum(d.turns)
+      }
+      return out
+    }
+    /** 取末尾 range 天；非法范围回退 7；缺 days/非数组 → []；非对象天桶忽略 */
+    const usageSliceDays = (usage, range) => {
+      const r = Number(range)
+      const n = USAGE_RANGES.includes(r) ? r : 7
+      const raw = usage && typeof usage === 'object' && Array.isArray(usage.days) ? usage.days : []
+      return raw.filter((d) => d && typeof d === 'object' && !Array.isArray(d)).slice(-n)
+    }
+    /** 按天序列：{ day, total, turns, 四类 token, costYuan, costPriced }；空天为 0 */
+    const usageSeriesOf = (usage, range) => usageSliceDays(usage, range).map((d) => {
+      const uncached = usageNum(d.uncached)
+      const cacheRead = usageNum(d.cacheRead)
+      const cacheWrite = usageNum(d.cacheWrite)
+      const output = usageNum(d.output)
+      const cost = d.cost && typeof d.cost === 'object' && !Array.isArray(d.cost) ? d.cost : null
+      const costPriced = Boolean(cost && cost.priced === true)
+      return {
+        day: d.day == null ? '' : String(d.day),
+        total: uncached + cacheRead + cacheWrite + output,
+        turns: usageNum(d.turns),
+        uncached, cacheRead, cacheWrite, output,
+        costYuan: costPriced ? Number((Number(cost .yuan) || 0).toFixed(2)) : null,
+        costPriced,
+      }
+    })
+    /** 区间合计：billed=cacheRead 分母三桶；命中率与后端 same 一位小数；分母 0 → null；无价不出 ¥ */
+    const usageTotalsOf = (days) => {
+      const s = usageBucketSums(days)
+      const list = Array.isArray(days) ? days : []
+      let costSum = 0
+      let costPriced = false
+      let unpricedTokens = 0
+      for (const d of list) {
+        if (!d || typeof d !== 'object' || Array.isArray(d)) continue
+        const c = d.cost && typeof d.cost === 'object' && !Array.isArray(d.cost) ? d.cost : null
+        if (!c) continue
+        if (c.priced === true) {
+          costPriced = true
+          costSum += Number(c.yuan) || 0
+        }
+        unpricedTokens += usageNum(c.unpricedTokens)
+      }
+      const total = s.uncached + s.cacheRead + s.cacheWrite + s.output
+      const billed = s.uncached + s.cacheRead + s.cacheWrite
+      return {
+        total,
+        turns: s.turns,
+        billed,
+        cacheHit: billed ? Number(((s.cacheRead / billed) * 100).toFixed(1)) : null,
+        costYuan: costPriced ? Number(costSum.toFixed(2)) : null,
+        costPriced,
+        unpricedTokens,
+      }
+    }
+    /** 四桶构成：{key,label,value,pct,color}；合计 0 时 pct 显 '—' */
+    const usageSlices = (days) => {
+      const s = usageBucketSums(days)
+      const total = s.uncached + s.cacheRead + s.cacheWrite + s.output
+      return USAGE_SLICE_DEFS.map((def) => {
+        const value = (s)[def.key] || 0
+        return { key: def.key, label: def.label, value, pct: usagePctText(value, total), color: def.color }
+      })
+    }
+    /** 来源份额：逐日 sources 累加 token（只有 token，无金额），降序；残差落 unknown；
+        缺失/旧数据（没有任何合法来源明细）→ []；非法键忽略 */
+    const usageSourceShares = (days) => {
+      const list = Array.isArray(days) ? days : []
+      const acc = Object.create(null)
+      const firstSeen = Object.create(null)
+      let hasSource = false
+      let seq = 0
+      let totalTokens = 0
+      let residual = 0
+      for (const d of list) {
+        if (!d || typeof d !== 'object' || Array.isArray(d)) continue
+        const daySum = usageBucketSums([d])
+        const dayTotal = daySum.uncached + daySum.cacheRead + daySum.cacheWrite + daySum.output
+        let daySrc = 0
+        const srcs = d.sources && typeof d.sources === 'object' && !Array.isArray(d.sources) ? d.sources : null
+        if (srcs) {
+          for (const [k, v] of Object.entries     (srcs)) {
+            if (!Object.prototype.hasOwnProperty.call(USAGE_SOURCE_LABELS, k)) continue
+            if (!v || typeof v !== 'object' || Array.isArray(v)) continue
+            hasSource = true
+            const sv = usageBucketSums([v])
+            const tk = sv.uncached + sv.cacheRead + sv.cacheWrite + sv.output
+            if (!(k in acc)) { acc[k] = 0; firstSeen[k] = seq++ }
+            acc[k] += tk
+            daySrc += tk
+          }
+        }
+        totalTokens += Math.max(dayTotal, daySrc)
+        const r = dayTotal - daySrc
+        if (r > 0) residual += r
+      }
+      if (!hasSource) return []
+      if (residual > 0) {
+        if (!('unknown' in acc)) firstSeen.unknown = seq++
+        acc.unknown = (acc.unknown || 0) + residual
+      }
+      return Object.keys(acc)
+        .filter((k) => acc[k] > 0)
+        .sort((a, b) => (acc[b] - acc[a]) || ((firstSeen[a] ?? 0) - (firstSeen[b] ?? 0)))
+        .map((k) => ({
+          key: k,
+          label: USAGE_SOURCE_LABELS[k] || k,
+          tokens: acc[k],
+          pct: usagePctText(acc[k], totalTokens),
+        }))
+    }
+    /** 占比条前 5 + 「其它」聚合（守恒：总和 === 全量） */
+    const usageTopWithOther = (items, max = 5) => {
+      const list = Array.isArray(items) ? items : []
+      if (list.length <= max) return list.slice()
+      const head = list.slice(0, max)
+      const rest = list.slice(max)
+      const tokens = rest.reduce((a, x) => a + usageNum(x.tokens), 0)
+      const total = list.reduce((a, x) => a + usageNum(x.tokens), 0)
+      let yuan = 0
+      let hasYuan = false
+      for (const x of rest) {
+        if (x && x.yuan != null && Number.isFinite(Number(x.yuan))) {
+          hasYuan = true
+          yuan += Number(x.yuan)
+        }
+      }
+      return head.concat([{ key: '__other__', label: '其它', tokens, pct: usagePctText(tokens, total), yuan: hasYuan ? Number(yuan.toFixed(2)) : null }])
+    }
+    /** 模型份额：优先 usage.byModel（全量含未定价）；无则回退 usage.cost.byModel 并标 pricedOnly；
+        '' 显示「未记录模型」；top5 + 其它守恒 */
+    const usageModelShares = (usage) => {
+      const u = usage && typeof usage === 'object' ? usage : {}
+      const byModel = u.byModel && typeof u.byModel === 'object' && !Array.isArray(u.byModel) ? u.byModel : null
+      const cost = u.cost && typeof u.cost === 'object' && !Array.isArray(u.cost) ? u.cost : null
+      const costBy = cost && cost.byModel && typeof cost.byModel === 'object' && !Array.isArray(cost.byModel)
+        ? cost.byModel : null
+      let rows = []
+      let i = 0
+      if (byModel) {
+        for (const [mk, mv] of Object.entries     (byModel)) {
+          if (!mv || typeof mv !== 'object' || Array.isArray(mv)) continue
+          let tokens = Number(mv.tokens)
+          if (!Number.isFinite(tokens) || tokens <= 0) {
+            tokens = usageNum(mv.uncached) + usageNum(mv.cacheRead) + usageNum(mv.cacheWrite) + usageNum(mv.output)
+          }
+          if (!(tokens > 0)) continue
+          const c = costBy && Object.prototype.hasOwnProperty.call(costBy, mk) ? costBy[mk] : null
+          const cy = c && c.yuan != null && Number.isFinite(Number(c.yuan)) ? Number(c.yuan) : null
+          rows.push({ key: mk, label: mk === '' ? '未记录模型' : mk, tokens, yuan: cy, i: i++ })
+        }
+      }
+      let pricedOnly = false
+      if (!rows.length && costBy) {
+        pricedOnly = true
+        for (const [mk, mv] of Object.entries     (costBy)) {
+          if (!mv || typeof mv !== 'object' || Array.isArray(mv)) continue
+          const tokens = usageNum(mv.tokens)
+          if (!(tokens > 0)) continue
+          rows.push({
+            key: mk,
+            label: mk === '' ? '未记录模型' : mk,
+            tokens,
+            yuan: mv.yuan != null && Number.isFinite(Number(mv.yuan)) ? Number(mv.yuan) : 0,
+            i: i++,
+          })
+        }
+      }
+      if (!rows.length) pricedOnly = false
+      rows.sort((a, b) => (b.tokens - a.tokens) || (a.i - b.i))
+      const total = rows.reduce((a, x) => a + usageNum(x.tokens), 0)
+      const items = rows.map((x) => ({
+        key: x.key,
+        label: x.label,
+        tokens: x.tokens,
+        pct: usagePctText(x.tokens, total),
+        yuan: x.yuan,
+      }))
+      const out = usageTopWithOther(items, 5).map((x) => ({
+        key: x.key,
+        label: x.label,
+        tokens: x.tokens,
+        pct: x.pct,
+        yuan: x.yuan == null ? null : Number(x.yuan.toFixed(2)),
+      }))
+      out.pricedOnly = pricedOnly
+      return out
+    }
+    /** 表格回退行：日期 / 四类 token / 合计 / 轮次 / 可选金额（costYuan=null 不显示 ¥） */
+    const usageTableRows = (days) => {
+      const list = Array.isArray(days) ? days : []
+      return list.filter((d) => d && typeof d === 'object' && !Array.isArray(d)).map((d) => {
+        const uncached = usageNum(d.uncached)
+        const cacheRead = usageNum(d.cacheRead)
+        const cacheWrite = usageNum(d.cacheWrite)
+        const output = usageNum(d.output)
+        const cost = d.cost && typeof d.cost === 'object' && !Array.isArray(d.cost) ? d.cost : null
+        const costPriced = Boolean(cost && cost.priced === true)
+        return {
+          day: d.day == null ? '' : String(d.day),
+          uncached, cacheRead, cacheWrite, output,
+          total: uncached + cacheRead + cacheWrite + output,
+          turns: usageNum(d.turns),
+          costYuan: costPriced ? Number((Number(cost .yuan) || 0).toFixed(2)) : null,
+        }
+      })
+    }
+
+    /** 可访问数据表回退：<details> 里每天一行，读屏/复制都能拿到完整数字 */
+    const UsageTableFallback = ({ rows, label} = {}) => {
+      const list = Array.isArray(rows) ? rows : []
+      const hasCost = list.some((r) => r && r.costYuan != null)
+      const th = (t) => h('th', { scope: 'col'}, t)
+      return h('details', { className: 'usage-table' },
+        h('summary', null, '查看数据表（可读屏/复制）'),
+        h('table', { 'aria-label': label || '用量数据表' },
+          h('thead', null,
+            h('tr', null,
+              th('日期'), th('未缓存输入'), th('缓存读取'), th('缓存写入'), th('模型输出'),
+              th('合计'), th('轮次'), hasCost ? th('金额') : null),
+          ),
+          h('tbody', null,
+            list.map((r, i) => h('tr', { key: r?.day || i },
+              h('td', null, r?.day || '—'),
+              h('td', null, usageFmtNum(r?.uncached || 0)),
+              h('td', null, usageFmtNum(r?.cacheRead || 0)),
+              h('td', null, usageFmtNum(r?.cacheWrite || 0)),
+              h('td', null, usageFmtNum(r?.output || 0)),
+              h('td', null, usageFmtNum(r?.total || 0)),
+              h('td', null, String(r?.turns || 0)),
+              hasCost ? h('td', null, r?.costYuan == null ? '—' : `¥${Number(r.costYuan).toFixed(2)}`) : null,
+            )),
+          ),
+        ),
+      )
+    }
+
+    /** 趋势图：范围按钮组 + CSS 柱图（role=img 每根柱可读）+ 数据表回退 */
+    const UsageTrendChart = ({ series, rows, range, onRange} = {}) => {
+      const list = Array.isArray(series) ? series : []
+      const active = USAGE_RANGES.includes(Number(range)) ? Number(range) : 7
+      const total = list.reduce((a, s) => a + usageNum(s?.total), 0)
+      const max = Math.max(1, ...list.map((s) => usageNum(s?.total)))
+      const buttons = h('div', { className: 'usage-range', role: 'group', 'aria-label': '用量时间范围' },
+        USAGE_RANGES.map((r) => h('button', {
+          key: r, type: 'button', className: 'usage-range-btn',
+          'aria-pressed': r === active ? 'true' : 'false',
+          'data-on': r === active ? '1' : '0',
+          onClick: () => { if (typeof onRange === 'function') onRange(r) },
+        }, `${r} 天`)),
+      )
+      const tableRows = Array.isArray(rows) ? rows : list.map((s) => ({
+        day: s?.day, uncached: s?.uncached, cacheRead: s?.cacheRead, cacheWrite: s?.cacheWrite,
+        output: s?.output, total: s?.total, turns: s?.turns, costYuan: s?.costPriced ? s?.costYuan : null,
+      }))
+      return h('figure', { className: 'usage-figure', role: 'group', 'aria-label': `用量趋势（近 ${active} 天）` },
+        h('div', { className: 'usage-figure-head' },
+          h('figcaption', { className: 'usage-figcap' }, `每天用掉的 Token 总量 · 近 ${active} 天`),
+          buttons,
+        ),
+        total > 0
+          ? h('div', { className: 'usage-bars', style: { gridTemplateColumns: `repeat(${Math.max(1, list.length)}, minmax(0,1fr))` } },
+              list.map((s, i) => {
+                const v = usageNum(s?.total)
+                const tip = `${s?.day || ''}：${usageFmtNum(v)} tokens，${Number(s?.turns) || 0} 轮`
+                  + (s?.costPriced && s?.costYuan != null ? `，¥${Number(s.costYuan).toFixed(2)}` : '')
+                return h('div', { key: s?.day || i, className: 'usage-bar', title: tip },
+                  h('i', {
+                    role: 'img', 'aria-label': tip,
+                    style: { height: `${Math.max(2, Math.round(v / max * 100))}%` },
+                  }),
+                  list.length <= 7 ? h('span', null, String(s?.day || '').slice(5)) : null,
+                )
+              }),
+            )
+          : h('div', { className: 'ov-empty' }, '这段时间还没有用量'),
+        total > 0 && list.length > 0
+          ? h('div', { className: 'usage-axis' },
+              h('span', null, String(list[0]?.day || '').slice(5)),
+              list.length > 2 ? h('span', null, String(list[Math.floor((list.length - 1) / 2)]?.day || '').slice(5)) : null,
+              list.length > 1 ? h('span', null, String(list[list.length - 1]?.day || '').slice(5)) : null,
+            )
+          : null,
+        h(UsageTableFallback, { rows: tableRows, label: '用量数据表' }),
+      )
+    }
+
+    /** 构成图：SVG 环形（role=img + title）+ 四桶图例 + 缓存命中率条 */
+    const UsageCompositionChart = ({ totals, slices} = {}) => {
+      const t = totals && typeof totals === 'object' ? totals : {}
+      const parts = Array.isArray(slices) ? slices : usageSlices([])
+      const total = usageNum(t.total)
+      const hit = t.cacheHit == null || !Number.isFinite(Number(t.cacheHit)) ? null : Number(t.cacheHit)
+      const aria = `Token 构成，共 ${usageFmtNum(total)} tokens`
+      const C = 2 * Math.PI * 38
+      let off = 0
+      const svg = h('svg', { className: 'ov-donut usage-donut', viewBox: '0 0 100 100', role: 'img', 'aria-label': aria },
+        h('title', null, aria),
+        h('circle', { cx: 50, cy: 50, r: 38, fill: 'none', stroke: 'var(--field)', 'stroke-width': 12 }),
+        total > 0 ? parts.filter((p) => usageNum(p?.value) > 0).map((p) => {
+          const v = usageNum(p.value)
+          const len = v / total * C
+          const el = h('circle', {
+            key: p.key, className: 'ov-seg', cx: 50, cy: 50, r: 38, fill: 'none', stroke: p.color,
+            'stroke-width': 12, 'stroke-dasharray': `${len} ${C - len}`,
+            'stroke-dashoffset': -off, transform: 'rotate(-90 50 50)',
+          }, h('title', null, `${p.label} · ${usageFmtNum(v)} tokens · ${p.pct}`))
+          off += len
+          return el
+        }) : null,
+        h('text', {
+          x: 50, y: 52, 'text-anchor': 'middle', 'font-size': 12,
+          fill: 'var(--dsw-alias-label-primary, inherit)',
+        }, usageFmtNum(total)),
+      )
+      return h('figure', { className: 'usage-figure usage-composition', role: 'group', 'aria-label': 'Token 构成' },
+        total > 0
+          ? h('div', { className: 'ov-donut-row' },
+              svg,
+              h('div', { className: 'ov-legend' },
+                parts.map((p) => h('div', { key: p.key, title: `${p.label} · ${usageFmtNum(p.value)} tokens`},
+                  h('i', { style: { background: p.color } }),
+                  h('span', { className: 't' }, p.label),
+                  h('span', { className: 'v' }, `${usageFmtNum(p.value)} · ${p.pct}`),
+                )),
+              ),
+            )
+          : h('div', { className: 'ov-empty' }, '这段时间还没有用量'),
+        h('div', { className: 'usage-hit' },
+          h('div', { className: 'usage-hit-head' },
+            h('span', null, '缓存命中率'),
+            h('b', null, hit == null ? '—' : `${hit}%`),
+          ),
+          h('div', {
+            className: 'usage-track', role: 'img',
+            'aria-label': `缓存命中率 ${hit == null ? '暂无数据' : `${hit}%`}`,
+            title: '缓存读取 ÷（未缓存输入 + 缓存读取 + 缓存写入）',
+          }, h('i', { style: { width: `${hit == null ? 0 : Math.max(0, Math.min(100, hit))}%` } })),
+        ),
+      )
+    }
+
+    /** 横向条：名称 / 轨道 / token / 占比（/ 可选金额） */
+    const usageHBarRows = (items, showYuan = false) => {
+      const list = Array.isArray(items) ? items : []
+      const total = list.reduce((a, x) => a + usageNum(x?.tokens), 0)
+      return list.map((x) => {
+        const v = usageNum(x?.tokens)
+        const w = total > 0 ? Math.max(0, Math.min(100, v / total * 100)) : 0
+        return h('div', { key: x?.key, className: 'usage-hrow' },
+          h('span', { className: 'usage-hlabel', title: x?.label }, x?.label),
+          h('div', { className: 'usage-track' }, h('i', { style: { width: `${w}%` } })),
+          h('span', { className: 'usage-hval' }, usageFmtNum(v)),
+          h('span', { className: 'usage-hpct' }, x?.pct || '—'),
+          showYuan ? h('span', { className: 'usage-hyuan' }, x?.yuan == null ? '' : `¥${Number(x.yuan).toFixed(2)}`) : null,
+        )
+      })
+    }
+
+    const UsageSourceChart = ({ shares} = {}) => {
+      const rows = usageTopWithOther(Array.isArray(shares) ? shares : [], 5)
+      const has = rows.length > 0 && rows.some((x) => usageNum(x?.tokens) > 0)
+      return h('figure', { className: 'usage-figure usage-source', role: 'group', 'aria-label': '来源构成' },
+        has ? usageHBarRows(rows) : h('div', { className: 'ov-empty' }, '旧记录没有来源明细'),
+      )
+    }
+
+    const UsageModelChart = ({ shares, pricedOnly} = {}) => {
+      const list = Array.isArray(shares) ? shares : []
+      const has = list.some((x) => usageNum(x?.tokens) > 0)
+      return h('figure', { className: 'usage-figure usage-model', role: 'group', 'aria-label': '模型构成' },
+        pricedOnly ? h('div', { className: 'ov-cap usage-priced-note' }, '旧账本只含已定价模型') : null,
+        has ? usageHBarRows(list, true) : h('div', { className: 'ov-empty' }, '这段时间还没有模型用量'),
+      )
+    }
+
     function OverviewTab({ st, setupSt, statusErr = '', toast, reload, busy, onGo, logs }) {
       /** 「重新打开向导」按钮的忙碌态，和外面的 busy（自测）分开 */
       const [wizardBusy, setWizardBusy] = useState(false)
@@ -2404,16 +2815,29 @@ export function createLegacyClient(require) {
        *  两份都只读 dsh-roost 的账本，不会把宿主 DSH 里手动开的会话算进来。
        *  只在挂载时拉一次，不加定时器；切回概览页会重拉，但两次请求都很轻。 */
       const [usage, setUsage] = useState(null)
+      const [usageErr, setUsageErr] = useState(false)
+      /** P4：一次拉 90 天，7/30/90 只是本地切片——切换范围不重新请求 */
+      const [usageRange, setUsageRange] = useState(7)
       const [myChats, setMyChats] = useState(null)
       useEffect(() => {
         let alive = true
-        Promise.all([get('/usage?days=56'), get('/chats')])
+        Promise.all([get('/usage?days=90'), get('/chats')])
           .then(([u, c]) => {
             if (!alive) return
-            setUsage(u.ok === false ? null : u)
-            setMyChats(c.ok === false ? null : (Array.isArray(c.chats) ? c.chats : []))
+            if (!u || u.ok === false) {
+              setUsage(null)
+              setUsageErr(true)
+            } else {
+              setUsage(u)
+              setUsageErr(false)
+            }
+            setMyChats(c && c.ok !== false && Array.isArray(c.chats) ? c.chats : null)
           })
-          .catch(() => {})
+          .catch(() => {
+            if (!alive) return
+            setUsage(null)
+            setUsageErr(true)
+          })
         return () => { alive = false }
       }, [])
       /** 会话筛选（对方洞察页下半部分）：搜索 / 群私聊 / 时间范围 / 排序 / 分页 */
@@ -2450,6 +2874,15 @@ export function createLegacyClient(require) {
       const usageDays = Array.isArray(usage?.days) ? usage.days : []
       const last7 = usageDays.slice(-7)
       const heatDays = usageDays.slice(-56)
+      /** 193：范围切片与图形数据（全在前端算，切换范围不触发请求） */
+      const usageRangeDays = usageSliceDays(usage, usageRange)
+      const usageSeries = usageSeriesOf(usage, usageRange)
+      const usageTotals = usageTotalsOf(usageRangeDays)
+      const usageSliceList = usageSlices(usageRangeDays)
+      const usageSources = usageSourceShares(usageRangeDays)
+      const usageModels = usageModelShares(usage || {})
+      const usageModelPricedOnly = Boolean((usageModels).pricedOnly)
+      const usageTable = usageTableRows(usageRangeDays)
       /** 3.1：金额。后端已经按峰/谷分别折价；未定价的 token 如实报数量不猜价 */
       const costToday = usageDays.length ? usageDays[usageDays.length - 1]?.cost : null
       const cost7 = last7.reduce((a, d) => a + (Number(d?.cost?.yuan) || 0), 0)
@@ -2472,12 +2905,13 @@ export function createLegacyClient(require) {
       }
 
       /** 环形图：SVG 描边拼接，不引图表库。parts = [{k, v, c}] */
-      const donut = (parts, center, cap) => {
+      const donut = (parts, center, cap, ariaLabel = '') => {
         const total = parts.reduce((a, p) => a + (Number(p.v) || 0), 0)
         const C = 2 * Math.PI * 38
         let off = 0
         return h('div', { className: 'ov-donut-row' },
-          h('svg', { className: 'ov-donut', viewBox: '0 0 100 100', 'aria-hidden': 'true' },
+          h('svg', { className: 'ov-donut', viewBox: '0 0 100 100', role: 'img', 'aria-label': ariaLabel || '构成图' },
+            h('title', null, ariaLabel || '构成图'),
             h('circle', { cx: 50, cy: 50, r: 38, fill: 'none', stroke: 'var(--field)', 'stroke-width': 12 }),
             total > 0 ? parts.filter((p) => p.v > 0).map((p) => {
               const len = p.v / total * C
@@ -2672,7 +3106,6 @@ export function createLegacyClient(require) {
          * 有新版就顶一条横幅（后台查到的，不在这里发请求）。
          * 放在故障横幅下面、接入进度上面：故障先看，更新其次。
          */
-        h(UpdateBanner, { toast }),
 
         /** 01 接入进度放最上面（主人 2026-11-11 指定），并把两个直达按钮放这里 */
         h(Sec, { n: '01', title: '接入进度',
@@ -2693,9 +3126,9 @@ export function createLegacyClient(require) {
               : h('button', { type: 'button', className: 'roost-primary', disabled: starting, onClick: startRoost },
                   starting ? '启动中…' : '一键启动 Roost'),
             h('button', { type: 'button', className: 'roost-btn', onClick: openRoostPanel }, '打开机器人面板 →'),
-            /** 向导入口不能随「五项全绿」消失：组件版本、重新检查、二维码都只在那一页 */
+
             h('button', { type: 'button', className: 'roost-btn', onClick: () => onGo('setup') },
-              allReady ? '接入向导 / 组件版本' : '去接入'),
+              allReady ? '连接设置' : '去接入'),
           ),
           h('div', { className: 'roost-note' },
             allReady
@@ -2786,40 +3219,30 @@ export function createLegacyClient(require) {
                 tone: tools && tools.sessionCount ? (tools.ok ? 'ok' : 'bad') : null,
               }),
             ),
-            h('div', { className: 'ov-panel ov-tipbox', 'data-tip': '按自然日补齐，没数据的天算 0' },
-              h('h4', null, '近 7 天用量'),
-              h('div', { className: 'ov-cap' }, '每天用掉的 Token 总量 · 只统计我们创建的会话'),
-              last7.length
-                ? h('div', { className: 'ov-bars' },
-                    last7.map((d, i) => {
-                      const v = sumDay(d)
-                      const max = Math.max(1, ...last7.map(sumDay))
-                      return h('div', {
-                        key: d?.day || i, className: 'ov-bar ov-tipbox',
-                        'data-tip': `${d?.day || ''} · ${fmtNum(v)} tokens · ${d?.turns ?? 0} 轮`,
-                        title: `${d?.day || ''} · ${fmtNum(v)} tokens`,
-                      },
-                        h('b', null, v ? fmtNum(v) : ''),
-                        h('i', { style: { height: `${Math.max(2, Math.round(v / max * 62))}px` } }),
-                        h('span', null, String(d?.day || '').slice(5)),
-                      )
+            h('div', { className: 'ov-panel' },
+              h('h4', null, `近 ${usageRange} 天用量`),
+              h('div', { className: 'ov-cap' }, '每天用掉的 Token 总量 · 只统计我们创建的会话 · 可切 7/30/90 天'),
+              usageErr
+                ? h('div', { className: 'ov-empty', role: 'status' }, '用量暂时读不到（刷新重试）')
+                : !usage
+                  ? h('div', { className: 'ov-empty' }, '读取中…')
+                  : h(UsageTrendChart, {
+                      series: usageSeries, rows: usageTable,
+                      range: usageRange, onRange: setUsageRange,
                     }),
-                  )
-                : h('div', { className: 'ov-empty' }, '读取中…'),
             ),
           ),
           // 第二行：两个环形图
           h('div', { className: 'ov-stats' },
-            h('div', { className: 'ov-panel ov-tipbox', 'data-tip': '按输入、缓存、输出拆开，不是 DSH 的上下文占用' },
+            h('div', { className: 'ov-panel' },
               h('h4', null, 'Token 构成'),
               h('div', { className: 'ov-cap' },
-                '近 7 天 · 悬停看具体数值 · 缓存写入这项上游没回报'),
-              donut([
-                { k: '未缓存输入', v: last7.reduce((a, d) => a + (Number(d?.uncached) || 0), 0), c: '#3b82f6' },
-                { k: '缓存读取', v: last7.reduce((a, d) => a + (Number(d?.cacheRead) || 0), 0), c: '#14b8a6' },
-                { k: '缓存写入', v: last7.reduce((a, d) => a + (Number(d?.cacheWrite) || 0), 0), c: '#f59e0b' },
-                { k: '模型输出', v: last7.reduce((a, d) => a + (Number(d?.output) || 0), 0), c: '#8b5cf6' },
-              ], fmtNum(last7.reduce((a, d) => a + sumDay(d), 0)), '中心是这四项加起来'),
+                `近 ${usageRange} 天 · 悬停看具体数值 · 缓存写入这项上游没回报`),
+              usageErr
+                ? h('div', { className: 'ov-empty', role: 'status' }, '用量暂时读不到（刷新重试）')
+                : !usage
+                  ? h('div', { className: 'ov-empty' }, '读取中…')
+                  : h(UsageCompositionChart, { totals: usageTotals, slices: usageSliceList }),
             ),
             h('div', { className: 'ov-panel ov-tipbox', 'data-tip': '最近一轮的排队 / 准备 / 生成耗时' },
               h('h4', null, '耗时拆分'),
@@ -2829,8 +3252,29 @@ export function createLegacyClient(require) {
                     { k: '排队', v: Number(lt.seg.queue) || 0, c: '#3b82f6' },
                     { k: '准备', v: Number(lt.seg.prep) || 0, c: '#8b5cf6' },
                     { k: '生成', v: Number(lt.seg.gen) || 0, c: '#14b8a6' },
-                  ], lt.ms != null ? `${lt.ms}ms` : '—', lt.trace ? `本轮编号 ${lt.trace}` : '')
+                  ], lt.ms != null ? `${lt.ms}ms` : '—', lt.trace ? `本轮编号 ${lt.trace}` : '', '耗时拆分')
                 : h('div', { className: 'ov-empty' }, '最近一轮还没有耗时明细。'),
+            ),
+          ),
+          // 用量维度：来源构成 / 模型构成（窄屏容器查询自动单列）
+          h('div', { className: 'ov-stats ov-usage-grid' },
+            h('div', { className: 'ov-panel' },
+              h('h4', null, '来源构成'),
+              h('div', { className: 'ov-cap' }, `近 ${usageRange} 天 · 只统计 token，不折算金额`),
+              usageErr
+                ? h('div', { className: 'ov-empty', role: 'status' }, '用量暂时读不到（刷新重试）')
+                : !usage
+                  ? h('div', { className: 'ov-empty' }, '读取中…')
+                  : h(UsageSourceChart, { shares: usageSources }),
+            ),
+            h('div', { className: 'ov-panel' },
+              h('h4', null, '模型构成'),
+              h('div', { className: 'ov-cap' }, '按模型汇总 token（含未定价模型）'),
+              usageErr
+                ? h('div', { className: 'ov-empty', role: 'status' }, '用量暂时读不到（刷新重试）')
+                : !usage
+                  ? h('div', { className: 'ov-empty' }, '读取中…')
+                  : h(UsageModelChart, { shares: usageModels, pricedOnly: usageModelPricedOnly }),
             ),
           ),
           // 第三行：四张 280px 卡（对方 .lc-ov-tile）
@@ -2851,7 +3295,7 @@ export function createLegacyClient(require) {
                       })
                     }),
                   )
-                : h('div', { className: 'ov-empty' }, '读取中…'),
+                : h('div', { className: 'ov-empty' }, usageErr ? '用量暂时读不到（刷新重试）' : '读取中…'),
             ),
             mini('会话构成', '只统计我们创建并持有的会话', [
               ['群会话', String((myChats || []).filter((c) => c.kind === 'group').length)],
@@ -3150,112 +3594,6 @@ export function createLegacyClient(require) {
 
     /* ---------------- 接入 ---------------- */
 
-    /**
-     * 组件版本块（框架版本）。
-     *
-     * 抽成独立组件的原因：放在 SetupTab 里时它依赖内部 state，而假 React 不跑
-     * effect，永远只能测到「读着…」——第一版就因此把 `d.framework`（未定义）
-     * 写进了渲染分支却没人发现。给 props 就能直接渲染断言。
-     */
-    function DepsBlock({ info, busy, onCheck, autoUpdate, fw, fwBusy, onToggleAuto, onApply, running }) {
-      const row = (k, label) => {
-        const v = info?.[k] || {}
-        return h('div', { style: { display: 'flex', gap: 10, alignItems: 'baseline', flexWrap: 'wrap', marginBottom: 6 } },
-          h('span', { style: { minWidth: 108 } }, label),
-          h('span', { className: 'roost-code' }, v.installed ? 'v' + v.installed : '没装'),
-          v.latest ? h('span', { className: 'roost-note', style: { margin: 0 } }, '→ v' + v.latest) : null,
-          v.hasUpdate
-            ? h(Pill, { tone: 'warn' }, '有更新')
-            : fw?.needsRestart
-              ? h(Pill, { tone: 'warn' }, '待重启生效')
-              : v.latest
-                ? h('span', { className: 'roost-note', style: { margin: 0 } }, '已是最新')
-                : h('span', { className: 'roost-note', style: { margin: 0 } }, '查不到最新版'),
-        )
-      }
-
-      /**
-       * 框架自带更新区。
-       *
-       * 状态来自框架启动时的自检（不是这里现场打 GitHub）：`fw` 为 null 表示
-       * 还在读；`Fw` 没在跑时按钮禁用，因为框架的 check/apply 接口都要求活着。
-       * 装完**不重启**，所以 `needsRestart` 时给的是「重启后才生效」常驻提示。
-       */
-      const updateBlock = h('div', { style: { marginTop: 10, borderTop: '1px solid var(--color-border-tertiary)', paddingTop: 10 } },
-        h('div', { style: { fontSize: 13, fontWeight: 500, marginBottom: 6 } }, '框架自更新'),
-        h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5 } },
-          h('input', {
-            type: 'checkbox', checked: autoUpdate === true,
-            onChange: (e) => onToggleAuto?.(Boolean(e.target.checked)),
-          }), '检测到新版自动更新（默认关）'),
-        h('div', { className: 'roost-note', style: { margin: '6px 0 0' } },
-          'Roost 启动时检查一次；开启后检查到新版会自动装。装完不会自动重启，需要手动重启框架才生效。'),
-        fw?.needsRestart
-          ? h('div', { style: { marginTop: 8 } }, h(Pill, { tone: 'warn' }, '已更新，需手动重启框架才生效'))
-          : null,
-        fw?.error
-          ? h('div', { className: 'roost-note', style: { margin: '6px 0 0' } }, fw.error)
-          : null,
-        h('div', { style: { marginTop: 8, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
-          h('button', {
-            type: 'button', className: 'roost-btn',
-            disabled: Boolean(fwBusy || !running || fw?.needsRestart),
-            onClick: onApply,
-          }, fwBusy ? '更新中…' : '立即更新框架'),
-          !running
-            ? h('span', { className: 'roost-note', style: { margin: 0 } }, 'Roost 没在跑，先启动再更新')
-            : fw?.pending
-              ? h('span', { className: 'roost-note', style: { margin: 0 } }, '框架刚启动，还在检查…')
-                : fw?.hasUpdate
-                  ? h('span', { className: 'roost-note', style: { margin: 0 } }, `检测到新版 v${fw.latest || ''}`)
-                  : fw?.needsRestart
-                    ? h('span', { className: 'roost-note', style: { margin: 0 } }, `当前 v${fw.current} · 待重启生效`)
-                    : fw?.current
-                      ? h('span', { className: 'roost-note', style: { margin: 0 } }, `当前 v${fw.current} · 已是最新`)
-                      : null,
-        ),
-      )
-
-      return h(Sec, {
-        title: '组件版本',
-        right: h('button', {
-          type: 'button', className: 'roost-btn', disabled: busy,
-          onClick: onCheck,
-        }, busy ? '查着…' : '重新检查'),
-      },
-        !info
-          ? h('div', { className: 'roost-empty' }, '读着…')
-          : info.error
-            ? h('div', { className: 'roost-note' }, '查不到：' + info.error)
-            : h('div', null,
-                row('framework', 'Roost 框架'),
-                info.framework?.hasUpdate
-                  ? h('div', { className: 'roost-note' },
-                      '框架有新版：可以点下面的「立即更新框架」触发框架自带更新（等价于下载 tar 包解压覆盖原目录，data/ 里的机器人配置和记忆不受影响），完事手动重启 Roost。')
-                  : null,
-                info.framework?.error
-                  ? h('div', { className: 'roost-note' },
-                      '最新版查不到多半是网络或 GitHub 抖动，不影响使用；点「重新检查」再试一次。')
-                  : null,
-                updateBlock,
-              ),
-      )
-    }
-
-    /**
-     * 「保留数据」能勾的几项。**key 必须和后端 `KEEPABLE` 一致**——
-     * 后端只认这四个目录名，多一个会被拒。
-     *
-     * 默认全勾：卸载重装最常见的诉求是「装坏了想重来」，
-     * 默认把数据带走才是对的那一边，要删必须自己取消。
-     */
-    const KEEP_ITEMS = [
-      ['config', '机器人凭证与主人', 'AppID / AppSecret、主人名单、群组与面板设置'],
-      ['data', '会话与消息记录', '每个机器人的会话、账本、端口与实例表'],
-      ['plugins', '框架插件', '装在这套 Roost 里的插件'],
-      ['logs', '日志', '排障用的运行日志，删了不影响使用'],
-    ]
-
     function SetupTab({ st, reload, toast, busy, run, reg, onSaved, saveCfg }) {
       const [qrSvg, setQrSvg] = useState('')
       const [qrTip, setQrTip] = useState('')
@@ -3269,12 +3607,6 @@ export function createLegacyClient(require) {
        * 现在就地展开，不用离开这一步。
        */
       const [showManual, setShowManual] = useState(false)
-      const [pathOpen, setPathOpen] = useState(false)
-      const [dir, setDir] = useState('')
-      /** 卸载 / 卸载重装这块：折叠开关、勾选保留项、结果文案 */
-      const [wipeOpen, setWipeOpen] = useState(false)
-      const [keepSel, setKeepSel] = useState({ config: true, data: true, plugins: true, logs: true })
-      const [wipeMsg, setWipeMsg] = useState('')
       const [cfgMsg, setCfgMsg] = useState('')
       const [work, setWork] = useState('')
       const s = st || {}
@@ -3307,7 +3639,7 @@ export function createLegacyClient(require) {
             await Promise.all([reload(), loadOwnerCandidates()])
           } else {
             toast(r?.code === 'OWNERS_API_UNSUPPORTED'
-              ? '框架版本太旧，请升级到 v1.1.17+，或去机器人面板设主人'
+              ? '请在机器人管理页设置主人'
               : r?.message || '没绑上')
           }
         } catch (e) {
@@ -3318,53 +3650,6 @@ export function createLegacyClient(require) {
       }
       const qrTimer = useRef(null)
       const mode = reg?.current || 'qr'
-      /** 框架版本对照（/update/deps） */
-      const [depsInfo, setDepsInfo] = useState(null)
-      const [depsBusy, setDepsBusy] = useState(false)
-      const loadDeps = async (force) => {
-        setDepsBusy(true)
-        try {
-          const r = await get('/update/deps' + (force ? '?force=1' : ''))
-          setDepsInfo(r && r.ok !== false ? r : { error: r?.message || '查不到' })
-        } finally {
-          setDepsBusy(false)
-        }
-      }
-      /** 进页查一次（服务端有半小时缓存，不会每点一次都打 GitHub） */
-      useEffect(() => { loadDeps(false) }, [])
-
-      /** 框架自更新：状态读框架快照，开关走 saveCfg，手动装走 /apply */
-      const [fwUpdate, setFwUpdate] = useState(null)
-      const [fwBusy, setFwBusy] = useState(false)
-      const loadFwUpdate = async () => {
-        setFwBusy(true)
-        try {
-          const r = await get('/setup/framework-update')
-          setFwUpdate(r && r.ok !== false ? r : { error: r?.error || r?.message || '读不到框架更新状态' })
-        } catch (e) {
-          setFwUpdate({ error: e?.message || '读不到框架更新状态' })
-        } finally {
-          setFwBusy(false)
-        }
-      }
-      useEffect(() => { loadFwUpdate() }, [])
-      const applyFwUpdate = async () => {
-        setFwBusy(true)
-        try {
-          const r = await post('/setup/framework-update/apply', {})
-          toast(r?.ok ? (r.message || '框架已更新，记得手动重启') : (r?.error || r?.message || '没更新成'))
-          await loadFwUpdate()
-        } catch (e) {
-          toast('没更新成：' + (e?.message || e))
-        } finally {
-          setFwBusy(false)
-        }
-      }
-      const toggleFrameworkAuto = async (v) => {
-        const r = await saveCfg({ setup: { frameworkAutoUpdate: v } })
-        if (r && r.ok === false) toast(r.message || '没存上')
-        else { toast(v ? '已开：下次 Roost 启动检测到新版会自动更新' : '已关自动更新'); reload?.() }
-      }
       const locked = Boolean(work) || Boolean(busy)
 
       /**
@@ -3585,10 +3870,10 @@ export function createLegacyClient(require) {
       const oneKey = async () => {
         const s0 = await get('/setup')
         if (s0.ok === false) return toast(s0.message || '读不到状态')
-        if (!s0.installed && !(await step('安装', '/setup/install', dir.trim() ? { dir: dir.trim() } : {}))) return
+        if (!s0.installed) return toast('未找到内置服务，请重新安装 Roost Desktop。')
         if (!s0.hasCreds) {
           if (!appId || !secret) {
-            toast('还没有机器人：先启动 Roost，再在第 3 步扫码或手动填 AppID / AppSecret')
+            toast('还没有机器人：先启动 Roost，再在第 2 步扫码或手动填 AppID / AppSecret')
             return
           }
           if (!(await step('写入凭证', '/setup/bot', { name: 'main', appId, appSecret: secret }))) return
@@ -3600,47 +3885,6 @@ export function createLegacyClient(require) {
       }
 
       /**
-       * 卸载 / 卸载重装。
-       *
-       * 传的是**勾中的目录名**；一项都不勾就是连数据一起删干净（后端也认
-       * 「空数组 = 什么都不留」）。成功后必须重读 `/setup` 和直连状态：
-       * 删了 config 的话第 4 步要立刻回到「未配对」，不能继续亮绿。
-       */
-      const doWipe = async (mode) => {
-        const keep = KEEP_ITEMS.map(([k]) => k).filter((k) => keepSel[k])
-        setWipeMsg('')
-        setWork(mode === 'uninstall' ? '卸载' : '卸载重装')
-        try {
-          /**
-           * 两条路径写成字面量，不拼字符串——`test/routes.test.js` 是按源码
-           * 扫描「前端调的每个接口后端都有」的，拼出来的路径它看不见，
-           * 于是会变成「前端在调不存在的接口 /setup/」。
-           */
-          const r = mode === 'uninstall'
-            ? await post('/setup/uninstall', { keep })
-            : await post('/setup/reinstall', { keep })
-          await reload()
-          onSaved?.()
-          await loadPair()
-          const bad = r?.ok === false
-          setWipeMsg(bad
-            ? `✗ ${r.message || '没成'}`
-            : `✓ ${r.message || '完成'}${r.warning ? `（${r.warning}）` : ''}`)
-          toast(bad ? (r.message || '没成') : mode === 'uninstall' ? '已卸载' : '已重装')
-        } catch (e) {
-          setWipeMsg(`✗ ${e?.message ?? e}`)
-        } finally {
-          setWork('')
-        }
-      }
-
-      /**
-       * 六步的状态全部由 `/setup` 的真实字段推出来。
-       *
-       * 原来概览那套「4 步 / 0 完成」是读一个后端根本不返回的 `steps`，
-       * 所以永远显示 0 —— 这里不许再猜：每一步都必须有一份可核对的判据。
-       */
-      /**
        * 「到底配好了没有」要按 **AppID 在不在** 判断，不能按「有没有 bot 记录」。
        *
        * `s.hasBot` 只要有 bot 条目就是 true——而全新装好的 Roost 本来就带一个
@@ -3650,7 +3894,6 @@ export function createLegacyClient(require) {
       const hasCreds = s.hasCreds ?? (s.bots || []).some((b) => String(b?.appId || '').trim())
 
       const mark = {
-        install: s.installed ? 'done' : 'current',
         /**
          * 启动排在扫码前面（扫码要用 Roost 的接口），所以它只依赖「装好了」。
          */
@@ -3695,7 +3938,7 @@ export function createLegacyClient(require) {
               h('b', null, pairReady ? '直连已就绪' : '还没接好'),
               h('i', { style: { display: 'block' } }, pairReady
                 ? '群里说一句话试试。没反应看下面的「常见卡点」。'
-                : '点右边「一键就绪」：装 Roost、写凭证、启动、一键直连会自动做完。'),
+                : '点「一键就绪」保存凭证、启动服务并接入 QQ。'),
             ),
             h('button', {
               type: 'button', className: 'roost-primary', disabled: locked,
@@ -3705,131 +3948,6 @@ export function createLegacyClient(require) {
         ),
 
         h('div', { style: { padding: '2px 2px 0' } },
-
-          h(Step, {
-            n: 1, state: mark.install, title: '装 Roost',
-            desc: s.installed
-              ? `已装 v${s.version || '?'} · ${s.dirHow || ''}${s.dirOk ? '' : '（但目录里没有 src/main.js）'}`
-              : '下载解压就行——Roost 零依赖，不用 npm install',
-          },
-            h('button', { type: 'button', className: 'roost-btn', onClick: () => setPathOpen((v) => !v) },
-              pathOpen ? '收起' : s.installed ? '更改路径' : '改路径'),
-            s.installed
-              ? h('button', {
-                  type: 'button', className: 'roost-btn roost-danger',
-                  onClick: () => { setWipeOpen((v) => !v); setWipeMsg('') },
-                }, wipeOpen ? '收起卸载' : '卸载重装')
-              : null,
-            s.installed
-              ? null
-              : h('button', {
-                  type: 'button', className: 'roost-btn', disabled: locked,
-                  onClick: async () => {
-                    // 装了自定义路径就先落盘再下载，否则 install() 还按旧 dirOf() 装到默认位置
-                    if (dir.trim() && dir.trim() !== s.dir && !(await step('绑定目录', '/setup/dir', { dir: dir.trim() }))) return
-                    step('安装', '/setup/install')
-                  },
-                }, '安装'),
-          ),
-            /**
-             * 卸载 / 卸载重装（折叠，默认收起）。
-             *
-             * 放在第 1 步而不是单独的页面：会用到它的人此刻正卡在「装」这一步。
-             * 两个动作都走二次确认——它们会真的删文件，误点一次代价很大。
-             */
-            wipeOpen
-              ? h('div', { className: 'roost-banner', style: { marginTop: 10, marginBottom: 6 } },
-                  h('div', { style: { fontWeight: 600, marginBottom: 4 } }, '卸载重装 / 只卸载'),
-                  h('div', { className: 'roost-note' }, '只动 Roost 自己的目录：'),
-                  h('div', { className: 'roost-mono', style: { overflowWrap: 'anywhere', margin: '2px 0 6px' } }, String(s.dir || '')),
-                  h('div', { className: 'roost-note' },
-                    'DSH 这边的人格、记忆、设置、本插件配置一个都不动。重装是同盘改名 + 重新下载（装的是最新版），不复制数据。'),
-                  h('div', { className: 'roost-note', style: { marginTop: 4 } },
-                    '没勾的一律删掉——目录里的 README、docs、旧备份（.bak-*）这些也算在内。'),
-                  h('div', { className: 'roost-note', style: { fontWeight: 600, marginTop: 10 } }, '保留哪些'),
-                  ...KEEP_ITEMS.map(([key, label, note]) =>
-                    h('label', {
-                      key,
-                      style: { display: 'flex', gap: 8, alignItems: 'flex-start', marginTop: 6, cursor: locked ? 'default' : 'pointer' },
-                    },
-                      h('input', {
-                        type: 'checkbox',
-                        checked: Boolean(keepSel[key]),
-                        disabled: locked,
-                        onChange: (e) => setKeepSel((v) => ({ ...v, [key]: e.target.checked })),
-                        style: { marginTop: 2, flex: '0 0 auto' },
-                      }),
-                      h('span', { style: { minWidth: 0 } },
-                        h('b', null, label),
-                        h('span', { className: 'roost-note', style: { display: 'block', margin: 0 } },
-                          `${note}${s.parts && s.parts[key] === false ? '（当前没有这一项）' : ''}`),
-                      ),
-                    )),
-                  (!keepSel.config || !keepSel.data)
-                    ? h('div', { className: 'roost-note', style: { marginTop: 8, color: 'var(--bad)' } },
-                        !keepSel.config
-                          ? 'AppID / AppSecret、主人名单会没，装完要重新扫码或手填凭证。 '
-                          : '',
-                        !keepSel.data ? '会话和消息记录会没，删了就找不回来。' : '')
-                    : null,
-                  h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 } },
-                    h(ConfirmLink, {
-                      label: '卸载并重装',
-                      confirmLabel: '再点一次，确认重装',
-                      disabled: locked,
-                      primary: true,
-                      vivid: true,
-                      onConfirm: () => doWipe('reinstall'),
-                    }),
-                    h(ConfirmLink, {
-                      label: '只卸载',
-                      confirmLabel: '再点一次，确认卸载',
-                      disabled: locked,
-                      onConfirm: () => doWipe('uninstall'),
-                    }),
-                    s.running
-                      ? h('span', { className: 'roost-note', style: { alignSelf: 'center', margin: 0 } }, '会先自动停掉在跑的 Roost')
-                      : null,
-                  ),
-                  h('div', { className: 'roost-note', style: { marginTop: 8 } },
-                    '「只卸载」之后想装回来：点上面的「安装」/「一键安装」，留下的 config / data 会跟着新装的程序一起用。'),
-                  wipeMsg
-                    ? h('div', {
-                        className: 'roost-mono',
-                        style: {
-                          marginTop: 8,
-                          color: wipeMsg.startsWith('✗') ? 'var(--bad)' : wipeMsg.startsWith('✓') ? 'var(--ok)' : 'inherit',
-                        },
-                      }, wipeMsg)
-                    : null,
-                )
-              : null,
-            pathOpen
-              ? h('div', { style: { marginTop: 6, marginBottom: 4 } },
-                  h('div', { className: 'roost-note', style: { marginBottom: 6 } },
-                    s.installed
-                      ? '换到别的目录（里面要有 src/main.js）。改完要重启 Roost 才生效'
-                      : '装到哪。留空就用默认（数据目录下的 roost）'),
-                  h('div', { style: { display: 'flex', gap: 6 } },
-                    h('input', {
-                      className: 'roost-input', placeholder: s.dir || 'D:\\bots\\qq-bot-roost',
-                      value: dir, onChange: (e) => setDir(e.target.value), style: { flex: 1 },
-                      onKeyDown: (e) => {
-                        if (e.key === 'Enter' && dir.trim()) step(s.installed ? '更改' : '绑定', '/setup/dir', { dir: dir.trim() })
-                        if (e.key === 'Escape') setPathOpen(false)
-                      },
-                    }),
-                    h('button', {
-                      type: 'button', className: 'roost-btn', disabled: !dir.trim() || locked,
-                      onClick: () => step(s.installed ? '更改' : '绑定', '/setup/dir', { dir: dir.trim() }),
-                    }, s.installed ? '更改' : '绑定'),
-                  ),
-                  s.dir ? h('div', { style: { marginTop: 6, display: 'flex', gap: 6, alignItems: 'center' } },
-                    h('span', { className: 'roost-mono' }, s.dir),
-                    h('button', { type: 'button', className: 'roost-link', onClick: () => copy(s.dir) }, '复制'),
-                  ) : null,
-                )
-              : null,
 
           /**
            * **先启动，再扫码**——顺序不能反。
@@ -3842,7 +3960,7 @@ export function createLegacyClient(require) {
            * （没配就是一个没有 bot 的空面板，正好用来扫码）。
            */
           h(Step, {
-            n: 2, state: mark.start, title: '启动 Roost',
+            n: 1, state: mark.start, title: '启动 Roost',
             desc: s.running
               ? `在跑，面板 ${s.webui || ':' + (s.port || '')}`
               : `启动后它的面板在本机 ${s.webui || ':' + (s.port || '')}`,
@@ -3862,7 +3980,7 @@ export function createLegacyClient(require) {
           ),
 
           h(Step, {
-            n: 3, state: mark.bot, title: '扫码 / 填 AppID、AppSecret',
+            n: 2, state: mark.bot, title: '扫码 / 填 AppID、AppSecret',
             desc: hasCreds ? '已配置' : '推荐扫码；扫码用不了就在下面手动填',
           }),
             hasCreds
@@ -4066,7 +4184,7 @@ export function createLegacyClient(require) {
            * 降级为只读状态 + 跳转框架面板（主人是根权限，不代写）。
            */
           h(Step, {
-            n: 6, state: mark.owner, title: '配置主人',
+            n: 5, state: mark.owner, title: '配置主人',
             desc: s.ownersConfigured
               ? `已设 ${s.ownerCount || 1} 个主人 —— 群友的话她只当聊天，主人才能指挥她动工具`
               : '设一个主人：她才听指挥、能动工具；否则只把群友的话当聊天',
@@ -4107,7 +4225,7 @@ export function createLegacyClient(require) {
               )
               : h('div', null,
                 h('p', { className: 'roost-note' },
-                  '当前框架版本不支持面板内绑定，请升级到 v1.1.17+；也可以去机器人面板设。'),
+                  '请前往机器人管理设置主人。'),
                 h('button', {
                   type: 'button', className: 'roost-btn',
                   disabled: !s.webui,
@@ -4116,19 +4234,6 @@ export function createLegacyClient(require) {
               ),
           ),
         ),
-
-        h(DepsBlock, {
-          info: depsInfo, busy: depsBusy, onCheck: () => loadDeps(true),
-          autoUpdate: s.frameworkAutoUpdate === true,
-          fw: fwUpdate, fwBusy, running: Boolean(s.running),
-          onToggleAuto: toggleFrameworkAuto, onApply: applyFwUpdate,
-        }),
-
-        /**
-         * 探活身份校验：紧跟着「组件版本」，都是「Roost 到底起没起来」这条线上的事。
-         * 普通用户默认关着就行，别把它做成显眼的推荐项。
-         */
-        h(ProbeIdentityCard, { st: s, saveCfg, toast, reload }),
 
         /** 面板对外地址：手机 / 反代场景才需要，紧跟接入链路 */
         h(PublicUrlCard, { st: s, saveCfg, toast, reload }),
@@ -4652,6 +4757,55 @@ export function createLegacyClient(require) {
       )
     }
 
+    /**
+     * 204（G1-27 U40 残余）：补全面板「当前人格 / 本群」视角与 replace/clear 二次确认。
+     *
+     * 纯函数导出给单测：
+     *   · 没有 chatId 不显示「本群」；私聊/类型不明时禁用并说明；只有群聊上下文可用；
+     *   · persona 视角保持批 B 原参数（不带 chatId）；group 视角带 scope:'group' + chatId；
+     *   · 确认文案明确覆盖/清空的范围，且说明不动另一视角。
+     */
+    function supplementScopeView({ chatId, chatKind} = {}) {
+      const cid = String(chatId || '').trim()
+      if (!cid) {
+        return { showSwitch: false, groupEnabled: false, groupReason: '当前没有会话上下文', label: '当前人格' }
+      }
+      if (chatKind === 'group') return { showSwitch: true, groupEnabled: true, groupReason: '', label: '本群' }
+      return {
+        showSwitch: true,
+        groupEnabled: false,
+        groupReason: chatKind === 'c2c' ? '当前是私聊，没有本群补全' : '当前会话类型不明，本群补全不可用',
+        label: '本群',
+      }
+    }
+    function supplementScopeTitle(scope) {
+      return scope === 'group' ? '本群的补全' : '已教规则（补全）'
+    }
+    function supplementWriteBody({ action, id, scope = 'persona', chatId = '', line = '', content = ''} = {}) {
+      const pid = String(id || '')
+      const group = scope === 'group'
+      if (action === 'remove') {
+        return group ? { id: pid, scope: 'group', chatId, line } : { id: pid, scope: 'persona', line }
+      }
+      if (action === 'undo') {
+        return group ? { id: pid, scope: 'group', chatId } : { id: pid, scope: 'persona' }
+      }
+      const extra = action === 'replace' ? { content } : {}
+      return group
+        ? { id: pid, scope: 'group', chatId, action, ...extra }
+        : { id: pid, scope: 'persona', action, ...extra }
+    }
+    function supplementConfirmText({ kind, scope = 'persona', chatId = '', count = 0} = {}) {
+      const where = scope === 'group'
+        ? `本群（${String(chatId || '').slice(0, 10)}${String(chatId || '').length > 10 ? '…' : ''}）`
+        : '当前人格'
+      const n = Number(count) > 0 ? `（当前 ${Number(count)} 条）` : ''
+      if (kind === 'clear') {
+        return `将清空${where}的全部补全${n}；只影响${where}，另一视角不动。`
+      }
+      return `将用输入内容整份覆盖${where}的补全${n}；只影响${where}，另一视角不动。`
+    }
+
     function HerTab({ config, personas, mem, chats, onPickChat, toast, save, reload, quick, repoSeed, feat, reloadCaps, busy }) {
       /** 编辑区正在打开的人格 id */
       const [editId, setEditId] = useState('')
@@ -4928,6 +5082,226 @@ export function createLegacyClient(require) {
 
       /** 正在编辑的那份在仓库里是什么状态（决定要不要提示「你改过」） */
       const editRepo = editId ? repoById.get(editId) || null : null
+
+      /**
+       * U40 批 B：已教规则（人格补全）只读小节。
+       *
+       * 只展示 / 单条删除 / 撤销最近一次，**不提供自由编辑入口**；
+       * 没有 editId 不请求，打开编辑弹窗时拉一次。
+       */
+      const [sup, setSup] = useState({ persona: [], group: [], supplement: '', groupText: '', loading: false })
+      const [supBusy, setSupBusy] = useState(false)
+      /** 204（G1-27 U40 残余）：补全视角（persona/group）、破坏性动作二次确认与替换草稿 */
+      const [supScope, setSupScope] = useState('persona')
+      const [supConfirm, setSupConfirm] = useState(null)
+      const [supReplaceText, setSupReplaceText] = useState('')
+      const supScopeRef = useRef('persona')
+      const supScopeView = supplementScopeView({ chatId, chatKind: curChat?.kind || '' })
+      const supLines = supScope === 'group' ? sup.group : sup.persona
+      const loadSupplement = useCallback(async (id, scope = 'persona', cid = '') => {
+        if (!id) {
+          setSup({ persona: [], group: [], supplement: '', groupText: '', loading: false })
+          return
+        }
+        setSup((s) => ({ ...s, loading: true }))
+        try {
+          const r = scope === 'group'
+            ? await get('/personas/supplement?id=' + encodeURIComponent(id) + '&chatId=' + encodeURIComponent(cid))
+            : await get('/personas/supplement?id=' + encodeURIComponent(id))
+          if (r?.ok === false) {
+            setSup({ persona: [], group: [], supplement: '', groupText: '', loading: false })
+            toast?.(r.message || '读不到已教规则')
+            return
+          }
+          setSup({
+            persona: Array.isArray(r?.lines?.persona) ? r.lines.persona : [],
+            group: Array.isArray(r?.lines?.group) ? r.lines.group : [],
+            supplement: String(r?.supplement || ''),
+            groupText: String(r?.group || ''),
+            loading: false,
+          })
+        } catch (e) {
+          setSup({ persona: [], group: [], supplement: '', groupText: '', loading: false })
+          toast?.(e?.message || '读不到已教规则')
+        }
+      }, [])
+      useEffect(() => { loadSupplement(editId) }, [editId, loadSupplement])
+      /** 换人格时回到「当前人格」视角，并清掉未确认的二次确认与替换草稿 */
+      useEffect(() => {
+        supScopeRef.current = 'persona'
+        setSupScope('persona')
+        setSupConfirm(null)
+        setSupReplaceText('')
+      }, [editId])
+      /** 选了「本群」视角后切换会话要跟着重拉该群补全；ref 挡住换人格那一次 */
+      useEffect(() => {
+        if (!editId || supScopeRef.current !== 'group') return
+        loadSupplement(editId, 'group', chatId)
+      }, [editId, chatId, loadSupplement])
+      const switchSupScope = (next) => {
+        const target = next === 'group' && supScopeView.groupEnabled ? 'group' : 'persona'
+        supScopeRef.current = target
+        setSupScope(target)
+        setSupConfirm(null)
+        if (editId) loadSupplement(editId, target, target === 'group' ? chatId : '')
+      }
+      const removeSupplementLine = async (line) => {
+        if (!editId) return
+        setSupBusy(true)
+        try {
+          const r = await post('/personas/supplement/remove', supplementWriteBody({
+            action: 'remove', id: editId, scope: supScope, chatId, line,
+          }))
+          if (r?.ok === false) { toast?.(r.message || '没删掉'); return }
+          toast?.('已删掉这条规则')
+          await loadSupplement(editId, supScope, supScope === 'group' ? chatId : '')
+        } finally { setSupBusy(false) }
+      }
+      const undoSupplement = async () => {
+        if (!editId) return
+        setSupBusy(true)
+        try {
+          const r = await post('/personas/supplement/undo', supplementWriteBody({
+            action: 'undo', id: editId, scope: supScope, chatId,
+          }))
+          if (r?.ok === false) { toast?.(r.message || '没有可撤销的记录'); return }
+          toast?.(r.message || '已撤销上一次修改')
+          await loadSupplement(editId, supScope, supScope === 'group' ? chatId : '')
+        } finally { setSupBusy(false) }
+      }
+      /** 204：先亮内联确认条（不发请求），确认才发一次 POST，取消零请求 */
+      const askSupplement = (kind) => {
+        if (!editId || supBusy) return
+        setSupConfirm({ kind, scope: supScope, chatId: supScope === 'group' ? chatId : '' })
+      }
+      const cancelSupplement = () => setSupConfirm(null)
+      const confirmSupplement = async () => {
+        if (!editId || !supConfirm || supBusy) return
+        const { kind, scope, chatId: cid } = supConfirm
+        if (kind === 'replace' && !supReplaceText.trim()) { toast?.('要替换成什么？内容不能为空'); return }
+        setSupBusy(true)
+        try {
+          const r = kind === 'clear'
+            ? await post('/personas/supplement', supplementWriteBody({ action: 'clear', id: editId, scope, chatId: cid }))
+            : await post('/personas/supplement', supplementWriteBody({
+                action: 'replace', id: editId, scope, chatId: cid, content: supReplaceText,
+              }))
+          if (r?.ok === false) { toast?.(r.message || (kind === 'clear' ? '清空失败' : '替换失败')); return }
+          toast?.(r?.message || (kind === 'clear' ? '已清空' : '已替换'))
+          setSupConfirm(null)
+          if (kind === 'replace') setSupReplaceText('')
+          await loadSupplement(editId, scope, scope === 'group' ? cid : '')
+        } catch (e) {
+          toast?.((kind === 'clear' ? '清空失败：' : '替换失败：') + (e?.message || e))
+        } finally { setSupBusy(false) }
+      }
+
+      /**
+       * U41 批 A：人格参考图素材（最多 8 张，单张 ≤5MB，PNG/JPG/WebP）。
+       *
+       * 只做上传 / 缩略图 / 备注 / 「作为参考图」开关 / 删除；不改人格正文、
+       * 不新开页签（挂载在编辑弹窗里）。调用路径用模板字面量，与后端
+       * 模板字面量注册成对，避免 routes.test.js 的单引号采集正则误判。
+       */
+      const [refs, setRefs] = useState([])
+      const [refsLoading, setRefsLoading] = useState(false)
+      const [refsBusy, setRefsBusy] = useState(false)
+      const loadRefs = useCallback(async (id) => {
+        if (!id) { setRefs([]); return }
+        setRefsLoading(true)
+        try {
+          const r = await get(`/personas/refs/list?id=${encodeURIComponent(id)}`)
+          if (r?.ok === false) { setRefs([]); toast?.(r.message || '读不到参考图'); return }
+          setRefs(Array.isArray(r?.images) ? r.images : [])
+        } catch (e) {
+          setRefs([])
+          toast?.(e?.message || '读不到参考图')
+        } finally { setRefsLoading(false) }
+      }, [])
+      useEffect(() => { loadRefs(editId) }, [editId, loadRefs])
+      const uploadRefs = async (fileList) => {
+        const list = [...(fileList || [])]
+        if (!list.length || !editId) return
+        setRefsBusy(true)
+        let ok = 0
+        const errs = []
+        for (const f of list) {
+          if (f.size > 5 * 1024 * 1024) { errs.push(`${f.name} 超过 5MB`); continue }
+          let data64 = ''
+          try {
+            data64 = await new Promise((resolve, reject) => {
+              const fr = new FileReader()
+              fr.onload = () => resolve(String(fr.result || ''))
+              fr.onerror = () => reject(new Error('读不了这个文件'))
+              fr.readAsDataURL(f)
+            })
+          } catch (e) { errs.push(`${f.name}：${e.message}`); continue }
+          if (!data64) continue
+          const r = await post(`/personas/refs/upload`, { id: editId, data: data64 })
+          if (r?.ok) ok += 1
+          else errs.push(`${f.name}：${r?.message || '没传上去'}`)
+        }
+        setRefsBusy(false)
+        toast(errs.length
+          ? `${ok ? `加好 ${ok} 张；` : ''}${errs.slice(0, 2).join('；')}${errs.length > 2 ? '…' : ''}`
+          : `已上传 ${ok} 张`)
+        if (ok) await loadRefs(editId)
+      }
+      const setRefNote = (imageId, note) => setRefs((cur) => cur.map((x) => (x.id === imageId ? { ...x, note } : x)))
+      const saveRef = async (imageId, patch) => {
+        if (!editId) return
+        const r = await post(`/personas/refs/save`, { id: editId, imageId, ...patch })
+        if (r?.ok === false) { toast?.(r.message || '没改成'); return }
+        if (Array.isArray(r?.images)) setRefs(r.images)
+      }
+      const deleteRef = async (imageId) => {
+        if (!editId) return
+        setRefsBusy(true)
+        try {
+          const r = await post(`/personas/refs/delete`, { id: editId, imageId })
+          if (r?.ok === false) { toast?.(r.message || '没删掉'); return }
+          setRefs(Array.isArray(r?.images) ? r.images : [])
+          toast?.('已删掉这张参考图')
+        } finally { setRefsBusy(false) }
+      }
+
+      /**
+       * U43 批 A：人格稳定度只读小节（挂在编辑弹窗里，非编号 Sec）。
+       *
+       * 读报告不含正文；「以当前为锚点」二次确认后 POST 再刷新。
+       */
+      const [stab, setStab] = useState(null)
+      const [stabLoading, setStabLoading] = useState(false)
+      const [stabBusy, setStabBusy] = useState(false)
+      const loadStability = useCallback(async (id, cid) => {
+        if (!id) { setStab(null); return }
+        setStabLoading(true)
+        try {
+          const r = await get('/persona/stability?id=' + encodeURIComponent(id) + (cid ? '&chatId=' + encodeURIComponent(cid) : ''))
+          if (r?.ok === false) {
+            setStab({ disabled: String(r?.message || '').includes('未开启'), message: r?.message || '读不到稳定度' })
+            return
+          }
+          setStab(r)
+        } catch (e) {
+          setStab({ error: e?.message || '读不到稳定度' })
+        } finally { setStabLoading(false) }
+      }, [])
+      useEffect(() => { loadStability(editId, chatId) }, [editId, chatId, loadStability])
+      const setStabilityAnchor = async () => {
+        if (!editId) return
+        setStabBusy(true)
+        try {
+          const r = await post('/persona/stability/anchor', { id: editId, layer: 'all', confirm: true })
+          if (r?.ok === false) { toast?.(r.message || '设置锚点失败'); return }
+          toast?.('已把当前状态设为锚点')
+          await loadStability(editId, chatId)
+        } finally { setStabBusy(false) }
+      }
+      const STAB_BAND = { stable: '稳定', mild: '轻度漂移', notable: '明显漂移', large: '大幅漂移', unknown: '尚未建立锚点' }
+      const STAB_SRC = { manual: '人工', reset: '手动重置', 'first-seen': '首次快照' }
+      const fmtDrift = (d) => (typeof d === 'number' && Number.isFinite(d) ? `${Math.round(d * 100)}%` : '—')
+      const fmtTime = (t) => (Number(t) > 0 ? new Date(Number(t)).toLocaleString() : '—')
 
       /** 打开一个人格的正文。列表里没有 raw，得单独读一次 */
       const openPersona = async (id) => {
@@ -5379,7 +5753,7 @@ export function createLegacyClient(require) {
                       return toast('读不到剪贴板，请允许读取或手动粘贴到编辑框')
                     }
                     if (!text.trim()) return toast('剪贴板是空的')
-                    const r = await post('/personas/save', { id, raw: text })
+                    const r = await post('/personas/save', { id, raw: text, origin: 'paste' })
                     if (r.ok === false) return toast(r.message || '没导入成功')
                     setNewId('')
                     setShowNew(false)
@@ -5904,6 +6278,204 @@ export function createLegacyClient(require) {
                 editMode === 'sections'
                   ? h(SectionEditor, { id: editId, toast, onSaved: onSectionsSaved })
                   : null,
+                /**
+                 * U41 批 A：参考图小节。
+                 * 缩略图网格 + 每张备注 + 「作为参考图」开关 + 删除 + 上传；
+                 * 只走面板 `/personas/refs/*`，不改人格正文。
+                 */
+                h('div', { style: { marginTop: 14, borderTop: '1px solid var(--line-soft)', paddingTop: 10 } },
+                  h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
+                    h('div', { className: 'roost-note', style: { margin: 0, fontWeight: 650 } },
+                      '参考图（最多 8 张，单张 ≤5MB，PNG/JPG/WebP）'),
+                    h('label', { className: 'roost-btn', style: { cursor: 'pointer', marginLeft: 'auto' } },
+                      refsBusy ? '处理中…' : '上传',
+                      h('input', {
+                        type: 'file', accept: 'image/png,image/jpeg,image/webp', multiple: true, style: { display: 'none' },
+                        onChange: (e) => { uploadRefs(e.target.files); e.target.value = '' },
+                      })),
+                  ),
+                  h('div', { className: 'roost-note', style: { marginTop: 2, marginBottom: 6 } },
+                    '上传的图用于「按需查看人设参考图」：只在工具被调用时按需加载，不会每轮塞进上下文。'),
+                  h('div', { className: 'roost-note', style: { marginTop: 0, marginBottom: 6 } },
+                    '模型要调 persona_view_reference_images 读图：市场安装的人格默认 tools 为空（tools: []），'
+                    + '请在人格头 tools 里加上它，或保持 tools: null 才可调。'),
+                  refsLoading
+                    ? h('div', { className: 'roost-note' }, '读取中…')
+                    : refs.length === 0
+                      ? h('div', { className: 'roost-note' }, '还没有上传参考图')
+                      : h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 8 } },
+                          ...refs.map((it) =>
+                            h('div', {
+                              key: 'ref-' + it.id,
+                              style: { border: '1px solid var(--line-soft)', borderRadius: 8, padding: 6, display: 'flex', flexDirection: 'column', gap: 4 },
+                            },
+                              h('img', {
+                                src: API + '/personas/refs/file?id=' + encodeURIComponent(editId) + '&imageId=' + encodeURIComponent(it.id),
+                                alt: it.note || '参考图',
+                                style: { width: '100%', height: 110, objectFit: 'cover', borderRadius: 6, background: 'var(--line-soft)' },
+                              }),
+                              h('input', {
+                                className: 'roost-input', style: { width: '100%', fontSize: 12 },
+                                placeholder: '备注（可不填，≤60 字）', maxLength: 60, value: it.note || '',
+                                onChange: (e) => setRefNote(it.id, e.target.value),
+                                onBlur: (e) => saveRef(it.id, { note: e.target.value }),
+                              }),
+                              h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, fontSize: 12 } },
+                                h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: 4, flex: 1 } },
+                                  h('input', {
+                                    type: 'checkbox', checked: it.reference !== false,
+                                    onChange: (e) => saveRef(it.id, { reference: Boolean(e.target.checked) }),
+                                  }), '作为参考图'),
+                                h('button', {
+                                  type: 'button', className: 'roost-btn', disabled: refsBusy,
+                                  onClick: () => deleteRef(it.id),
+                                }, '删除'),
+                              ),
+                              h('div', { className: 'roost-note', style: { margin: 0, fontSize: 11 } },
+                                `${Math.max(1, Math.round((it.bytes || 0) / 1024))} KB`),
+                            ))),
+                ),
+                /**
+                 * U40 批 B：已教规则（补全）只读小节。
+                 * 只读列表 + 单条「删掉」+「撤销最近一次」；204 增补全视角切换与
+                 * 整份替换 / 清空的二次确认（确认前零请求）。
+                 */
+                h('div', { style: { marginTop: 14, borderTop: '1px solid var(--line-soft)', paddingTop: 10 } },
+                  h('div', { className: 'roost-note', style: { margin: 0, fontWeight: 650 } },
+                    supplementScopeTitle(supScope)),
+                  supScopeView.showSwitch
+                    ? h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', marginTop: 4, flexWrap: 'wrap' } },
+                        h('button', {
+                          type: 'button', className: 'roost-btn',
+                          'aria-pressed': supScope === 'persona',
+                          disabled: supBusy,
+                          onClick: () => switchSupScope('persona'),
+                        }, '当前人格'),
+                        h('button', {
+                          type: 'button', className: 'roost-btn',
+                          'aria-pressed': supScope === 'group',
+                          disabled: supBusy || !supScopeView.groupEnabled,
+                          title: supScopeView.groupEnabled ? '只看这个群的补全' : supScopeView.groupReason,
+                          onClick: () => switchSupScope('group'),
+                        }, '本群'),
+                        !supScopeView.groupEnabled
+                          ? h('span', { className: 'roost-faint' }, supScopeView.groupReason)
+                          : supScope === 'group'
+                            ? h('span', { className: 'roost-faint' }, `只影响 ${curChatName || chatId}`)
+                            : null)
+                    : null,
+                  h('div', { className: 'roost-note', style: { marginTop: 2, marginBottom: 6 } },
+                    supScope === 'group'
+                      ? `本群的补全：只在这个群生效的长期约定（不改人格正文）。当前看的是「${curChatName || chatId}」。`
+                      : '通过对话「现场教学」写入的长期约定（不改人格正文）。只能查看、单条删掉、撤销最近一次，或整份替换 / 清空（需二次确认）。'),
+                  sup.loading
+                    ? h('div', { className: 'roost-note' }, '读取中…')
+                    : supLines.length === 0
+                      ? h('div', { className: 'roost-note' }, supScope === 'group' ? '本群还没有教过规则' : '还没有教过规则')
+                      : h('div', null,
+                          ...supLines.map((line, i) =>
+                            h('div', {
+                              key: 'sup-' + i + '-' + line,
+                              style: { display: 'flex', gap: 8, alignItems: 'center', padding: '4px 0', borderTop: '1px solid var(--line-soft)' },
+                            },
+                              h('span', { style: { flex: 1, fontSize: 12.5 } }, line),
+                              h('button', {
+                                type: 'button', className: 'roost-btn', disabled: supBusy,
+                                onClick: () => removeSupplementLine(line),
+                              }, '删掉'),
+                            ))),
+                  h('div', { style: { marginTop: 8 } },
+                    h('button', {
+                      type: 'button', className: 'roost-btn', disabled: supBusy,
+                      onClick: undoSupplement,
+                    }, '撤销最近一次')),
+                  /**
+                   * 204（G1-27 U40 残余）：整份替换 / 清空的入口与自绘内联确认条。
+                   * 只读写当前视角（当前人格或本群）的补全，不碰人格正文，也不碰另一视角；
+                   * 点击入口只亮确认条（零请求），点取消零请求，点确认才发一次 POST；
+                   * 上面的列表保持只读，整份覆盖是独立动作，因此不会误改单条规则。
+                   */
+                  h('div', { style: { marginTop: 8, paddingTop: 8, borderTop: '1px dashed var(--line-soft)' } },
+                    h('div', { className: 'roost-note', style: { margin: 0, fontWeight: 650 } },
+                      supScope === 'group' ? '整份替换 / 清空本群补全' : '整份替换 / 清空当前人格补全'),
+                    h('textarea', {
+                      className: 'roost-input', style: { width: '100%', marginTop: 6, minHeight: 54 },
+                      placeholder: '整份替换内容（每行一条）；点「替换」后还要再确认一次',
+                      value: supReplaceText,
+                      onChange: (e) => { setSupReplaceText(e.target.value); setSupConfirm(null) },
+                    }),
+                    h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', marginTop: 6, flexWrap: 'wrap' } },
+                      h('button', {
+                        type: 'button', className: 'roost-btn',
+                        disabled: supBusy || !supReplaceText.trim(),
+                        onClick: () => askSupplement('replace'),
+                      }, '替换'),
+                      h('button', {
+                        type: 'button', className: 'roost-btn danger',
+                        disabled: supBusy || supLines.length === 0,
+                        onClick: () => askSupplement('clear'),
+                      }, '清空')),
+                    supConfirm
+                      ? h('div', {
+                          className: 'roost-note',
+                          style: { marginTop: 6, padding: '6px 8px', border: '1px solid var(--warn)', borderRadius: 6 },
+                        },
+                          h('div', null, supplementConfirmText({
+                            kind: supConfirm.kind, scope: supConfirm.scope,
+                            chatId: supConfirm.chatId, count: supScope === supConfirm.scope ? supLines.length : 0,
+                          })),
+                          h('div', { style: { display: 'flex', gap: 6, marginTop: 6 } },
+                            h('button', {
+                              type: 'button', className: 'roost-btn danger', disabled: supBusy,
+                              onClick: confirmSupplement,
+                            }, supConfirm.kind === 'clear' ? '确认清空' : '确认替换'),
+                            h('button', {
+                              type: 'button', className: 'roost-btn', disabled: supBusy,
+                              onClick: cancelSupplement,
+                            }, '取消')))
+                      : null),
+                ),
+                /**
+                 * U43 批 A：人格稳定度只读小节（非编号 Sec，不参与页签编号）。
+                 */
+                h(Sec, { title: '人格稳定度' },
+                  h('div', { className: 'roost-note', style: { marginBottom: 6 } },
+                    '只读观测：按锚点与当前正文 / 补全 / 档案的差异算 0~100 稳定度，不注入提示词。'),
+                  stabLoading && !stab
+                    ? h('div', { className: 'roost-note' }, '读取中…')
+                    : stab?.disabled
+                      ? h('div', { className: 'roost-note' }, '人格稳定度未开启')
+                      : stab?.error
+                        ? h('div', { className: 'roost-note' }, `读不到稳定度：${stab.error}`)
+                        : !stab || stab.score === null || stab.score === undefined
+                          ? h('div', null,
+                              h('div', { className: 'roost-note', style: { marginBottom: 6 } }, '尚未建立锚点'),
+                              h(ConfirmLink, {
+                                label: '以当前为锚点', confirmLabel: '确认设为锚点', danger: false, disabled: stabBusy,
+                                onConfirm: setStabilityAnchor,
+                              }),
+                            )
+                          : h('div', null,
+                              h('div', { style: { fontWeight: 650, marginBottom: 4 } },
+                                `稳定度 ${stab.score} / 100 · ${STAB_BAND[stab.band] || stab.band || '—'}`),
+                              h('div', { className: 'roost-note', style: { marginBottom: 4 } },
+                                `正文漂移 ${fmtDrift(stab.components?.body?.drift)} · `
+                                + `补全漂移 ${fmtDrift(stab.components?.supplement?.drift)} · `
+                                + `档案漂移 ${fmtDrift(stab.components?.profiles?.drift)}`
+                                + (typeof stab.groupD_sup === 'number' ? ` · 本群补全漂移 ${fmtDrift(stab.groupD_sup)}` : '')),
+                              h('div', { className: 'roost-note', style: { marginBottom: 4 } },
+                                `锚点：正文 ${fmtTime(stab.anchor?.bodyAt)} / 补全 ${fmtTime(stab.anchor?.supplementAt)} / 档案 ${fmtTime(stab.anchor?.profilesAt)}`
+                                + ` · 来源 ${STAB_SRC[stab.anchor?.source] || stab.anchor?.source || '—'}`),
+                              h('div', { className: 'roost-note', style: { marginBottom: 6 } },
+                                `近 7 天事件 ${Number(stab.events?.last7d) || 0} · 限幅 ${Number(stab.events?.clamped7d) || 0}`
+                                + (Number(stab.events?.latestAt) > 0 ? ` · 最近 ${fmtTime(stab.events.latestAt)}` : '')),
+                              stab.note ? h('div', { className: 'roost-note', style: { marginBottom: 6 } }, stab.note) : null,
+                              h(ConfirmLink, {
+                                label: '以当前为锚点', confirmLabel: '确认设为锚点', danger: false, disabled: stabBusy,
+                                onConfirm: setStabilityAnchor,
+                              }),
+                            ),
+                ),
               ),
             ),
           )
@@ -6472,6 +7044,133 @@ export function createLegacyClient(require) {
         return [...pick('global', '跨群'), ...pick('chat', '本会话')]
       })()
 
+      /**
+       * 172 B3（158 §9.3）：混合式整理（memory.review）卡片状态。
+       *
+       * 状态读既有 `GET /consolidate` 的 `review` 字段（169 B2 additive，不新增路由）；
+       * 开关/数字走既有 `saveCfg({ memory: { review: ... } })`（`/config?mode=patch`
+       * 服务端深合并：只写 review，不覆盖其他 review 字段与其他 memory 键）。
+       * 「现在整理一次」只打一次 `POST /memory/review`：不自动带 dry、失败不重试。
+       */
+      const RV_DFT = {
+        enabled: true, tool: true, catchUp: true, dailyBatches: 12,
+        maxLines: 80, maxChars: 6000,
+        catchUpMinLines: 50, catchUpCooldownHours: 6,
+        shortTerm: { enabled: true, inject: true, hours: 2, chars: 150 },
+      }
+      const rvCfg = (() => {
+        const raw = config?.memory?.review
+        const cur = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
+        const stRaw = cur.shortTerm
+        const st = stRaw && typeof stRaw === 'object' && !Array.isArray(stRaw) ? stRaw : {}
+        return { ...RV_DFT, ...cur, shortTerm: { ...RV_DFT.shortTerm, ...st } }
+      })()
+      const [rvState, setRvState] = useState(null)
+      const [rvErr, setRvErr] = useState('')
+      const [rvLoading, setRvLoading] = useState(false)
+      const [rvRunning, setRvRunning] = useState(false)
+      const rvRunRef = useRef(false)
+      const loadRv = async () => {
+        setRvLoading(true)
+        try {
+          const r = await get('/consolidate')
+          if (r?.ok === false) {
+            setRvErr(r.message || '整理状态读取失败')
+          } else {
+            setRvErr('')
+            setRvState(r?.review && typeof r.review === 'object' ? r.review : null)
+          }
+        } catch (e) {
+          setRvErr(e?.message || '整理状态读取失败')
+        } finally {
+          setRvLoading(false)
+        }
+      }
+      useEffect(() => { loadRv() }, [])
+      const saveRv = async (patch) => {
+        if (!saveCfg) { toast('配置还没读到，等一下再试'); return { ok: false } }
+        const next = { ...rvCfg, ...patch }
+        if (patch && patch.shortTerm) next.shortTerm = { ...rvCfg.shortTerm, ...patch.shortTerm }
+        const r = await saveCfg({ memory: { review: next } })
+        toast(r?.ok === false ? (r.message || '没存上') : '已保存')
+        return r
+      }
+      const saveRvNum = async (key, raw, min, max, int = true) => {
+        const s = String(raw ?? '').trim()
+        const n = Number(s)
+        if (s === '' || !Number.isFinite(n)) { toast(`填 ${min}–${max} 的数字`); return }
+        const v = Math.min(max, Math.max(min, int ? Math.round(n) : Math.round(n * 10) / 10))
+        await saveRv({ [key]: v })
+      }
+      const rvCanRun = rvCfg.enabled !== false && rvCfg.tool !== false && config?.memory?.enabled !== false
+      const runRvNow = async () => {
+        if (rvRunRef.current) return
+        rvRunRef.current = true
+        setRvRunning(true)
+        try {
+          const r = await post('/memory/review', {})
+          if (r?.ok === false) {
+            toast(r?.message || '整理失败，稍后再试')
+          } else {
+            const added = Number(r?.added || 0)
+            const updated = Number(r?.updated || 0)
+            const profiles = Number(r?.profiles || 0)
+            const chat = Boolean(r?.chat)
+            const shortTerm = Boolean(r?.shortTerm)
+            const relations = Number(r?.relations || 0)
+            if (!added && !updated && !profiles && !chat && !shortTerm && !relations) {
+              toast(r?.message || '没有需要整理的新发言')
+            } else {
+              toast(`整理好了：新增 ${added} 条事实、更新 ${updated} 条、档案 ${profiles} 条`
+                + (chat ? ' · 群印象已更新' : '')
+                + (shortTerm ? ' · 短期印象已更新' : '')
+                + (relations ? ` · 关系 ${relations} 条` : ''))
+            }
+          }
+          await loadRv()
+        } catch (e) {
+          toast(e?.message || '整理失败，稍后再试')
+        } finally {
+          rvRunRef.current = false
+          setRvRunning(false)
+        }
+      }
+      const rvStatusText = (() => {
+        if (!rvState) {
+          return rvErr
+            ? `读不到整理状态：${rvErr}（不影响开关与手动整理）`
+            : '还没读到整理状态（点右上「刷新状态」；不影响开关与手动整理）'
+        }
+        const used = Number(rvState.usedToday || 0)
+        const daily = Number.isFinite(Number(rvState.dailyBatches)) ? Number(rvState.dailyBatches) : Number(rvCfg.dailyBatches)
+        const last = rvState.last && typeof rvState.last === 'object' ? rvState.last : null
+        const srcMap = { tool: '工具', catchUp: '补漏', manual: '手动' }
+        const lastTxt = last && Number(last.at) > 0
+          ? `${ago(last.at)}（${new Date(Number(last.at)).toLocaleString('zh-CN', { hour12: false })}）`
+            + ` · 来源 ${srcMap[String(last.source || '')] || String(last.source || '未知')}`
+            + ` · ${last.ok === false ? '失败' : `成功，新增/更新 ${Number(last.added || 0)} 条`}`
+          : '还没有整理记录'
+        const catchUpAt = Number(rvState.catchUpAt || 0)
+        const cdMs = Number(rvCfg.catchUpCooldownHours || 6) * 3600_000
+        let catchTxt
+        if (rvCfg.catchUp === false) catchTxt = '后台补漏已关闭'
+        else if (daily > 0 && used >= daily) catchTxt = `今日批次已用完（${used}/${daily}），补漏暂停`
+        else if (catchUpAt > 0) {
+          const nextAt = catchUpAt + cdMs
+          catchTxt = nextAt > Date.now()
+            ? `上次整理尝试 ${ago(catchUpAt)}；下次可补漏约 ${Math.max(1, Math.ceil((nextAt - Date.now()) / 60000))} 分钟后`
+            : `上次整理尝试 ${ago(catchUpAt)}；冷却已过，有积压时自动补`
+        } else catchTxt = '暂无补漏记录（有积压且达到阈值时自动补）'
+        const bad = Number(rvState.badBatches || 0)
+        const st = rvState.shortTerm && typeof rvState.shortTerm === 'object' ? rvState.shortTerm : rvCfg.shortTerm
+        return `整理状态：${rvState.enabled === false ? '已关闭（走旧版凌晨巩固）' : '已开启'}`
+          + ` · 今日已用 ${used} / ${daily} 批${daily === 0 ? '（自动批次关闭，仅手动）' : ''}`
+          + ` · 最近一次：${lastTxt}`
+          + ` · 补漏：${catchTxt}${bad > 0 ? ` · 坏批跳过 ${bad} 次` : ''}`
+          + ` · 短期印象：${st.enabled === false ? '关' : '开'} / 注入：${st.inject === false ? '关' : '开'}`
+          + (rvErr ? ` · 状态刷新失败：${rvErr}` : '')
+      })()
+
       const doSearch = async () => {
         const term = q.trim()
         if (!term) return
@@ -6709,7 +7408,89 @@ export function createLegacyClient(require) {
                 noUsers: e.target.value.split(/\\r?\\n/).map((x) => x.trim()).filter(Boolean),
               },
             }),
-          })),
+          }),
+
+          /**
+           * 172 B3（158 §9.3）：混合式整理卡。
+           * 嵌在「按人不记与巩固」里（不新增分节/页签、不抢 01–07 编号）；
+           * 状态来自 GET /consolidate.review，开关/数字走 saveCfg 只写 memory.review。
+           */
+          h(Sec, { title: '混合式整理', right: h('button', {
+            type: 'button', className: 'roost-btn', disabled: rvLoading, onClick: loadRv,
+          }, rvLoading ? '读…' : '刷新状态') },
+            h('div', { className: 'roost-note', style: { marginBottom: 6 } },
+              '默认开启。对话告一段落时由模型整理新事实/人物印象/群印象（memory_review 仅主人可用）；',
+              '后台每 15 分钟检查积压并补漏（6 小时冷却、候选 ≥50 行），与工具共享每日 12 批预算且先落盘；',
+              '关闭后回到旧版凌晨巩固（关闭期间旧路径不会自动补写）。'),
+            h('div', { style: { display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 8 } },
+              h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12 } },
+                h('input', {
+                  type: 'checkbox', checked: rvCfg.enabled !== false,
+                  disabled: !saveCfg || Boolean(busy),
+                  onChange: (e) => saveRv({ enabled: Boolean(e.target.checked) }),
+                }), '对话中整理（主开关）'),
+              h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12 } },
+                h('input', {
+                  type: 'checkbox', checked: rvCfg.tool !== false,
+                  disabled: !saveCfg || Boolean(busy),
+                  onChange: (e) => saveRv({ tool: Boolean(e.target.checked) }),
+                }), '允许 memory_review 工具（仅主人）'),
+              h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12 } },
+                h('input', {
+                  type: 'checkbox', checked: rvCfg.catchUp !== false,
+                  disabled: !saveCfg || Boolean(busy),
+                  onChange: (e) => saveRv({ catchUp: Boolean(e.target.checked) }),
+                }), '后台补漏'),
+              h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12 } },
+                h('input', {
+                  type: 'checkbox', checked: rvCfg.shortTerm.inject !== false,
+                  disabled: !saveCfg || Boolean(busy),
+                  onChange: (e) => saveRv({ shortTerm: { inject: Boolean(e.target.checked) } }),
+                }), '注入短期印象（仅私聊）'),
+            ),
+            h('div', { style: { display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 8 } },
+              h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12 } },
+                '每日批次上限',
+                h('input', {
+                  type: 'number', className: 'roost-input', style: { width: 72 },
+                  min: '0', max: '100', defaultValue: String(rvCfg.dailyBatches ?? 12),
+                  title: '0–100，默认 12；0 = 关自动批次、仍可手动整理',
+                  disabled: !saveCfg || Boolean(busy),
+                  onBlur: (e) => saveRvNum('dailyBatches', e.target.value, 0, 100),
+                })),
+              h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12 } },
+                '补漏冷却（小时）',
+                h('input', {
+                  type: 'number', className: 'roost-input', style: { width: 72 },
+                  min: '1', max: '48', defaultValue: String(rvCfg.catchUpCooldownHours ?? 6),
+                  title: '1–48，默认 6',
+                  disabled: !saveCfg || Boolean(busy),
+                  onBlur: (e) => saveRvNum('catchUpCooldownHours', e.target.value, 1, 48, false),
+                })),
+              h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12 } },
+                '补漏候选阈值（行）',
+                h('input', {
+                  type: 'number', className: 'roost-input', style: { width: 72 },
+                  min: '5', max: '160', defaultValue: String(rvCfg.catchUpMinLines ?? 50),
+                  title: '5–160，默认 50',
+                  disabled: !saveCfg || Boolean(busy),
+                  onBlur: (e) => saveRvNum('catchUpMinLines', e.target.value, 5, 160),
+                })),
+            ),
+            h('div', { className: 'roost-note', style: { marginBottom: 6 } }, rvStatusText),
+            h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
+              h('button', {
+                type: 'button', className: 'roost-btn',
+                disabled: rvRunning || Boolean(busy) || !rvCanRun,
+                title: rvCanRun ? '按当前会话立即整理一轮（只写记忆，不改外发）' : '需要「对话中整理」「允许 memory_review 工具」开着且总记忆开关未关',
+                onClick: runRvNow,
+              }, rvRunning ? '整理中…' : '现在整理一次'),
+              !rvCanRun
+                ? h('span', { className: 'roost-note', style: { margin: 0 } },
+                    '需要「对话中整理」「允许 memory_review 工具」开着且总记忆开关未关')
+                : null,
+            ),
+          )),
 
         /**
          * 记忆星图：原位置只留一个入口按钮，点了才在弹窗里渲染星图。
@@ -6765,17 +7546,40 @@ export function createLegacyClient(require) {
             '这是「哪个来源」（扩展 id / 面板 / 工具），不是「B站/抖音」社交平台；已忘内容不计。'),
           !srcStats
             ? h('div', { className: 'roost-empty' }, '点「看来源」拉一张统计（只读，不改记忆）')
-            : (srcStats.sources || []).length
-              ? h('div', {},
-                  h('div', { className: 'roost-metrics' },
-                    (srcStats.sources || []).map((s) => h('div', { key: s.source, className: 'roost-metric' },
-                      h('div', { className: 'v', style: { fontSize: 13 } }, s.label || s.source),
-                      h('div', { className: 's' },
-                        `扩展记忆 ${s.extFacts ?? 0} · 流水 ${s.episodes ?? 0} · 摘要 ${s.digest ?? 0}`),
-                      h('div', { className: 'k' }, `合计 ${s.total ?? 0} 条`),
-                    ))),
-                )
-              : h('div', { className: 'roost-empty' }, '还没有可统计的记忆来源'),
+            : h('div', {},
+                (srcStats.sources || []).length
+                  ? h('div', { className: 'roost-metrics' },
+                      (srcStats.sources || []).map((s) => h('div', { key: s.source, className: 'roost-metric' },
+                        h('div', { className: 'v', style: { fontSize: 13 } }, s.label || s.source),
+                        h('div', { className: 's' },
+                          `扩展记忆 ${s.extFacts ?? 0} · 流水 ${s.episodes ?? 0} · 摘要 ${s.digest ?? 0}`),
+                        h('div', { className: 'k' }, `合计 ${s.total ?? 0} 条`),
+                      )))
+                  : h('div', { className: 'roost-empty' }, '还没有可统计的记忆来源'),
+                /**
+                 * 039 · 1.3：场景维度。与上面的来源表**并列**，不是替换——
+                 * 「哪个扩展写的」和「来自群还是私聊」是两个问题。
+                 * 四行固定（群聊/私聊/频道/未知），后端只回有数据的行，
+                 * 缺的那几行显示 0，读不到就一行「暂无」。
+                 */
+                h('div', { className: 'roost-note', style: { marginTop: 10, marginBottom: 6 } },
+                  '按场景：这些记忆来自哪种会话。扩展记忆没有会话，落「未知」。频道（含频道私信）单独一档。'),
+                (() => {
+                  const scenes = Array.isArray(srcStats.scenes) ? srcStats.scenes : []
+                  if (!scenes.length) return h('div', { className: 'roost-empty' }, '暂无')
+                  const byScene = new Map(scenes.map((x) => [x.scene, x]))
+                  const rows = [['group', '群聊'], ['c2c', '私聊'], ['guild', '频道'], ['unknown', '未知']]
+                  return h('div', { className: 'roost-metrics' },
+                    rows.map(([k, label]) => {
+                      const s = byScene.get(k) || {}
+                      return h('div', { key: k, className: 'roost-metric' },
+                        h('div', { className: 'v', style: { fontSize: 13 } }, label),
+                        h('div', { className: 's' },
+                          `流水 ${s.episodes ?? 0} · 摘要 ${s.digest ?? 0} · 扩展记忆 ${s.extFacts ?? 0}`),
+                        h('div', { className: 'k' }, `合计 ${s.total ?? 0} 条`))
+                    }))
+                })(),
+              ),
         ),
 
         h(Sec, { title: '时间轴', right: h('button', {
@@ -7100,8 +7904,8 @@ export function createLegacyClient(require) {
          */
         h(Sec, { title: '翻一翻', defaultOpen: false },
           h('div', { className: 'roost-note', style: { marginBottom: 8 } },
-            '跨「事实 + 日记」一起搜，搜到就能就地改、归档或作废。日记那半边在开了向量（本地或远程）后也走语义，' +
-            '像「最近睡不好」能带出「经常熬夜」；事实那半边仍是关键词匹配。'),
+            '跨「事实 + 日记」一起搜，搜到就能就地改、归档或作废。开了向量（本地或远程）后两边都走语义，' +
+            '像「最近睡不好」能带出「经常熬夜」；事实的关键词命中始终保留，向量不可用、失败或超时自动回落关键词。'),
           h('div', { style: { display: 'flex', gap: 6, marginBottom: 8, flexWrap: 'wrap' } },
             h('input', {
               className: 'roost-input',
@@ -7555,7 +8359,9 @@ export function createLegacyClient(require) {
                 type: 'button', className: 'roost-btn',
                 onClick: async () => {
                   const r = await write('/memory/import', {})
-                  toast(r.ok === false ? (r.message || '没导成') : `导进来 ${r.imported ?? 0} 条`)
+                  const imported = r.imported ?? 0
+                  const masked = Number(r.masked) || 0
+                  toast(r.ok === false ? (r.message || '没导成') : (masked > 0 ? `导进来 ${imported} 条（其中 ${masked} 条已脱敏）` : `导进来 ${imported} 条`))
                   reload()
                 },
               }, '导入旧版记忆'),
@@ -9032,6 +9838,54 @@ export function createLegacyClient(require) {
         ),
       )
     }
+    /* ---------------- 人物墙筛选（纯函数，导出给单测） ---------------- */
+
+    /** 备注上限，与 `ts-src/profiles.ts` 的 `NOTES_MAX` 一致（超长由服务端截断，不报错） */
+    const NOTES_MAX = 200
+
+    /**
+     * 标签池：把所有人身上的标签去重成一个可点的集合。
+     *
+     * 比对口径大小写归一（标签是用户手输的，`Work` / `work` 不该变成两个 chip），
+     * 但**显示保留第一次出现的原样**——用户填什么就显示什么。
+     */
+    function collectTags(rows) {
+      const seen = new Set()
+      const out = []
+      for (const r of rows || []) {
+        for (const t of Array.isArray(r?.tags) ? r.tags : []) {
+          const label = String(t ?? '').trim()
+          if (!label) continue
+          const k = label.toLowerCase()
+          if (seen.has(k)) continue
+          seen.add(k)
+          out.push(label)
+        }
+      }
+      return out
+    }
+
+    /**
+     * 人物墙筛选：标签取**并集**（选中多个时命中任一即显示），再按关键字过。
+     *
+     * 关键字命中 name / key / alias / notes 四处：前三个回答"这是谁"，
+     * notes 是主人自己写的备注（"这人是我同事，别聊工作"）——搜「同事」要能搜到人。
+     * 空条件原样返回（顺序不动）：清空筛选必须恢复全量、原顺序。
+     */
+    function filterPeople(rows, { q = '', tags = [] } = {}) {
+      const kw = String(q ?? '').trim().toLowerCase()
+      const want = (Array.isArray(tags) ? tags : []).map((t) => String(t ?? '').trim().toLowerCase()).filter(Boolean)
+      return (rows || []).filter((r) => {
+        if (want.length) {
+          const own = (Array.isArray(r?.tags) ? r.tags : []).map((x) => String(x ?? '').trim().toLowerCase())
+          if (!want.some((t) => own.includes(t))) return false
+        }
+        if (!kw) return true
+        const hay = [r?.name, r?.key, r?.alias, r?.notes].map((x) => String(x ?? '').toLowerCase()).join('\n')
+        return hay.includes(kw)
+      })
+    }
+
     function PeopleTab({ mem, toast, reload, quick, busy, setTab, feat, reloadCaps }) {
       const profiles = mem?.profiles || []
       const events = mem?.events || []
@@ -9042,6 +9896,42 @@ export function createLegacyClient(require) {
       const [chatEditId, setChatEditId] = useState('')
       const [chatEditForm, setChatEditForm] = useState(null)
       const [chatEditBusy, setChatEditBusy] = useState(false)
+      const [chatUnlockBusy, setChatUnlockBusy] = useState('')
+
+      /**
+       * F2 B2：后台任务卡片（只读列表 + 取消）。
+       * 走既有面板路由 `/background/tasks`（列表）与 `/background/tasks/cancel`；
+       * 默认关时列表仍可读历史，卡片提示「后台任务未开启」。
+       */
+      const [bgTasks, setBgTasks] = useState(null)
+      const [bgErr, setBgErr] = useState('')
+      const [bgBusy, setBgBusy] = useState(false)
+      const BG_STATUS_TEXT = { queued: '排队中', running: '运行中', done: '已完成', failed: '失败', cancelled: '已取消' }
+      const BG_NOTIFY_TEXT = {
+        none: '未发送', pending: '待通知', inflight: '通知发送中',
+        sent: '已发送', review: '审核中', skipped: '未发送', failed: '未送达', unknown: '结果未知（可能已送达）',
+      }
+      const loadBgTasks = async () => {
+        setBgBusy(true)
+        try {
+          const r = await get('/background/tasks?limit=20')
+          if (r?.ok === false) { setBgErr(r.message || '后台任务读不出来'); return }
+          setBgErr('')
+          setBgTasks(r)
+        } catch (e) { setBgErr(e.message); setBgTasks(null) }
+        finally { setBgBusy(false) }
+      }
+      const cancelBgTask = async (id) => {
+        setBgBusy(true)
+        try {
+          const r = await post('/background/tasks/cancel', { id })
+          if (r?.ok === false) { toast(r.message || '取消失败'); return }
+          toast(r.changed ? '已发出取消请求' : '这条任务已经结束了')
+          await loadBgTasks()
+        } catch (e) { toast('取消失败：' + e.message) }
+        finally { setBgBusy(false) }
+      }
+
       /**
        * 按人遗忘（三档）+ 待确认别名。
        *
@@ -9060,6 +9950,70 @@ export function createLegacyClient(require) {
         } catch { /* 读不到就空着，别把整页带崩 */ }
       }
       useEffect(() => { loadForgetState() }, [])
+      /**
+       * 好感度（044）：**与 `/memory` 分开取**，照 `/person/forgotten` 的先例。
+       *
+       * 好感度是低频变更的状态（一轮最多动一两个人），跟着记忆快照重拉等于
+       * 每轮白读 200 行；而且列表故意不带 `events`，点开某个人才去拿因果链。
+       */
+      const [aff, setAff] = useState(null)
+      const [affPick, setAffPick] = useState(null)
+      const [affBusy, setAffBusy] = useState('')
+      /** 手改分数的草稿：按 key 存，切人就清（免得 A 的数字串到 B） */
+      const [affDraft, setAffDraft] = useState(null)
+      const loadAffinity = async () => {
+        try {
+          const r = await get('/affinity')
+          if (r?.ok) setAff(r)
+        } catch { /* 读不到就空着：这一节整块降级，不拖垮人物页 */ }
+      }
+      useEffect(() => { loadAffinity() }, [])
+      const openAff = async (key) => {
+        setAffPick(null)
+        setAffDraft(null)
+        setAffBusy('one')
+        try {
+          const r = await get('/affinity/one?key=' + encodeURIComponent(key))
+          setAffPick(r?.ok === false ? { err: r.message || '读不到详情' } : (r?.row || null))
+          setAffDraft(String(r?.row?.score ?? ''))
+        } catch (e) {
+          setAffPick({ err: e.message })
+        } finally { setAffBusy('') }
+      }
+      /**
+       * 导出好感度（C6 / 069）：后端 `GET /affinity/export` 直接下发 JSON，
+       * 走与 `/db/export` 同一套 fetch → blob → `<a download>`；服务端不落文件。
+       */
+      const exportAffinity = async () => {
+        setAffBusy('export')
+        try {
+          const res = await fetch(API + '/affinity/export')
+          if (!res.ok) throw new Error('HTTP ' + res.status)
+          const blob = await res.blob()
+          const url = URL.createObjectURL(blob)
+          const a = document.createElement('a')
+          a.href = url
+          a.download = 'affinity-' + new Date().toISOString().slice(0, 10) + '.json'
+          document.body.appendChild(a)
+          a.click()
+          a.remove()
+          setTimeout(() => { try { URL.revokeObjectURL(url) } catch {} }, 1000)
+          toast('好感度已导出')
+        } catch (e) {
+          toast('导出失败：' + e.message)
+        } finally { setAffBusy('') }
+      }
+      /**
+       * 下次衰减倒计时（C6 / 069）：时间由后端 `nextDecayInfo()` 按与
+       * `decayTick` 相同的整日 / `decayedAt` 口径算好，前端只负责显示。
+       */
+      const decayInfoText = () => {
+        if (!aff) return '下次衰减：读取中…'
+        if (aff.decayEnabled !== true) return '下次衰减：未启用'
+        if (aff.nextDecayAt == null) return '下次衰减：暂无记录'
+        if (!(Number(aff.daysUntilNext) > 0)) return '下次衰减：已到点'
+        return `下次衰减：还有 ${aff.daysUntilNext} 天`
+      }
       const saveChatProfile = async (chatId) => {
         if (!chatEditForm) return
         setChatEditBusy(true)
@@ -9073,40 +10027,71 @@ export function createLegacyClient(require) {
         month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
       })
 
-      /** 4.1 人物墙：搜索 + 状态筛选。profiles 是跨群按 openid 归户的，没有群/标签维度，
-       *  不造假的筛选项——维度只有「最近有没有互动」（状态）和名字 */
+      /** 4.1 人物墙：搜索 + 标签 + 状态筛选。profiles 是跨群按 openid 归户的，没有群维度，
+       *  不造假的筛选项——维度只有「最近有没有互动」（状态）、名字/称呼/备注（搜索）
+       *  和档案里**真的存了**的标签 */
       const DAY = 86_400_000
       const [wallQ, setWallQ] = useState('')
+      /** 多选标签：空数组 = 不筛（不是"筛不出"），清空筛选要能回到全量 */
+      const [wallTags, setWallTags] = useState([])
       const [wallState, setWallState] = useState('all')
       const [picked, setPicked] = useState(null)
       const [detail, setDetail] = useState(null)
       const [detailBusy, setDetailBusy] = useState(false)
       /** 阶段6：人物档案编辑闭环。切人/切会话都要清空，免得 A 的表单串到 B */
       const [editForm, setEditForm] = useState(null)
+      /** U45 B1：编辑初值快照——saveEdit 只提交与初值有差异的字段（diff patch） */
+      const [editBase, setEditBase] = useState(null)
       const [editBusy, setEditBusy] = useState(false)
       const [editTagInput, setEditTagInput] = useState('')
-      const startEdit = (p) => {
+      /** U45 B1：关于此人的记忆分页（首屏来自 detail.memories，加载更多按 offset 追加） */
+      const [memPage, setMemPage] = useState(null)
+      const [memBusy, setMemBusy] = useState(false)
+      /** U45 B2：按记忆重写档案（模型字段覆盖；busy 防重复点击） */
+      const [rebuildBusy, setRebuildBusy] = useState(false)
+      const startEdit = async (p) => {
+        /**
+         * U45 B1：表单数据源必须是**详情** `detail.person`（含 style/persona/addresses
+         * 等完整字段），不能读人物墙列表行；详情还没就绪时先拉一次再开表单。
+         */
+        let person = detail?.person || null
+        if (!person) {
+          const want = p?.key || p?.name || picked?.key || picked?.name
+          if (!want) return
+          try {
+            const r = await get('/person?key=' + encodeURIComponent(want)
+              + '&chatId=' + encodeURIComponent(mem?.chatId || ''))
+            if (r?.ok !== false && r?.person) {
+              setDetail(r)
+              setMemPage(r.memories || { list: [], total: 0, hasMore: false, offset: 0, limit: 20 })
+              person = r.person
+            }
+          } catch { person = null }
+        }
+        if (!person) { toast('详情还没读到，稍后再试', 'err'); return }
         /**
          * 称呼是**按场景**存的（`addresses[chatId]`，`'*'` 是通用），
          * 所以编辑时需要"当前在改哪个场景"。默认取他已经设过的第一个场景，
          * 没有就取第一个群——避免让用户手填 chatId。
          */
-        const addrMap = p?.addresses && typeof p.addresses === 'object' ? p.addresses : {}
+        const addrMap = person?.addresses && typeof person.addresses === 'object' ? person.addresses : {}
         const scopes = Object.keys(addrMap).filter((s) => s && s !== '*')
         const first = scopes[0] || (chatProfiles[0]?.chatId || '')
-        setEditForm({
-          name: p?.name || '',
+        const initial = {
+          name: person?.name || '',
           /** 通用称呼：新表优先，老 `alias` 兜底（老数据就存在那儿） */
-          address: addrMap['*'] || p?.alias || '',
+          address: addrMap['*'] || person?.alias || '',
           addressScope: first,
           addressLocal: first ? (addrMap[first] || '') : '',
-          impression: p?.impression || '',
-          style: p?.style || '',
-          persona: p?.persona || '',
-          tips: p?.tips || '',
-          dislikes: p?.dislikes || '',
-          tags: [...(p?.tags || [])],
-        })
+          impression: person?.impression || '',
+          style: person?.style || '',
+          persona: person?.persona || '',
+          tips: person?.tips || '',
+          dislikes: person?.dislikes || '',
+          tags: [...(person?.tags || [])],
+        }
+        setEditBase(initial)
+        setEditForm({ ...initial, tags: [...initial.tags] })
         setEditTagInput('')
       }
       const saveEdit = async () => {
@@ -9116,16 +10101,45 @@ export function createLegacyClient(require) {
           const key = picked.key || picked.name
           /** 称呼单独走 `persona.address`（按场景的键值），不混进档案 patch */
           const { address, addressScope, addressLocal, ...patch } = editForm
-          const r = await quick('persona.edit', { key, patch })
+          const base = editBase || {}
+          const form = patch
+          /** U45 B1：diff patch——未改字段绝不进 patch（避免空值把服务端字段清掉） */
+          const diff = {}
+          for (const f of ['name', 'impression', 'style', 'persona', 'tips', 'dislikes']) {
+            if (String(form[f] ?? '') !== String(base[f] ?? '')) diff[f] = form[f]
+          }
+          const tagsNow = Array.isArray(form.tags) ? form.tags : []
+          const tagsBase = Array.isArray(base.tags) ? base.tags : []
+          if (JSON.stringify(tagsNow) !== JSON.stringify(tagsBase)) diff.tags = tagsNow
+          const nextAddr = String(address || '').trim()
+          const baseAddr = String(base.address || '').trim()
+          const addrChanged = nextAddr !== baseAddr
+          const localScope = String(addressScope || '')
+          const baseLocal = localScope && localScope === String(base.addressScope || '')
+            ? String(base.addressLocal || '')
+            : String(detail?.person?.addresses?.[localScope] || '')
+          const nextLocal = String(addressLocal || '').trim()
+          const localChanged = Boolean(localScope) && nextLocal !== baseLocal.trim()
+          let r = { ok: true, message: '' }
+          let touched = false
+          if (Object.keys(diff).length) {
+            r = await quick('persona.edit', { key, patch: diff })
+            touched = true
+          }
           if (r?.ok !== false) {
-            await quick('persona.address', { key, scope: '*', value: String(address || '').trim() })
-            if (addressScope) {
-              await quick('persona.address', { key, scope: addressScope, value: String(addressLocal || '').trim() })
+            if (addrChanged) {
+              await quick('persona.address', { key, scope: '*', value: nextAddr })
+              touched = true
+            }
+            if (localChanged) {
+              await quick('persona.address', { key, scope: localScope, value: nextLocal })
+              touched = true
             }
           }
-          toast(r?.message || (r?.ok ? '已保存' : '没存上'), r?.ok === false ? 'err' : 'ok')
+          toast(r?.message || (r?.ok === false ? '没存上' : (touched ? '已保存' : '没有改动')), r?.ok === false ? 'err' : 'ok')
           if (r?.ok !== false) {
             setEditForm(null)
+            setEditBase(null)
             await openPerson(picked) // 重读详情，刷新四栏
             if (reload) reload()
           }
@@ -9167,28 +10181,152 @@ export function createLegacyClient(require) {
         const d = (Date.now() - at) / DAY
         return d <= 7 ? '7 天内互动' : d <= 30 ? '30 天内互动' : '久未联系'
       }
-      const wall = profiles
-        .filter((p) => !wallQ || String(p.name || '').toLowerCase().includes(wallQ.toLowerCase()))
+      const tagPool = collectTags(profiles)
+      const wall = filterPeople(profiles, { q: wallQ, tags: wallTags })
         .filter((p) => {
           if (wallState === 'all') return true
           const d = p.at ? (Date.now() - p.at) / DAY : Infinity
           return wallState === 'idle' ? d > 30 : d <= Number(wallState)
         })
+      /**
+       * 好感度列（044）：按 openid 归户，与人物墙同一个键。
+       *
+       * 只放**分数 + 等级 + 趋势 + 最近原因**：因果链（哪天因为什么从几分到几分）
+       * 是点开某个人才需要的信息，铺在列表里 200 行读不下去。
+       */
+      const affRows = aff?.rows || []
+      const affMap = (() => {
+        const m = new Map()
+        for (const r of affRows) m.set(String(r.key || ''), r)
+        return m
+      })()
+      const affOf = (p) => affMap.get(String(p?.key || p?.name || '')) || null
+      /** 趋势只用一个箭头：+0（含推不动、手改）一律当持平，不画第二条曲线 */
+      const trendOf = (row) => (Number(row?.lastDelta) > 0 ? '↑' : Number(row?.lastDelta) < 0 ? '↓' : '→')
+      /**
+       * 备注（notes）：主人手写的一段话，**只在这个面板里看得见，不进提示词**。
+       *
+       * 草稿单独放一个 state、失焦才写盘：边打字边发请求会打断中文输入法，
+       * 而且备注是"编辑"不是"累积"，写多少次都该只有一段。
+       * `null` = 还没动过，直接显示档案里的原值；切人时清回 null，免得 A 的草稿串到 B。
+       */
+      const [notesDraft, setNotesDraft] = useState(null)
+      const [notesBusy, setNotesBusy] = useState(false)
+      const saveNotes = async () => {
+        if (!picked || notesDraft === null) return
+        const key = picked.key || picked.name
+        const before = String(detail?.person?.notes ?? '')
+        const v = String(notesDraft).trim()
+        /** 没改过（或只是多了空格）就不写盘：每次失焦都存一遍会把 at 刷得没意义 */
+        if (v === before) { setNotesDraft(null); return }
+        setNotesBusy(true)
+        try {
+          const r = await quick('persona.edit', { key, patch: { notes: v } })
+          toast(r?.message || (r?.ok === false ? '没存上' : '备注已保存'), r?.ok === false ? 'err' : 'ok')
+          if (r?.ok !== false) {
+            setNotesDraft(null)
+            /** 服务端会按码点截到 NOTES_MAX，这里跟着截一次，免得面板显示的和库里不一致 */
+            const saved = Array.from(v).slice(0, NOTES_MAX).join('')
+            if (detail?.person) setDetail({ ...detail, person: { ...detail.person, notes: saved } })
+            if (reload) reload()
+          }
+        } finally { setNotesBusy(false) }
+      }
+      /**
+       * 人物详情的单调序号：切人比切会话更快、更随意（墙上连点两个人），
+       * 先点那个的 `/person` 晚回来就会把后点的人覆盖掉。规则与 `loadSeqRef` 同一套。
+       */
+      const personSeqRef = useRef(0)
       const openPerson = async (p) => {
         if (!p) return
+        /** 同步取号；`setDetail(null)` 是「立刻清屏」，它属于这次点击，不需要判 */
+        const seq = ++personSeqRef.current
         setPicked(p)
         setDetail(null)
         setEditForm(null) // 切人必清表单，免得 A 群草稿串到 B 群
+        setEditBase(null)
+        setNotesDraft(null) // 备注草稿同理
+        setMemPage(null)
+        setMemBusy(false)
         setDetailBusy(true)
         try {
           const r = await get('/person?key=' + encodeURIComponent(p.key || p.name)
             + '&chatId=' + encodeURIComponent(mem?.chatId || ''))
-          setDetail(r?.ok === false ? { err: r.message || '读不到详情' } : r)
+          if (seq !== personSeqRef.current) return
+          if (r?.ok === false) {
+            setDetail({ err: r.message || '读不到详情' })
+            setMemPage(null)
+          } else {
+            setDetail(r)
+            setMemPage(r?.memories || { list: [], total: 0, hasMore: false, offset: 0, limit: 20 })
+          }
         } catch (e) {
+          if (seq !== personSeqRef.current) return
           setDetail({ err: e.message })
+          setMemPage(null)
         } finally {
-          setDetailBusy(false)
+          /**
+           * `finally` 也要判：迟到的 `finally` 会把后一次的 busy 提前关掉——
+           * 表现为「转圈没了，内容还是旧的」的时机错觉。
+           */
+          if (seq === personSeqRef.current) setDetailBusy(false)
         }
+      }
+      /** U45 B1：详情「记忆」栏按 offset 追加下一页（只读，不重复不丢） */
+      const loadMoreMemories = async () => {
+        if (!picked || memBusy) return
+        const cur = memPage || detail?.memories
+        if (!cur) return
+        const offset = (Number(cur.offset) || 0) + (cur.list || []).length
+        const limit = Number(cur.limit) || 20
+        const key = picked.key || picked.name
+        const seq = personSeqRef.current
+        setMemBusy(true)
+        try {
+          const r = await get('/person?key=' + encodeURIComponent(key)
+            + '&chatId=' + encodeURIComponent(mem?.chatId || '')
+            + '&memLimit=' + limit + '&memOffset=' + offset)
+          if (seq !== personSeqRef.current) return
+          if (r?.ok === false) { toast(r.message || '加载失败', 'err'); return }
+          const next = r?.memories || {}
+          setMemPage({
+            ...cur,
+            list: [...(cur.list || []), ...(next.list || [])],
+            total: Number(next.total) >= 0 ? Number(next.total) : cur.total,
+            hasMore: next.hasMore === true,
+            offset: Number(cur.offset) || 0,
+            limit,
+            ...(next.truncated || cur.truncated ? { truncated: true } : {}),
+          })
+        } catch (e) {
+          if (seq === personSeqRef.current) toast('加载失败：' + e.message, 'err')
+        } finally {
+          if (seq === personSeqRef.current) setMemBusy(false)
+        }
+      }
+      const memBlock = memPage || detail?.memories || null
+      const memList = Array.isArray(memBlock?.list) ? memBlock.list : []
+      /**
+       * U45 B2：按记忆重写档案。只覆盖模型字段（印象/性格/说话方式/怎么相处/雷区），
+       * 不动备注、标签、称呼、地址；确认后 `POST /person/rebuild`（owner-only）。
+       */
+      const rebuildProfile = async () => {
+        if (!picked || rebuildBusy) return
+        const person = detail?.person
+        if (!person || person.noMemory) return
+        const key = picked.key || picked.name
+        const ask = '按记忆重写档案？\n\n只会改模型字段：印象、性格、说话方式、怎么相处、雷区。\n备注、标签、称呼和地址都不会动。'
+        if (!globalThis.confirm(ask)) return
+        setRebuildBusy(true)
+        try {
+          const r = await post('/person/rebuild', { key, chatId: mem?.chatId || '' })
+          if (r?.ok === false) { toast(r?.message || '重建失败', 'err'); return }
+          toast(r?.message || '按记忆重写好了', 'ok')
+          await openPerson(picked)
+          if (reload) reload()
+        } catch (e) {
+          toast('重建失败：' + (e?.message || e), 'err')
+        } finally { setRebuildBusy(false) }
       }
 
       if (!mem) return h('div', null,
@@ -9217,7 +10355,29 @@ export function createLegacyClient(require) {
                 key: v, type: 'button',
                 className: wallState === v ? 'roost-primary' : 'roost-btn',
                 onClick: () => setWallState(v),
-              }, label))),
+              }, label)),
+            /** 有任何一个筛选在生效才出现：没筛的时候多一个按钮只会让人以为它在做事 */
+            (wallQ || wallTags.length || wallState !== 'all')
+              ? h('button', {
+                  type: 'button', className: 'roost-btn',
+                  onClick: () => { setWallQ(''); setWallTags([]); setWallState('all') },
+                }, '清空筛选')
+              : null),
+          /**
+           * 标签 chips：池子来自档案里**真的存了**的标签（不是预设词表）。
+           * 全不选 = 不筛；选中多个 = 命中任一即显示（并集），见 `filterPeople`。
+           */
+          tagPool.length
+            ? h('div', { className: 'ov-filter', style: { marginBottom: 8 } },
+                h('span', { className: 'roost-muted', style: { fontSize: 12 } }, '标签'),
+                tagPool.map((t) => h('button', {
+                  key: t, type: 'button', className: 'roost-chip',
+                  'data-on': wallTags.includes(t) ? '1' : '0',
+                  onClick: () => setWallTags(wallTags.includes(t)
+                    ? wallTags.filter((x) => x !== t)
+                    : [...wallTags, t]),
+                }, t)))
+            : null,
           wall.length
             ? h('div', { className: 'roost-people-grid' },
                 wall.map((p, i) => h('div', {
@@ -9231,11 +10391,21 @@ export function createLegacyClient(require) {
                     h('span', { className: 'd' }, stateWordOf(p.at))),
                   h('span', { className: 't', style: { fontSize: 12 } },
                     p.impression || p.tips || '还没有印象'),
+                  /**
+                   * 好感列（044）：没记过分的人不编一行「好感 60」——
+                   * 那会让人以为「她被这个人打动了」，实际只是初始值。
+                   */
+                  affOf(p)
+                    ? h('span', { className: 'd', style: { fontSize: 11.5 } },
+                        `好感 ${affOf(p).score}（${affOf(p).label}）${trendOf(affOf(p))}`
+                        + (affOf(p).lastReason ? ` · ${affOf(p).lastReason}` : ''))
+                    : null,
                 )))
             : h('div', { className: 'roost-empty' },
                 profiles.length ? '没有符合条件的人' : '还没写过人物档案。'),
           h('div', { className: 'roost-note', style: { marginTop: 8 } },
-            '档案是跨群按 openid 归户的，没有群/标签维度——筛选只按「最近有没有互动」，不造假维度。'),
+            '档案是跨群按 openid 归户的，没有群维度；搜索匹配名字 / 称呼 / 备注，标签筛选可多选（命中任一即算），'
+            + '标签池只来自档案里手填过的那些，不造假维度。'),
           /**
            * 2026-11-26：`profiles`（给熟人写小档案）从权限页搬来。
            * 它管的就是这一页展示的东西「要不要自动攒」，放这里才对得上。
@@ -9257,7 +10427,7 @@ export function createLegacyClient(require) {
                   ? null
                   : h('div', null,
                       h('div', { className: 'roost-note', style: { marginBottom: 8 } },
-                        '档案可以在这里改（印象/称呼/相处/雷区/标签）；关系与日记的逐条操作仍在「记忆」页。'),
+                        '档案可以在这里改（印象/称呼/相处/雷区/标签/备注）；关系与日记的逐条操作仍在「记忆」页。'),
                       h('div', { style: { display: 'grid', gap: 10, gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))' } },
                         h('div', null,
                           h('div', { className: 'roost-diag-h' },
@@ -9266,6 +10436,12 @@ export function createLegacyClient(require) {
                               type: 'button', className: 'roost-btn', style: { marginLeft: 8 },
                               onClick: () => (editForm ? setEditForm(null) : startEdit(detail.person)),
                             }, editForm ? '收起' : '编辑'),
+                            detail.person && !detail.person.noMemory
+                              ? h('button', {
+                                  type: 'button', className: 'roost-btn', style: { marginLeft: 6 },
+                                  disabled: rebuildBusy, onClick: rebuildProfile,
+                                }, rebuildBusy ? '重写中…' : '按记忆重写档案')
+                              : null,
                           ),
                           editForm
                             ? h('div', null,
@@ -9367,7 +10543,7 @@ export function createLegacyClient(require) {
                                   }, '彻底遗忘…')),
                               )
                             : h('div', null,
-                                detail.person?.impression || detail.person?.tips || detail.person?.dislikes || detail.person?.alias || detail.person?.style || detail.person?.persona || (detail.person?.tags || []).length
+                                detail.person?.impression || detail.person?.tips || detail.person?.dislikes || detail.person?.alias || detail.person?.style || detail.person?.persona || detail.person?.notes || (detail.person?.tags || []).length
                                   ? h('div', { className: 'roost-note' },
                                       /**
                                        * 称呼分两档显示：通用（`addresses['*']`，老数据在 `alias`）
@@ -9390,12 +10566,34 @@ export function createLegacyClient(require) {
                                       + (detail.person.style ? `（说话方式：${detail.person.style}）` : '')
                                       + (detail.person.tips ? `（相处：${detail.person.tips}）` : '')
                                       + (detail.person.dislikes ? `（别踩：${detail.person.dislikes}）` : '')
+                                      + (detail.person.notes ? `（备注：${detail.person.notes}）` : '')
                                       + ((detail.person.tags || []).length ? ` [${detail.person.tags.join('、')}]` : ''))
                                   : h('div', { className: 'roost-empty' }, '档案里还没写过这个人'),
                                 detail.person?.noMemory
                                   ? h('div', { className: 'roost-note', style: { color: 'var(--bad)' } }, '已标记「不再记住」')
-                                  : null),
-                        ),
+                                  : null,
+                                /**
+                                 * 备注：主人自己写的一段话（"这人是我同事，别聊工作"）。
+                                 *
+                                 * 失焦才存——边打字边发请求会打断中文输入法；写的是**覆盖值**
+                                 * 不是累积（服务端 `edit()` 对 notes 直接赋值，不走 accumulate）。
+                                 * 它**不进提示词**，只是面板里的记事本。
+                                 */
+                                h('div', { style: { marginTop: 10 } },
+                                  h('div', { style: { fontSize: 12, marginBottom: 2 } }, '备注（只在这里看得见，不进提示词）'),
+                                  h('textarea', {
+                                    className: 'roost-input', rows: 4,
+                                    style: { display: 'block', width: '100%', marginTop: 2, resize: 'vertical', fontSize: 12 },
+                                    placeholder: '写给自己看的备注，比如「这人是我同事，别聊工作」',
+                                    value: notesDraft !== null ? notesDraft : (detail.person?.notes || ''),
+                                    onChange: (e) => setNotesDraft(e.target.value),
+                                    onBlur: saveNotes,
+                                    disabled: notesBusy,
+                                  }),
+                                  h('div', { className: 'roost-note', style: { margin: '4px 0 0' } },
+                                    notesBusy ? '保存中…' : `最多 ${NOTES_MAX} 字，改完点别处自动保存`)),
+                                ),
+                              ),
                         h('div', null,
                           h('div', { className: 'roost-diag-h' }, '关系'),
                           (detail.edges || []).length
@@ -9410,12 +10608,120 @@ export function createLegacyClient(require) {
                             : h('div', { className: 'roost-empty' },
                                 '当前会话里没归到这个人名下的发言（跨会话聚合等数据模型支持了再补）')),
                         h('div', null,
-                          h('div', { className: 'roost-diag-h' }, '记忆（提到这个人的日记）'),
+                          h('div', { className: 'roost-diag-h' }, '记忆（关于这个人）'),
+                          /**
+                           * U45 B1：「关于此人的记忆」分页块（`detail.memories`）。
+                           * 首屏来自详情；hasMore 时出「加载更多」按 offset 追加。
+                           * 不改 01–06 节号，也不新增 HTTP 路由。
+                           */
+                          h('div', { className: 'roost-note', style: { marginTop: 0 } },
+                            `共 ${Number(memBlock?.total) || 0} 条`
+                            + (memBlock?.truncated ? '（日记只扫到最近 5000 条，可能不全）' : '')),
+                          memList.length
+                            ? memList.map((m, i) => h('div', { key: i, className: 'roost-note' },
+                                '· ' + (m.at ? shortTime(m.at) : '') + (m.kind === 'fact' ? ' [事实] ' : ' ') + m.text))
+                            : h('div', { className: 'roost-empty' }, '还没有关于这个人的记忆'),
+                          memBlock?.hasMore
+                            ? h('button', {
+                                type: 'button', className: 'roost-btn', style: { marginTop: 6 },
+                                disabled: memBusy, onClick: loadMoreMemories,
+                              }, memBusy ? '加载中…' : '加载更多')
+                            : null,
                           (detail.mentions || []).length
-                            ? detail.mentions.map((m, i) => h('div', { key: i, className: 'roost-note' },
-                                '· ' + (m.at ? shortTime(m.at) : '') + ` [${m.level || ''}] ` + m.text
-                                + (m.why ? `（${m.why}）` : '')))
-                            : h('div', { className: 'roost-empty' }, '没有提到这个人的日记')))),
+                            ? h('div', { style: { marginTop: 8 } },
+                                h('div', { className: 'roost-note', style: { margin: '0 0 2px', fontSize: 12 } }, '提到这个人的日记'),
+                                detail.mentions.map((m, i) => h('div', { key: i, className: 'roost-note' },
+                                  '· ' + (m.at ? shortTime(m.at) : '') + ` [${m.level || ''}] ` + m.text
+                                  + (m.why ? `（${m.why}）` : ''))))
+                            : null))),
+        ),
+
+        /**
+         * F2 B2：后台任务小卡（列表/进度/取消/通知态）。
+         * 206（F2 B3b）：底部追加 DSH 后台作业只读区（来源 DSH、状态/时间/通知态，
+         * 无取消按钮）；`dshJobs.enabled=false` 且无历史时隐藏。
+         * 不新增页签、不引组件库；沿用人物页既有 Sec/roost-item 样式。
+         */
+        h(Sec, { title: '后台任务', right: h('button', {
+          type: 'button', className: 'roost-btn', disabled: bgBusy, onClick: loadBgTasks,
+        }, bgBusy ? '…' : '刷新') },
+          h('div', { className: 'roost-note', style: { marginBottom: 8 } },
+            '后台任务由队列串行执行；这里只看最近 20 条，运行/排队中可取消，',
+            '完成回执走主人私聊（已发送 / 审核中 / 未送达）。'),
+          h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 } },
+            h('button', { type: 'button', className: 'roost-btn', disabled: bgBusy, onClick: loadBgTasks }, '看后台任务')),
+          bgErr ? h('div', { className: 'roost-note', style: { color: 'var(--bad)' } }, bgErr) : null,
+          bgTasks?.enabled === false
+            ? h('div', { className: 'roost-note', style: { marginBottom: 6 } },
+                '后台任务未开启（在配置 background.enabled 打开后才入队；下面是历史记录）')
+            : null,
+          !bgTasks
+            ? h('div', { className: 'roost-muted', style: { fontSize: 11 } }, '点「看后台任务」拉列表')
+            : (bgTasks.tasks || []).length
+              ? h('div', {}, (bgTasks.tasks || []).map((t) => h('div', {
+                  key: t.id, className: 'roost-item',
+                  style: { marginBottom: 4, display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' },
+                },
+                h('span', { className: 't' }, String(t.label || t.kind || '后台任务')),
+                h('span', { className: 'd roost-tl-chip' }, BG_STATUS_TEXT[t.status] || String(t.status || '')),
+                h('span', { className: 'roost-muted', style: { fontSize: 10.5 } }, String(t.id || '')),
+                t.progress && (t.status === 'running' || t.status === 'queued')
+                  ? h('span', { className: 'roost-muted', style: { fontSize: 11 } },
+                      `进度 ${Number(t.progress.done) || 0}/${Number(t.progress.total) || 0}${t.progress.text ? ` · ${t.progress.text}` : ''}`)
+                  : null,
+                t.result?.summary
+                  ? h('span', { className: 'roost-muted', style: { fontSize: 11 } }, String(t.result.summary).slice(0, 100))
+                  : null,
+                t.error?.message
+                  ? h('span', { className: 'roost-muted', style: { fontSize: 11, color: 'var(--bad)' } }, String(t.error.message).slice(0, 100))
+                  : null,
+                (t.status === 'done' || t.status === 'failed')
+                  ? h('span', { className: 'roost-muted', style: { fontSize: 11 } },
+                      `通知：${BG_NOTIFY_TEXT[t.notify?.state] || '未发送'}`)
+                  : null,
+                t.finishedAt || t.createdAt
+                  ? h('span', { className: 'roost-muted', style: { fontSize: 10.5 } },
+                      new Date(Number(t.finishedAt || t.createdAt)).toLocaleString('zh-CN'))
+                  : null,
+                (t.status === 'queued' || t.status === 'running')
+                  ? h('button', {
+                      type: 'button', className: 'roost-btn', disabled: bgBusy,
+                      onClick: () => cancelBgTask(t.id),
+                    }, '取消')
+                  : null,
+              )))
+              : h('div', { className: 'roost-empty' }, '还没有后台任务'),
+          bgTasks?.dshJobs && (bgTasks.dshJobs.enabled === true || (bgTasks.dshJobs.rows || []).length > 0)
+            ? h('div', { style: { marginTop: 10 } },
+                h('div', { className: 'roost-note', style: { marginBottom: 6 } },
+                  'DSH 后台作业镜像（来源 DSH · 只读终态历史 · 不可在此取消'
+                  + (bgTasks.dshJobs.enabled === true ? ' · 桥接已启用' : ' · 桥接未开启（background.dshJobs=false）')
+                  + '）：回执仅主人私聊。'),
+                (bgTasks.dshJobs.rows || []).length
+                  ? h('div', {}, (bgTasks.dshJobs.rows || []).map((j) => h('div', {
+                      key: 'dsh-' + String(j.id || ''),
+                      className: 'roost-item',
+                      style: { marginBottom: 4, display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' },
+                    },
+                    h('span', { className: 'd roost-tl-chip' }, 'DSH'),
+                    h('span', { className: 't' }, String(j.label || j.kind || '后台作业')),
+                    h('span', { className: 'd roost-tl-chip' }, BG_STATUS_TEXT[j.status] || String(j.status || '')),
+                    h('span', { className: 'roost-muted', style: { fontSize: 10.5 } }, String(j.id || '').slice(0, 80)),
+                    j.detail
+                      ? h('span', { className: 'roost-muted', style: { fontSize: 11 } }, String(j.detail).slice(0, 120))
+                      : null,
+                    j.notify?.state
+                      ? h('span', { className: 'roost-muted', style: { fontSize: 11 } },
+                          `通知：${BG_NOTIFY_TEXT[j.notify.state] || String(j.notify.state)}`)
+                      : null,
+                    j.finishedAt || j.startedAt
+                      ? h('span', { className: 'roost-muted', style: { fontSize: 10.5 } },
+                          new Date(Number(j.finishedAt || j.startedAt)).toLocaleString('zh-CN'))
+                      : null,
+                  )))
+                  : h('div', { className: 'roost-muted', style: { fontSize: 11 } }, '还没有 DSH 后台作业记录'),
+              )
+            : null,
         ),
 
         h(Sec, {
@@ -9492,55 +10798,249 @@ export function createLegacyClient(require) {
           }),
         ),
 
+        /**
+         * 好感度（044）：放在 03/04/05 之后、遗忘之前，但**不编号**——
+         * 人物页 01–06 的编号被 `client-render.test.js` 钉死，插一节会把它改红；
+         * 群印象那张总览卡也是同一个理由走无编号（见上一条注释）。
+         */
+        h(Sec, {
+          title: `好感度（${affRows.length} 人）`,
+          right: h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' } },
+            h('span', { className: 'roost-note', style: { margin: 0 } }, decayInfoText()),
+            h('button', {
+              type: 'button', className: 'roost-btn', disabled: affBusy === 'export',
+              onClick: exportAffinity,
+            }, affBusy === 'export' ? '导出中…' : '导出好感度'),
+            h('button', {
+              type: 'button', className: 'roost-btn', disabled: affBusy === 'decay',
+              onClick: async () => {
+                setAffBusy('decay')
+                try {
+                  const r = await post('/affinity/decay', { force: true })
+                  toast(r?.ok === false ? (r.message || '没跑成') : `衰减完成：动了 ${r?.changed ?? 0} 人`,
+                    r?.ok === false ? 'err' : 'ok')
+                  await loadAffinity()
+                } finally { setAffBusy('') }
+              },
+            }, affBusy === 'decay' ? '衰减中…' : '立即衰减')),
+        },
+          h('div', { className: 'roost-note', style: { marginTop: 0 } },
+            '她是**分别**记得每个人的：模型写 `<<affinity: +2 原因>>` 才动分，下一轮把分数注进提示词。'
+            + '分数只是内部量，模型读的是「等级」。'),
+          /**
+           * 观测（044 §3.7）：治「模型不写标签」。没有这一句，
+           * 「一直没变」到底是模型没写、还是写了没认出来，谁也说不清。
+           */
+          aff?.diag
+            ? h('div', { className: 'roost-note', style: { margin: 0 } },
+                `最近 ${aff.diag.turns ?? 0} 轮：${aff.diag.withTag ?? 0} 轮带标签 / ${aff.diag.noTag ?? 0} 轮没有`
+                + (aff.diag.budgetRejected ? ` · 预算拒了 ${aff.diag.budgetRejected} 次` : '')
+                + (aff.diag.lastRaw ? ` · 最近一次没认出来：「${aff.diag.lastRaw}」` : ''),
+                h('button', {
+                  type: 'button', className: 'roost-btn', style: { marginLeft: 8 },
+                  onClick: async () => {
+                    /** 观测是**进程内**的计数，跟列表不是同一份数据，所以单独刷 */
+                    try {
+                      const d = await get('/affinity/diag')
+                      if (d?.ok) setAff({ ...(aff || {}), diag: d })
+                    } catch { /* 刷不动就保留上一次的读数 */ }
+                  },
+                }, '刷新观测'))
+            : null,
+          affRows.length
+            ? h('div', { className: 'roost-list', style: { marginTop: 8 } },
+                h('div', { className: 'roost-item', style: { fontSize: 11.5, opacity: 0.75 } },
+                  h('span', { className: 't' }, '人'),
+                  h('span', { className: 'd' }, '分数 / 等级'),
+                  h('span', { className: 'd' }, '最近原因')),
+                affRows.map((r) => h('div', {
+                  key: r.key, className: 'roost-item',
+                  style: { alignItems: 'center', justifyContent: 'space-between' },
+                },
+                  h('span', { className: 't', style: { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' } }, r.key),
+                  h('span', { className: 'd' }, `${r.score} · ${r.label}${trendOf(r)}`),
+                  h('span', { className: 'd', style: { flex: '1 1 auto', textAlign: 'right' } },
+                    r.lastReason || '（没写原因）'),
+                  h('button', {
+                    type: 'button', className: 'roost-btn', style: { marginLeft: 6 },
+                    disabled: affBusy === 'one',
+                    onClick: () => openAff(r.key),
+                  }, '详情'),
+                )))
+            : h('div', { className: 'roost-empty', style: { marginTop: 8 } },
+                '还没有好感记录。模型在回复里写 `<<affinity: +2 被夸了>>` 才会记分。'),
+          /**
+           * 因果链 + 手改 + 清零（点「详情」才展开）。
+           * 因果链是「哪天 · 从几分到几分（变了多少）· 为什么 · 在哪个会话」——
+           * 这是「她为什么对这个人这样」唯一的证据链。
+           */
+          affPick
+            ? affPick.err
+              ? h('div', { className: 'roost-empty', style: { color: 'var(--bad)' } }, affPick.err)
+              : h('div', { style: { marginTop: 10, paddingTop: 8, borderTop: '1px solid var(--line-soft)' } },
+                  h('div', { className: 'roost-diag-h' },
+                    `因果链：${affPick.key}（${affPick.score} · ${affPick.label}，共 ${affPick.hits || 0} 次）`),
+                  (affPick.events || []).length
+                    ? h('div', { style: { display: 'grid', gap: 3 } },
+                        affPick.events.slice(-30).reverse().map((e, i) => h('div', {
+                          key: i, className: 'roost-note', style: { margin: 0, fontSize: 12 },
+                        },
+                          `${shortTime(e.at)} · ${e.from}→${e.to}（${e.delta > 0 ? '+' : ''}${e.delta}）`
+                          + ` · ${e.reason || '没写原因'}${e.chatId ? ` · 会话 ${e.chatId}` : ''}`)))
+                    : h('div', { className: 'roost-empty' }, '还没有变动记录。'),
+                  h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', marginTop: 8, flexWrap: 'wrap' } },
+                    h('span', { style: { fontSize: 12 } }, '手改分数'),
+                    h('input', {
+                      className: 'roost-input', type: 'number', min: -100, max: 100,
+                      style: { width: 90 }, value: affDraft ?? '',
+                      onChange: (e) => setAffDraft(e.target.value),
+                    }),
+                    h('button', {
+                      type: 'button', className: 'roost-btn roost-primary', disabled: affBusy === 'set',
+                      onClick: async () => {
+                        setAffBusy('set')
+                        try {
+                          const r = await post('/affinity/set', {
+                            key: affPick.key, score: Number(affDraft), reason: '面板手改',
+                          })
+                          /** 回显的是**夹取后**的值（填 500 → 100），别把 500 显示回去 */
+                          toast(r?.ok === false ? (r.message || '没改上') : `已改成 ${r?.to}（${r?.label}）`,
+                            r?.ok === false ? 'err' : 'ok')
+                          await loadAffinity()
+                          await openAff(affPick.key)
+                        } finally { setAffBusy('') }
+                      },
+                    }, '保存'),
+                    h('button', {
+                      type: 'button', className: 'roost-btn', style: { color: 'var(--bad)' },
+                      disabled: affBusy === 'clear',
+                      onClick: async () => {
+                        setAffBusy('clear')
+                        try {
+                          const r = await post('/affinity/clear', { key: affPick.key })
+                          toast(r?.ok === false ? '没清掉' : `已清零 ${affPick.key}`, r?.ok === false ? 'err' : 'ok')
+                          setAffPick(null)
+                          setAffDraft(null)
+                          await loadAffinity()
+                        } finally { setAffBusy('') }
+                      },
+                    }, '清零此人')),
+                )
+            : null,
+          /** 清空全部：二次确认（不可恢复，而且一次动 200 人） */
+          affRows.length
+            ? h('div', { style: { marginTop: 8 } },
+                h(ConfirmLink, {
+                  label: '清空全部好感度', confirmLabel: '确认清空全部', disabled: affBusy === 'clearall',
+                  onConfirm: async () => {
+                    setAffBusy('clearall')
+                    try {
+                      const r = await post('/affinity/clear', {})
+                      toast(r?.ok === false ? '没清掉' : '已清空', r?.ok === false ? 'err' : 'ok')
+                      setAffPick(null); setAffDraft(null)
+                      await loadAffinity()
+                    } finally { setAffBusy('') }
+                  },
+                }))
+            : null,
+        ),
+
         /** 阶段6：群印象用无编号总览卡（人物页 01–05 编号被测试钉死，不插节） */
         h(Sec, { title: `群印象（${chatProfiles.length}）` },
           h('div', { className: 'roost-note', style: { marginTop: 0 } },
-            '她对每个群的印象：气氛、常聊什么、整体印象。默认不进提示词，只是面板里可查可改的资料。'),
+            '她对每个群的印象：气氛、常聊什么、整体印象。自动整理会顺带生成（对话中自动整理开启时由对话中整理/补漏写，关闭时由凌晨巩固写）；手改过的栏会锁定，自动生成不再覆盖；清空该栏或点「交还自动生成」即可恢复自动更新。注入默认关闭；开启后每轮会多带一小段群印象，在配置 memory.chatImpressionInject 打开。可按群设置自动整理开关（跟随全局 / 开启 / 关闭）；「开启」仅表示本群不单独关闭，全局自动整理/群印象关闭时仍不生成；清空只清该群三栏、保留空行，不动记忆本体。'),
           chatProfiles.length
             ? h('div', { style: { display: 'grid', gap: 8 } },
-                chatProfiles.map((c) => h('div', { key: c.chatId, className: 'roost-item' },
-                  h('div', { style: { flex: '1 1 auto', minWidth: 0 } },
-                    h('b', null, c.name || c.chatId),
-                    h('div', { className: 'roost-note', style: { margin: 0 } },
-                      (c.vibe ? `气氛：${c.vibe}` : '（还没写下气氛）')
-                      + (c.topics ? ` · 常聊：${c.topics}` : '')
-                      + (c.impression ? ` · 印象：${c.impression}` : '')),
-                    chatEditId === c.chatId
-                      ? h('div', null,
-                          ...[['vibe', '气氛'], ['topics', '常聊什么'], ['impression', '印象']].map(([k, label]) => h('label', {
-                            key: k, style: { display: 'block', marginTop: 4, fontSize: 12 },
-                          }, label,
-                            h('input', {
-                              className: 'roost-input', value: chatEditForm?.[k] || '',
-                              style: { display: 'block', width: '100%', marginTop: 2 },
-                              onChange: (e) => setChatEditForm({ ...chatEditForm, [k]: e.target.value }),
-                            }))),
-                          h('button', {
-                            type: 'button', className: 'roost-btn roost-primary', disabled: chatEditBusy, style: { marginTop: 6 },
-                            onClick: () => saveChatProfile(c.chatId),
-                          }, chatEditBusy ? '保存中…' : '保存'),
-                          h('button', {
-                            type: 'button', className: 'roost-btn', style: { marginLeft: 6 },
-                            onClick: () => { setChatEditId(''); setChatEditForm(null) },
-                          }, '取消'),
-                          h(ConfirmLink, {
-                            label: '清空这个群的印象', confirmLabel: '确认清空',
-                            onConfirm: async () => {
-                              const r = await quick('chatprofile.clear', { chatId: c.chatId })
-                              toast(r?.message || '清了'); setChatEditId(''); setChatEditForm(null); reload && reload()
-                            },
-                          }),
-                        )
+                chatProfiles.map((c) => {
+                  const locked = Array.isArray(c.ownerFields) ? c.ownerFields : []
+                  const isEmpty = !String(c.vibe || '').trim() && !String(c.topics || '').trim() && !String(c.impression || '').trim()
+                  const autoVal = c.autoUpdate === true ? 'true' : c.autoUpdate === false ? 'false' : 'default'
+                  const autoDisabled = c.autoUpdate === false
+                  return h('div', { key: c.chatId, className: 'roost-item' },
+                    h('div', { style: { flex: '1 1 auto', minWidth: 0 } },
+                      h('b', null, c.name || c.chatId),
+                      isEmpty
+                        ? h('div', { className: 'roost-note', style: { margin: 0 } }, '（已清空）')
+                        : h('div', { className: 'roost-note', style: { margin: 0 } },
+                            ...[['vibe', '气氛'], ['topics', '常聊'], ['impression', '印象']].map(([k, label]) =>
+                              h('span', { key: k, style: { marginRight: 8 } },
+                                `${label}：${c[k] || '（还没写）'}`,
+                                h('span', { style: { marginLeft: 4, fontSize: 11, opacity: 0.75 } },
+                                  locked.includes(k) ? '［手改锁定］' : '［自动］')))),
+                      h('div', { className: 'roost-note', style: { margin: '4px 0 0', display: 'flex', alignItems: 'center', gap: 4 } },
+                        h('span', null, '自动整理：'),
+                        h(Dropdown, {
+                          value: autoVal,
+                          onChange: async (e) => {
+                            const v = String(e?.target?.value ?? 'default')
+                            const autoUpdate = v === 'true' ? true : v === 'false' ? false : null
+                            try {
+                              const r = await quick('chatprofile.save', { chatId: c.chatId, autoUpdate })
+                              toast(r?.message || '已保存', r?.ok === false ? 'err' : 'ok')
+                              if (r?.ok !== false) reload && reload()
+                            } catch (err) { toast('保存失败：' + err.message, 'err') }
+                          },
+                          style: { fontSize: 12 },
+                        },
+                          h('option', { value: 'default' }, '跟随全局'),
+                          h('option', { value: 'true' }, '开启'),
+                          h('option', { value: 'false' }, '关闭'),
+                        )),
+                      chatEditId === c.chatId
+                        ? h('div', null,
+                            h('div', { className: 'roost-note', style: { margin: '4px 0 0' } },
+                              '手改后锁定，清空该栏交还自动。'),
+                            ...[['vibe', '气氛'], ['topics', '常聊什么'], ['impression', '印象']].map(([k, label]) => h('label', {
+                              key: k, style: { display: 'block', marginTop: 4, fontSize: 12 },
+                            }, label + (locked.includes(k) ? '（手改锁定）' : '（自动）'),
+                              h('input', {
+                                className: 'roost-input', value: chatEditForm?.[k] || '',
+                                style: { display: 'block', width: '100%', marginTop: 2 },
+                                onChange: (e) => setChatEditForm({ ...chatEditForm, [k]: e.target.value }),
+                              }))),
+                            h('button', {
+                              type: 'button', className: 'roost-btn roost-primary', disabled: chatEditBusy, style: { marginTop: 6 },
+                              onClick: () => saveChatProfile(c.chatId),
+                            }, chatEditBusy ? '保存中…' : '保存'),
+                            h('button', {
+                              type: 'button', className: 'roost-btn', style: { marginLeft: 6 },
+                              onClick: () => { setChatEditId(''); setChatEditForm(null) },
+                            }, '取消'),
+                            h(ChatClearConfirm, {
+                              label: '清空这个群的印象', confirmLabel: '确认清空',
+                              autoDisabled,
+                              onConfirm: async ({ disableAuto }) => {
+                                const r = await quick('chatprofile.clear', { chatId: c.chatId, disableAuto: disableAuto === true })
+                                toast(r?.ok === false ? ('没清掉：' + (r?.message || '请稍后再试')) : (r?.message || '清了'))
+                                setChatEditId(''); setChatEditForm(null); reload && reload()
+                              },
+                            }),
+                          )
+                        : null,
+                    ),
+                    h('button', {
+                      type: 'button', className: 'roost-btn',
+                      onClick: () => {
+                        if (chatEditId === c.chatId) { setChatEditId(''); setChatEditForm(null) }
+                        else { setChatEditId(c.chatId); setChatEditForm({ vibe: c.vibe || '', topics: c.topics || '', impression: c.impression || '' }) }
+                      },
+                    }, chatEditId === c.chatId ? '收起' : '编辑'),
+                    locked.length
+                      ? h('button', {
+                          type: 'button', className: 'roost-btn', disabled: chatUnlockBusy === c.chatId,
+                          style: { marginLeft: 6 },
+                          onClick: async () => {
+                            setChatUnlockBusy(c.chatId)
+                            try {
+                              const r = await quick('chatprofile.unlock', { chatId: c.chatId })
+                              toast(r?.message || '已交还自动生成', r?.ok === false ? 'err' : 'ok')
+                              if (r?.ok !== false) reload && reload()
+                            } finally { setChatUnlockBusy('') }
+                          },
+                        }, chatUnlockBusy === c.chatId ? '处理中…' : '交还自动生成')
                       : null,
-                  ),
-                  h('button', {
-                    type: 'button', className: 'roost-btn',
-                    onClick: () => {
-                      if (chatEditId === c.chatId) { setChatEditId(''); setChatEditForm(null) }
-                      else { setChatEditId(c.chatId); setChatEditForm({ vibe: c.vibe || '', topics: c.topics || '', impression: c.impression || '' }) }
-                    },
-                  }, chatEditId === c.chatId ? '收起' : '编辑'),
-                )))
+                  )
+                }))
             : h('div', { className: 'roost-empty' }, '还没写下群印象。'),
         ),
 
@@ -9634,6 +11134,446 @@ export function createLegacyClient(require) {
     }
 
     /**
+     * 数据库页（266）：列宽 / 单元格样式 / 表格最小宽度抽成纯函数，组件与单测共用。
+     * 短列定宽（table-layout: fixed 下按 col 宽渲染，超长省略 + title 悬停看全文）；
+     * 长文本列不给 col 宽，由 fixed 表格分剩余宽度，并限制最多 3 行防撑爆行高。
+     */
+    const DB_EPOCH_COLS = ['at', 'first_seen', 'last_seen', 'last_hit', 'valid_from',
+      'valid_to', 'keep_until', 'last_access', 'invalid_at']
+    const DB_LONG_COLS = ['text', 'evidence', 'why', 'aliases_json', 'digest']
+    const dbIsLongCol = (key) => DB_LONG_COLS.includes(key)
+    function dbColWidth(key) {
+      if (dbIsLongCol(key)) return null
+      if (key === 'id') return 128
+      if (key === 'chat_id') return 120
+      if (DB_EPOCH_COLS.includes(key)) return 104
+      if (key === 'day') return 94
+      if (key === 'role') return 60
+      if (['kind', 'level', 'status'].includes(key)) return 76
+      if (['sender', 'name', 'key'].includes(key)) return 100
+      return 110
+    }
+    /** 长文本 clamp 纯文本样式：不带 td 内边距，挂在内层 div 上时不会把第 4 行漏进 padding 区 */
+    function dbLongTextStyle() {
+      return {
+        whiteSpace: 'normal', overflowWrap: 'anywhere', wordBreak: 'break-word', lineHeight: 1.5,
+        display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden',
+      }
+    }
+    function dbCellStyle(key) {
+      const base = { padding: '5px 8px', verticalAlign: 'top', fontVariantNumeric: 'tabular-nums' }
+      if (dbIsLongCol(key)) return { ...base, ...dbLongTextStyle() }
+      return { ...base, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }
+    }
+    /** 长文本列按 260 保底；纯短列表格最小宽度就是各短列宽之和 */
+    function dbTableMinWidth(columns) {
+      return (columns || []).reduce((sum, key) => sum + (dbIsLongCol(key) ? 260 : dbColWidth(key)), 0)
+    }
+
+    /**
+     * 数据页（031 → 041）：只读浏览两个 SQLite 库。
+     *
+     * 记忆页给的是**加工结果**（事实 / 摘要 / TopK），这页给的是**原始行**：
+     * 日记库是「她记下了哪句话」，图谱库是「她记住了谁、什么关系、什么时候开始的」。
+     * 出了问题（记错了 / 记漏了 / 关系不对）能自己核对，不用开终端。
+     *
+     * 五条硬约束（与宿主 `db-readonly.ts` 同源）：
+     *   · 没有写入口，也没有 SQL 输入框——筛选只给结构化条件；
+     *   · 库与表都只能从白名单里选（日记库 1 张、图谱库 4 张），前端不发明表名；
+     *   · **列头按后端给的 `columns` 渲染**，不写死日记那套：换库换表就换列，
+     *     后端加一列这里不用改；
+     *   · 列表里正文最多显示 3 行，点开一行再取全文；
+     *   · 全文一律当**纯文本**渲染（`h('div', null, text)`），不碰 `innerHTML`。
+     */
+    function DbTab({ toast }) {
+      /** 每页固定 50；宿主侧上限 200，这里不给用户调 */
+      const PAGE = 50
+      const EMPTY = { dayFrom: '', dayTo: '', chatId: '', kind: '', q: '' }
+      /** 库只有两个：两段按钮比下拉快，也不会多出一个「空选项」 */
+      const DBS = [{ key: 'journal', label: '日记库' }, { key: 'graph', label: '图谱库' }]
+      /** 表清单还没到手时先按这个跳，免得切库瞬间查了个空表名 */
+      const FIRST_TABLE = { journal: 'journal', graph: 'entity' }
+      const [tables, setTables] = useState(null)
+      const [db, setDb] = useState('journal')
+      const [table, setTable] = useState('journal')
+      const [draft, setDraft] = useState(EMPTY)
+      const [filters, setFilters] = useState(EMPTY)
+      const [data, setData] = useState({
+        rows: [], total: 0, limit: PAGE, offset: 0, message: '', columns: [],
+      })
+      const [openId, setOpenId] = useState('')
+      const [detail, setDetail] = useState(null)
+      const [busy, setBusy] = useState(false)
+
+      /**
+       * 空条件不拼进查询串（后端也会把空串当没填，少传一节省得看日志时分不清）。
+       * `db` / `table` **每次都带**：后端缺省是日记库，但面板上切了库就得说清楚，
+       * 靠「不传」表达状态迟早会和默认值错位。
+       */
+      const qsOf = (f, offset, d, t) => {
+        const p = new URLSearchParams()
+        p.set('db', d)
+        p.set('table', t)
+        for (const k of ['dayFrom', 'dayTo', 'chatId', 'kind', 'q']) if (f[k]) p.set(k, f[k])
+        p.set('limit', String(PAGE))
+        p.set('offset', String(offset))
+        return p.toString()
+      }
+
+      const load = async (f, offset, d = db, t = table) => {
+        setBusy(true)
+        try {
+          const r = await get('/db/query?' + qsOf(f || EMPTY, offset || 0, d, t))
+          if (r?.ok === false) {
+            setData({ rows: [], total: 0, limit: PAGE, offset: 0, message: r.message || '读库失败', columns: [] })
+            return
+          }
+          setData({
+            rows: Array.isArray(r?.rows) ? r.rows : [],
+            total: Number(r?.total) || 0,
+            limit: Number(r?.limit) || PAGE,
+            offset: Number(r?.offset) || 0,
+            message: r?.message || '',
+            columns: Array.isArray(r?.columns) ? r.columns : [],
+          })
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      const loadTables = async () => {
+        const r = await get('/db/tables')
+        setTables({
+          list: Array.isArray(r?.tables) ? r.tables : [],
+          total: Number(r?.total) || 0,
+          message: r?.message || '',
+        })
+      }
+
+      useEffect(() => { loadTables(); load(EMPTY, 0) }, [])
+
+      /** 当前库里的表（后端每项都带 `db`，这里只按库过滤，不再假设只有日记） */
+      const list = tables?.list || []
+      const inDb = list.filter((t) => t.db === db)
+      const rowsIn = (k) => list.filter((t) => t.db === k).reduce((n, t) => n + (Number(t.rows) || 0), 0)
+      /** 表的中文名只为了好认；认不出来的直接显示表名 */
+      const TABLE_LABELS = {
+        journal: '日记', entity: '实体', episode: '片段', edge: '关系', suppress: '屏蔽',
+      }
+
+      /** 换库：表跟着换到该库第一张，条件清空（日记的日期条件套到图谱上没意义） */
+      const pickDb = (d) => {
+        if (d === db) return
+        const first = (list.find((t) => t.db === d) || {}).table || FIRST_TABLE[d] || ''
+        setDb(d)
+        setTable(first)
+        setDraft(EMPTY)
+        setFilters(EMPTY)
+        setOpenId('')
+        setDetail(null)
+        load(EMPTY, 0, d, first)
+      }
+
+      /** 换表：同理，列头由后端 `columns` 决定，这里不用知道有哪些列 */
+      const pickTable = (t) => {
+        if (!t || t === table) return
+        setTable(t)
+        setDraft(EMPTY)
+        setFilters(EMPTY)
+        setOpenId('')
+        setDetail(null)
+        load(EMPTY, 0, db, t)
+      }
+
+      /**
+       * 展开一行：再点一次收起。
+       *
+       * 全文单独取（`?id=`），不把整页 50 行的正文都拉下来——
+       * 一页 50 条 × 4,000 字是几百 KB 的无用负载。
+       */
+      const openRow = async (id) => {
+        if (openId === id) { setOpenId(''); setDetail(null); return }
+        setOpenId(id)
+        setDetail(null)
+        const r = await get('/db/query?db=' + encodeURIComponent(db)
+          + '&table=' + encodeURIComponent(table)
+          + '&id=' + encodeURIComponent(id))
+        if (r?.ok === false) { toast?.(r.message || '这一行打不开'); return }
+        setDetail(r?.row || null)
+      }
+
+      /**
+       * 导出：先 fetch 再看 content-type。
+       *
+       * 成功是 `text/csv`（带 `Content-Disposition`），失败是 JSON——
+       * 这样「还没有日记库」也能用一句人话告诉用户，而不是下载一个装着
+       * `{"ok":false}` 的 .csv。
+       *
+       * 被截断（超过 5,000 行）由响应头 `x-db-truncated` 告知：CSV 里塞不下
+       * 元数据，而「只导出 5,000 行」不说清楚，用户会以为库就这么点。
+       */
+      const exportCsv = async () => {
+        setBusy(true)
+        try {
+          const res = await fetch(API + '/db/export?' + qsOf(filters, 0, db, table))
+          const ct = String(res.headers.get('content-type') || '')
+          if (ct.includes('json')) {
+            const j = await res.json().catch(() => ({}))
+            toast?.(j.message || '导出失败')
+            return
+          }
+          const truncated = String(res.headers.get('x-db-truncated') || '') === 'true'
+          const total = Number(res.headers.get('x-db-total') || 0)
+          const blob = await res.blob()
+          const url = URL.createObjectURL(blob)
+          const a = document.createElement('a')
+          a.href = url
+          a.download = table + '-' + new Date().toISOString().slice(0, 10) + '.csv'
+          document.body.appendChild(a)
+          a.click()
+          a.remove()
+          setTimeout(() => URL.revokeObjectURL(url), 2000)
+          toast?.(truncated
+            ? `已导出前 5,000 行（共 ${total} 行，超出部分未导出）`
+            : '已导出当前筛选结果')
+        } catch (e) {
+          toast?.('导出失败：' + e.message)
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      /** 时间列：只到分钟。日记是按天分组看的，秒对用户没意义 */
+      const stamp = (at) => new Date(Number(at) || 0).toLocaleString('zh-CN', {
+        month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+      })
+
+      /**
+       * 列头：**只从后端给的 `columns` 来**（041）。这里只负责两件事——
+       * 给人话表头、把毫秒列渲染成时间；表里没有的列一律不显示。
+       */
+      const LABELS = {
+        id: 'id', at: '时间', day: '日期', chat_id: '会话', sender: '谁', role: '角色',
+        kind: '类型', level: '级别', text: '正文（前 200 字）', digest: '摘要',
+        keep_until: '保留到', accessed: '读过', last_access: '上次读', vec_model: '向量',
+        event_ids: '来源事件', evidence: '出处', invalid_at: '作废', superseded_by: '被推翻',
+        status: '可信度', key: '键', name: '名字', aliases_json: '别名',
+        first_seen: '首次', last_seen: '最近', last_hit: '上次命中',
+        src_id: '主语 id', rel: '关系', dst_id: '宾语 id', valid_from: '生效',
+        valid_to: '失效', episode_id: '片段 id', src_key: '主语', dst_key: '宾语',
+        why: '理由', journal_id: '日记 id',
+      }
+      /** 毫秒时间戳列：渲染成「月-日 时:分」，其余原样显示 */
+      const EPOCH_COLS = DB_EPOCH_COLS
+      const COLS = (data.columns || []).map((key) => ({ key, label: LABELS[key] || key }))
+      const textOfCell = (r, key) => {
+        const v = r?.[key]
+        if (v === null || v === undefined || v === '') return ''
+        return EPOCH_COLS.includes(key) ? stamp(v) : String(v)
+      }
+      const cell = { padding: '5px 8px', verticalAlign: 'top', fontVariantNumeric: 'tabular-nums' }
+      const head = {
+        ...cell,
+        position: 'sticky',
+        top: 0,
+        zIndex: 1,
+        textAlign: 'left',
+        fontWeight: 600,
+        background: 'var(--dsw-alias-bg-l1, var(--surface))',
+        borderBottom: '1px solid var(--line-soft)',
+        whiteSpace: 'nowrap',
+        overflow: 'hidden',
+        textOverflow: 'ellipsis',
+      }
+      const cellOf = (key) => dbCellStyle(key)
+      const tableMinWidth = dbTableMinWidth(data.columns)
+      const rows = data.rows || []
+      const from = rows.length ? data.offset + 1 : 0
+      const to = data.offset + rows.length
+      const setF = (k) => (e) => setDraft({ ...draft, [k]: e?.target?.value ?? '' })
+
+      /**
+       * 展开一行：通用键值视图，**不按日记的字段写死**。
+       *
+       * 长文本列（`text` / `evidence` / `why`）单独一大块，其余列走键值列表——
+       * 这样日记、实体、关系、墓碑共用一套展开，后端加列也不用改这里。
+       */
+      const detailView = !openId
+        ? null
+        : !detail
+          ? h('div', { className: 'roost-note' }, '读取全文…')
+          : h('div', null,
+              h('div', { className: 'roost-note' },
+                table + ' · id ' + String(detail.id ?? '')),
+              ...['text', 'evidence', 'why'].filter((c) => data.columns.includes(c) && detail[c]).map((c) =>
+                h('div', { key: c },
+                  h('div', { className: 'roost-diag-h' }, LABELS[c] || c),
+                  h('div', { style: { whiteSpace: 'pre-wrap', wordBreak: 'break-word', margin: '6px 0' } },
+                    String(detail[c])))),
+              h('div', null, data.columns
+                .filter((c) => !['text', 'evidence', 'why'].includes(c))
+                .map((c) => h('div', { key: c, className: 'roost-note' },
+                  (LABELS[c] || c) + '：'
+                  + (detail[c] === null || detail[c] === undefined || detail[c] === ''
+                    ? '—'
+                    : textOfCell(detail, c))))))
+
+      /** 搜什么要说清楚：图谱的表没有「正文」，写「正文关键词」会让人白搜 */
+      const Q_HINT = {
+        journal: '正文关键词', episode: '片段正文', entity: '名字 / 键',
+        edge: '关系', suppress: '关系 / 理由',
+      }
+
+      return h('div', null,
+        h(Sec, { n: '01', title: '数据库（只读）' },
+          h('div', { className: 'roost-note' },
+            '只读：能翻、能筛、能导出，没有写入口，也不能输入 SQL。'
+            + '列表里正文最多显示 3 行，点开一行看全文。',
+            tables
+              ? h('span', null, '　共 ' + (tables.list.length || 0) + ' 张表、' + (tables.total || 0) + ' 行')
+              : null),
+          /** 库切换：只有两个值，两段按钮比下拉少一次点击 */
+          h('div', { className: 'ov-filter db-lib-bar', style: { marginBottom: 4 } },
+            DBS.map((d) => h('button', {
+              key: d.key,
+              type: 'button',
+              className: 'roost-btn' + (db === d.key ? ' roost-primary' : ''),
+              disabled: busy,
+              onClick: () => pickDb(d.key),
+            }, d.label + (tables ? `（${rowsIn(d.key)} 行）` : ''))),
+            /** 表下拉随库变；表名后面带行数，一眼能看出哪张有数据 */
+            inDb.length
+              ? h(Dropdown, {
+                  className: 'roost-input', value: table, disabled: busy,
+                  title: '选表', 'aria-label': '表',
+                  wrapperStyle: { width: 220, maxWidth: '100%', flex: '0 1 220' },
+                  onChange: (e) => pickTable(e?.target?.value ?? ''),
+                }, inDb.map((t) => h('option', { key: t.table, value: t.table },
+                  (TABLE_LABELS[t.table] || t.table) + '（' + t.rows + ' 行）')))
+              : null),
+          tables && tables.message ? h('div', { className: 'roost-empty' }, tables.message) : null,
+          h('div', { className: 'ov-filter db-filter-bar' },
+            h('input', {
+              className: 'roost-input ov-search', type: 'search',
+              placeholder: Q_HINT[table] || '关键词',
+              value: draft.q, onChange: setF('q'), 'aria-label': '关键词',
+            }),
+            h('input', {
+              className: 'roost-input db-date', type: 'date', value: draft.dayFrom,
+              onChange: setF('dayFrom'), 'aria-label': '起始日期', title: '起始日期（含）',
+            }),
+            h('input', {
+              className: 'roost-input db-date', type: 'date', value: draft.dayTo,
+              onChange: setF('dayTo'), 'aria-label': '结束日期', title: '结束日期（含）',
+            }),
+            h('input', {
+              className: 'roost-input db-chat-id', type: 'text', placeholder: '会话 chat_id',
+              value: draft.chatId, onChange: setF('chatId'), 'aria-label': '会话',
+            }),
+            /** `kind` 只有日记和实体有：别的表不显示这个框，免得筛出 400 */
+            data.columns.includes('kind')
+              ? h('input', {
+                  className: 'roost-input db-kind', type: 'text', placeholder: '类型 kind',
+                  value: draft.kind, onChange: setF('kind'), 'aria-label': '类型',
+                })
+              : null,
+            h('button', {
+              type: 'button', className: 'roost-btn roost-primary', disabled: busy,
+              onClick: () => {
+                setFilters(draft)
+                setOpenId('')
+                setDetail(null)
+                load(draft, 0)
+              },
+            }, '筛选'),
+            h('button', {
+              type: 'button', className: 'roost-btn', disabled: busy,
+              onClick: () => {
+                setDraft(EMPTY)
+                setFilters(EMPTY)
+                setOpenId('')
+                setDetail(null)
+                load(EMPTY, 0)
+              },
+            }, '清空'),
+            h('button', {
+              type: 'button', className: 'roost-btn', disabled: busy, onClick: exportCsv,
+            }, '导出 CSV')),
+          data.message ? h('div', { className: 'roost-empty' }, data.message) : null,
+          rows.length
+            ? h('div', {
+                style: {
+                  maxHeight: 460, overflow: 'auto',
+                  border: '1px solid var(--line-soft)', borderRadius: 8,
+                },
+              },
+                h('table', {
+                  style: {
+                    width: '100%', minWidth: tableMinWidth, tableLayout: 'fixed',
+                    borderCollapse: 'collapse', fontSize: 12,
+                  },
+                },
+                  h('colgroup', null, COLS.map((c) => {
+                    const w = dbColWidth(c.key)
+                    return h('col', { key: c.key, style: w ? { width: w } : undefined })
+                  })),
+                  h('thead', null, h('tr', null, COLS.map((c) =>
+                    h('th', { key: c.key, style: head, title: c.label }, c.label)))),
+                  h('tbody', null, rows.map((r, i) => {
+                    const isOpen = openId === r.id
+                    return [
+                      h('tr', {
+                        key: r.id,
+                        onClick: () => openRow(r.id),
+                        style: {
+                          cursor: 'pointer',
+                          /** 斑马纹用行内样式：这一页不加 CSS，免得和主题变量打架 */
+                          background: i % 2 ? 'transparent' : 'color-mix(in srgb, currentColor 4%, transparent)',
+                        },
+                      }, COLS.map((c) => {
+                        const text = textOfCell(r, c.key)
+                        /** 长文本列的 3 行 clamp 放内层 div 上，td 自身保持 table-cell 语义 */
+                        const long = dbIsLongCol(c.key)
+                        return h('td', {
+                          key: c.key, style: long ? { ...cell, overflow: 'hidden' } : cellOf(c.key),
+                          title: text ? text : undefined,
+                        }, long && text ? h('div', { style: dbLongTextStyle() }, text) : text)
+                      })),
+                      isOpen
+                        ? h('tr', { key: r.id + ':detail' },
+                            h('td', {
+                              colSpan: COLS.length,
+                              style: { ...cell, background: 'var(--roost-card-fill)', borderTop: '1px solid var(--line-soft)' },
+                            }, detailView))
+                        : null,
+                    ]
+                  }))))
+            : h('div', { className: 'roost-empty' },
+                /** 首屏还没拿到表清单时别急着说「没有记录」——那会让人以为库是空的 */
+                tables === null
+                  ? '读取中…'
+                  : (!inDb.length
+                    ? '这个库里还没有表（库可能还没建）'
+                    : (data.total ? '这一页没有记录' : '这个筛选下没有记录'))),
+          h('div', { className: 'ov-filter', style: { marginTop: 8 } },
+            h('button', {
+              type: 'button', className: 'roost-btn', disabled: busy || data.offset <= 0,
+              onClick: () => load(filters, Math.max(0, data.offset - PAGE)),
+            }, '上一页'),
+            h('button', {
+              type: 'button', className: 'roost-btn', disabled: busy || data.offset + rows.length >= data.total,
+              onClick: () => load(filters, data.offset + PAGE),
+            }, '下一页'),
+            h('span', { className: 'roost-note', style: { margin: 0 } },
+              `第 ${from}–${to} 行 / 共 ${data.total} 行`)),
+        ),
+        h('div', { className: 'roost-note' },
+          '写操作（记一条、改一条、删一条）这里一个都没有：日记与图谱的写入只走她说话那条路。'
+          + '库里没有表或打不开时，这一页只给一句提示，不影响别的页。'),
+      )
+    }
+
+    /**
      * 备份页：E4 那块从记忆页里长出一个正门。
      *
      * **导入在这里，但语义必须说死**：整包恢复只暂存到 `.restore/`、下次启动才换上。
@@ -9660,13 +11600,63 @@ export function createLegacyClient(require) {
        * 跟着 `mem` 变：本页的 `reload()` 刷的是 `/memory`，重新导入并成功换上之后
        * `mem` 会换成新对象，这里顺带重新读一次 `/backup/status`（标记由宿主的
        * 成功路径清掉，面板不负责清）。读不到就当没有——备份页本身还要能用。
+       *
+       * 同一份 `/backup/status` 里还带着恢复后的授权重置通知（authReset）、
+       * 预约中的历史回滚（rollbackPending）、快照任务（snapshotJob）与数据库
+       * 结构自检结果（schemaHealth）；缺字段的旧宿主一律当没有。
        */
       const [lastFailure, setLastFailure] = useState(null)
+      const [authReset, setAuthReset] = useState(null)
+      const [rollbackPending, setRollbackPending] = useState(null)
+      const [snapshotJob, setSnapshotJob] = useState(null)
+      const [schemaHealth, setSchemaHealth] = useState(null)
+      /** null = 还没读到（显示读取中）；[] = 确实没有快照 */
+      const [snapshots, setSnapshots] = useState(null)
+      /** 旧版 backups/*.zip 整包（不在快照回滚列表，只提示数量与恢复方式） */
+      const [legacyZips, setLegacyZips] = useState(null)
+      const [snapBusy, setSnapBusy] = useState(false)
+      const [rollbackBusy, setRollbackBusy] = useState(false)
+      const [ackBusy, setAckBusy] = useState(false)
+
+      const applyStatus = (r) => {
+        if (!r || r.ok === false) return
+        setLastFailure(r.lastFailure || null)
+        setAuthReset(r.authReset || null)
+        setRollbackPending(r.rollbackPending || null)
+        setSnapshotJob(r.snapshotJob || null)
+        setSchemaHealth(r.schemaHealth || null)
+      }
+      const refreshStatus = async () => {
+        try { applyStatus(await get('/backup/status')) } catch { /* 读不到就保持旧值 */ }
+      }
+      const refreshSnapshots = async () => {
+        try {
+          const r = await get(`/backup/snapshots`)
+          if (r && r.ok !== false && Array.isArray(r.snapshots)) setSnapshots(r.snapshots)
+          else setSnapshots((prev) => (Array.isArray(prev) ? prev : []))
+          if (r && r.ok !== false) setLegacyZips(r.legacyZips && Number(r.legacyZips.count) > 0 ? r.legacyZips : null)
+          else setLegacyZips(null)
+        } catch {
+          setSnapshots((prev) => (Array.isArray(prev) ? prev : []))
+          setLegacyZips(null)
+        }
+      }
       useEffect(() => {
         let gone = false
         get('/backup/status').then((r) => {
-          if (!gone && r && r.ok !== false) setLastFailure(r.lastFailure || null)
-        })
+          if (gone || !r || r.ok === false) return
+          setLastFailure(r.lastFailure || null)
+          setAuthReset(r.authReset || null)
+          setRollbackPending(r.rollbackPending || null)
+          setSnapshotJob(r.snapshotJob || null)
+          setSchemaHealth(r.schemaHealth || null)
+        }).catch(() => { /* 读不到就当没有 */ })
+        get(`/backup/snapshots`).then((r) => {
+          if (gone) return
+          if (r && r.ok !== false && Array.isArray(r.snapshots)) setSnapshots(r.snapshots)
+          else setSnapshots([])
+          if (r && r.ok !== false) setLegacyZips(r.legacyZips && Number(r.legacyZips.count) > 0 ? r.legacyZips : null)
+        }).catch(() => { if (!gone) { setSnapshots([]); setLegacyZips(null) } })
         return () => { gone = true }
       }, [mem])
 
@@ -9683,6 +11673,10 @@ export function createLegacyClient(require) {
           if (!res.ok || r.ok === false) throw new Error(r.message || ('HTTP ' + res.status))
           toast(r.message || '已暂存，重启 DSH 后生效')
           if (r.warn) toast('⚠ ' + r.warn)
+          /** 162：旧根包（无 botId）在 per-bot 下放行但必须把 legacy 警告显出来 */
+          if (r.info?.legacy || r.info?.warn) {
+            toast('⚠ ' + (r.info.warn || '这是旧版根模式备份（不含 botId），将按当前机器人恢复；如非本意请取消 DSH_ROOST_BOT 以根模式恢复'))
+          }
           if (reload) reload()
         } catch (e) {
           toast('没成：' + e.message)
@@ -9704,6 +11698,74 @@ export function createLegacyClient(require) {
           stageBackup('/backup/import', { method: 'POST', body: f })
         }
         input.click()
+      }
+
+      /** 批 116：立即创建一份完整目录快照（失败原文照给，别用一句「失败了」盖掉） */
+      const createFullSnapshot = async () => {
+        if (snapBusy || busy) return
+        setSnapBusy(true)
+        try {
+          const r = await post(`/backup/snapshot`, {})
+          if (r?.ok === false) { toast('快照没做成：' + (r.message || '未知原因')); return }
+          toast(`已生成完整快照（${r?.files ?? 0} 个文件）`)
+          await Promise.all([refreshSnapshots(), refreshStatus()])
+          if (reload) reload()
+        } catch (e) {
+          toast('快照失败：' + e.message)
+        } finally {
+          setSnapBusy(false)
+        }
+      }
+
+      /** 批 116：预约历史回滚（重启生效）；二次确认讲清自动备份与快照不可变 */
+      const askRollbackTo = (s) => {
+        const ok = window.confirm(`回滚到「${s?.label || s?.kind || s?.id || ''}」？\n\n`
+          + '回滚前会先自动备份当前数据为一份新快照；原快照不会删除/修改。\n'
+          + '确认后只预约，下次启动 DSH 后才生效；生效前可以点「取消回滚」反悔。')
+        if (!ok) return
+        rollbackToSnapshot(s.id)
+      }
+      const rollbackToSnapshot = async (snapshotId) => {
+        if (!snapshotId || rollbackBusy) return
+        setRollbackBusy(true)
+        try {
+          const r = await post(`/backup/rollback`, { snapshotId })
+          if (r?.ok === false) { toast('预约回滚失败：' + (r.message || '未知原因')); return }
+          toast('已预约回滚，重启 DSH 后生效')
+          await refreshStatus()
+          if (reload) reload()
+        } catch (e) {
+          toast('预约回滚失败：' + e.message)
+        } finally {
+          setRollbackBusy(false)
+        }
+      }
+      const cancelRollbackPending = async () => {
+        if (rollbackBusy) return
+        setRollbackBusy(true)
+        try {
+          const r = await post(`/backup/rollback`, { cancel: true })
+          if (r?.ok === false) { toast('取消失败：' + (r.message || '未知原因')); return }
+          toast('已取消回滚预约')
+          await refreshStatus()
+        } catch (e) {
+          toast('取消失败：' + e.message)
+        } finally {
+          setRollbackBusy(false)
+        }
+      }
+      const ackAuthResetNotice = async () => {
+        if (ackBusy) return
+        setAckBusy(true)
+        try {
+          const r = await post(`/backup/ack-auth-reset`, {})
+          if (r?.ok === false) { toast('没清掉：' + (r.message || '未知原因')); return }
+          await refreshStatus()
+        } catch (e) {
+          toast('没清掉：' + e.message)
+        } finally {
+          setAckBusy(false)
+        }
       }
 
       /** 4.3/4.4：定时与云备份。推送结果就地展示（reason 分类给不同指引） */
@@ -9764,11 +11826,36 @@ export function createLegacyClient(require) {
                     : '已回滚到恢复前状态，可重新选择备份文件再试。')
                 + '（重新导入成功后这条提示会自动消失。）')
             : null,
+          authReset
+            ? h('div', { className: 'roost-note roost-warn-panel', style: { marginBottom: 8 } },
+                `恢复后已重置授权（${authReset.at ? shortTime(authReset.at) : '未知时间'}）：`
+                + '主人别名（ownerAliases）、权限档（permissions）、能力策略（capabilities）、'
+                + '扩展授权范围（api-clients）、人格归属（persona-ownership）。请到对应页重新确认。',
+                h('button', {
+                  type: 'button', className: 'roost-btn', style: { marginLeft: 8 },
+                  disabled: busy || ackBusy, onClick: ackAuthResetNotice,
+                }, '知道了'))
+            : null,
+          schemaHealth && schemaHealth.ok === false
+            ? h('div', { className: 'roost-note roost-warn-panel', style: { marginBottom: 8 } },
+                '恢复后的数据库结构需要检查：'
+                + (Array.isArray(schemaHealth.dbs)
+                  ? schemaHealth.dbs.filter((d) => d && d.ok === false)
+                      .map((d) => `${d.file || '数据库'}：${d.message || '结构异常'}`).join('；')
+                  : '')
+                + '。现有打开流程会自动补列；缺表/损坏请从备份或历史快照恢复，或联系维护者；'
+                + '不会自动重建空库以免掩盖数据丢失。')
+            : null,
           h('div', { className: 'roost-note', style: { marginBottom: 8 } },
             '打包配置、记忆、日记、图谱、人格等；SQLite 用一致性快照，运行中导出也安全。'
             + '⚠ 包里含 config.json（里面有密钥、端口、路径），别外传；'
             + '**导入会连旧机器的 config.json 一起带过来**（只把数据目录那段换成本机路径）。'
             + '导入只暂存到 .restore/，**重启 DSH 才换上**，现有数据不动，随时能在第 02 节反悔。'),
+          h('div', { className: 'roost-note', style: { marginBottom: 8 } },
+            'per-bot 模式（设了 DSH_ROOST_BOT=<id>）备份保存在 bots/<id>/backups/，'
+            + '只含当前机器人的每鸟状态；跨机器人恢复会被拒绝（提示切换 DSH_ROOST_BOT 或取消 env 以根模式恢复），'
+            + '旧版根模式备份（无 botId）在 per-bot 下会以 legacy 警告放行；per-bot 备份在根模式下需设对应 DSH_ROOST_BOT。'
+            + '根模式备份不再带走共享的 roost/、extensions/、deps/、tts-models/、tts-runtime/、tts-edge/（可重装）。'),
           h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' } },
             h('button', {
               type: 'button', className: 'roost-primary',
@@ -9835,15 +11922,22 @@ export function createLegacyClient(require) {
 
         h(Sec, { n: '04', title: '不会带过去的' },
           h('div', { className: 'roost-note', style: { marginBottom: 8 } },
-            '照打包规则实列。下面这些随时能重建、或者本来就不该复制出去：'),
+            '照打包与快照规则实列。下面这些随时能重建、或者本来就不该复制出去：'),
           h('div', { style: { display: 'grid', gap: 4 } }, [
-            ['backups/', '备份自身（例外：pre-retention-*.json 行级原文会带走）'],
-            ['.restore/ 与恢复标记', '整包恢复的暂存，换电脑不需要'],
+            ['backups/ · backups/snapshots/', '备份自身与历史快照（例外：pre-retention-*.json 行级原文会带走）'],
+            ['.restore/ 与恢复/回滚标记', '.restore-*、.rollback-* 暂存与状态标记，换电脑与快照都不需要'],
             ['logs/ · tmp/ · voice-cache/ · archive-cache/', '日志与缓存'],
+            ['media-cache/', '入站图片读缓存（可重建；关闭入站图片缓存后不再写入）'],
             ['secrets/', '扩展长期令牌明文，故意排除'],
-            ['.market-tmp/ · node_modules/', '安装暂存与依赖'],
-            ['.tmp · SQLite WAL/SHM · 单文件 >2GB', '临时文件与超大文件'],
+            ['onnx-runtime/ · onnx-models/ · .market-tmp/ · node_modules/', '可重装的运行时/模型、安装暂存与依赖'],
+            ['bots/ · roost/ · extensions/ · deps/ · tts-models/ · tts-runtime/ · tts-edge/',
+              'per-bot 保留目录与共享资产（可重装；根模式备份也不带走共享扩展/依赖/语音模型）'],
+            ['.tmp · SQLite WAL/SHM · 符号链接 · 单文件 >2GB', '临时文件、超大文件与链接'],
           ].map(([k, v], i) => h('div', { key: i, className: 'roost-note' }, '· ' + k + '：' + v))),
+          h('div', { className: 'roost-note', style: { marginTop: 8 } },
+            '快照与整包都只覆盖当前数据目录：per-bot 模式下共享的 extensions/、deps/、onnx-*、tts-* '
+            + '与别的机器人不带走（可重装或重建）；快照里的 SQLite（journal.sqlite / graph.sqlite）'
+            + '用 VACUUM INTO 做一致性副本，不直接复制运行中的库；恢复/回滚时旧的 -wal / -shm 会一起挪走。'),
           h('div', { className: 'roost-note', style: { marginTop: 8 } },
             '整包上限 4GB、解包总量上限 512MB（防 zip 炸弹）。往云端推是加密后的（第 05 节）。'),
         ),
@@ -9947,6 +12041,62 @@ export function createLegacyClient(require) {
                       : '')
                   : `失败：${pushResult.message}`)
             : null,
+        ),
+
+        /** 批 116：历史快照与回滚（预约 + 重启生效；回滚前自动备份当前） */
+        h(Sec, {
+          n: '06', title: '历史回滚',
+          right: h('button', {
+            type: 'button', className: 'roost-btn',
+            onClick: () => { refreshSnapshots(); refreshStatus() },
+          }, '刷新'),
+        },
+          h('div', { className: 'roost-note', style: { marginBottom: 8 } },
+            '把当前数据目录做成完整目录快照（SQLite 用 VACUUM INTO 一致副本，跳过日志/缓存/secrets 等）。'
+            + '回滚前会先自动备份当前数据为一份新快照；原快照不会删除/修改。预约后下次启动生效。'),
+          rollbackPending
+            ? h('div', { className: 'roost-note roost-warn-panel', style: { marginBottom: 8 } },
+                `有一份历史回滚等着下次启动生效（回滚到快照 ${rollbackPending.snapshotId || ''}）。`
+                + '重启前可以取消。',
+                h('button', {
+                  type: 'button', className: 'roost-btn', style: { marginLeft: 8 },
+                  disabled: busy || rollbackBusy, onClick: cancelRollbackPending,
+                }, '取消回滚'))
+            : null,
+          snapshotJob
+            ? h('div', { className: 'roost-note', style: { marginBottom: 8 } },
+                `快照进行中：${snapshotJob.done ?? 0}/${snapshotJob.total ?? 0} 个文件（${snapshotJob.kind || 'manual'}）。`)
+            : null,
+          h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 8 } },
+            h('button', {
+              type: 'button', className: 'roost-primary',
+              disabled: busy || snapBusy || !!pending || !!rollbackPending || !!snapshotJob,
+              onClick: createFullSnapshot,
+            }, snapBusy ? '备份中…' : '立即完整备份'),
+            h('span', { className: 'roost-note', style: { margin: 0 } },
+              '完整目录快照存在本机 backups/snapshots/，不打包、不推送。')),
+          legacyZips && Number(legacyZips.count) > 0
+            ? h('div', { className: 'roost-note roost-warn-panel', style: { marginBottom: 8 } },
+                `另有 ${legacyZips.count} 份旧版整包备份（backups/*.zip），不在快照回滚列表；如需恢复请用第 01 节的「导入备份（zip）」，或第 03 节该份整包的「用它恢复」。`)
+            : null,
+          snapshots === null
+            ? h('div', { className: 'roost-empty' }, '读取历史快照…')
+            : snapshots.length
+              ? h('div', { style: { display: 'grid', gap: 4 } },
+                  snapshots.map((s) => h('div', {
+                    key: s.id, className: 'roost-note',
+                    style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', margin: 0 },
+                  },
+                    `· ${s.label || s.kind || s.id}（${s.kind || ''}） · ${shortTime(s.createdAt)} · ${s.files ?? 0} 个文件`
+                    + ` · ${((Number(s.bytes) || 0) / 1024).toFixed(1)} KB · 版本 ${s.version || '未知'} · id ${s.id}`,
+                    s.note ? `（${s.note}）` : null,
+                    h('button', {
+                      type: 'button', className: 'roost-btn danger',
+                      disabled: busy || !!pending || !!rollbackPending || rollbackBusy || !!snapshotJob,
+                      onClick: () => askRollbackTo(s),
+                    }, '回滚到此快照'))))
+              : h('div', { className: 'roost-empty' },
+                  '还没有历史快照。点「立即完整备份」创建一份，以后可以回滚到它。'),
         ),
       )
     }
@@ -10172,13 +12322,25 @@ export function createLegacyClient(require) {
 
         h(Sec, { n: '04', title: '变化记录' },
           (mood?.history || []).length
-            ? h('div', { className: 'roost-list roost-scroll', style: { maxHeight: 180 } },
+            ? h('div', { className: 'roost-list roost-scroll', style: { maxHeight: 260 } },
                 mood.history.map((x, i) =>
-                  h('div', { key: i, className: 'roost-item' },
+                  h('div', { key: x.at ? `${x.at}-${i}` : i, className: 'roost-item' },
                     h('span', { className: 'd' }, x.at ? ago(x.at) : (x.time || '')),
-                    h('span', { className: 't' }, x.reason || x.source || '—'),
+                    h('span', { className: 't' },
+                      /**
+                       * 039 · 1.7：每行「时间 · 三维 · 原因」。
+                       * 数字是内部量，这里仍翻成词（与上面三条滑块同一套读法），
+                       * 老环里那些只有 valence 的行会拿当前值兜底，不会显示成 0。
+                       */
+                      `${MOOD[0].label} ${wordOf(x.valence, MOOD[0].words, true)} · `
+                      + `${MOOD[1].label} ${wordOf(x.energy, MOOD[1].words, false)} · `
+                      + `${MOOD[2].label} ${wordOf(x.sociability, MOOD[2].words, false)}`,
+                      x.reason ? h('span', { className: 'roost-muted' }, ` · ${x.reason}`) : null,
+                    ),
                   )))
-            : h('div', { className: 'roost-empty' }, mood ? '还没有心情变化' : '读不到心情数据'),
+            : h('div', { className: 'roost-empty' }, mood ? '还没有记录' : '读不到心情数据'),
+          h('div', { className: 'roost-note', style: { marginTop: 6 } },
+            '最多留 200 条：只记被夸/被凶、有人说话（5 分钟一次）、她自己改心情；自然衰减不记。'),
           h(ConfirmLink, {
             label: '清空心情历史', confirmLabel: '确认清空（当前心情不动）',
             onConfirm: async () => {
@@ -10964,6 +13126,8 @@ export function createLegacyClient(require) {
         /** 执行区：贴一张行动单 JSON，走三级分级/硬禁区/确认队列（阶段 4） */
         h('div', { className: 'roost-note', style: { marginTop: 8 } },
           h('div', { style: { fontSize: 12, marginBottom: 4 } }, '执行行动单（贴 JSON；touch-owner 类会先排队等确认）'),
+          h('div', { className: 'roost-muted', style: { fontSize: 11, marginBottom: 4 } },
+            '旧式无快照单需写 "legacy": true；带 evidenceSnapshot 的行动单照常（216 守卫）'),
           h('textarea', {
             value: ticketDraft,
             onChange: (e) => setTicketDraft(e.target.value),
@@ -12072,6 +14236,24 @@ export function createLegacyClient(require) {
        * 「面板渲染出错」——「排障」和「上下文」两页都会中。
        */
       const ut = usageInfo?.total || {}
+      /**
+       * 088-2b：按来源（近 7 天）。`bySource` 由服务端 `usage.summary()` 给出
+       * （key 为来源枚举，可能含 `unknown` 残差）；旧服务端可能缺字段、
+       * 中间层可能给数组/非对象——一律当「无来源明细」，不能把整节打崩。
+       */
+      const bySrc = usageInfo?.bySource && typeof usageInfo.bySource === 'object' && !Array.isArray(usageInfo.bySource)
+        ? usageInfo.bySource
+        : null
+      const srcEntries = bySrc
+        ? Object.entries(bySrc)
+            .map(([key, v], i) => ({ key, v, i, billed: billedOf(v)}))
+            .sort((a, b) => (b.billed - a.billed) || (a.i - b.i))
+        : []
+      const totalBilled = Number(billedOf(ut))
+      /** 金额列只在服务端明确声明有价（priced === true）的来源存在时才出现 */
+      const srcShowCost = srcEntries.some(({ v }) => v?.cost && v.cost.priced === true)
+      const srcTh = { textAlign: 'left', padding: '4px 8px', fontWeight: 600, borderBottom: '1px solid var(--line-soft)'}
+      const srcTd = { padding: '4px 8px', borderBottom: '1px solid var(--line-soft)' }
 
       return h('div', null,
         h(Sec, { n: numbered ? '01' : null, title: '窗口占用', right: h('button', { type: 'button', className: 'roost-btn', onClick: reload }, '刷新') },
@@ -12206,6 +14388,39 @@ export function createLegacyClient(require) {
                     h(Row, { k: i === 0 ? '最多' : '' },
                       `${String(cid).slice(0, 8)} · ${v.turns} 轮 · 计费 ${Number(billedOf(v)).toLocaleString()}`),
                   ),
+                h('div', { style: { marginTop: 10 } },
+                  h('div', { className: 'roost-muted', style: { fontSize: 12, marginBottom: 4 } }, '按来源（近 7 天）'),
+                  !bySrc || Object.keys(bySrc).length === 0
+                    ? h('div', { className: 'roost-muted' }, '暂无按来源明细（旧记录未分来源）')
+                    : h('div', { style: { maxHeight: 220, overflow: 'auto', border: '1px solid var(--line-soft)', borderRadius: 8 } },
+                        h('table', { style: { width: '100%', borderCollapse: 'collapse', fontSize: 12 } },
+                          h('thead', null,
+                            h('tr', null,
+                              h('th', { style: srcTh }, '来源'),
+                              h('th', { style: srcTh }, '轮次'),
+                              h('th', { style: srcTh }, '计费 token'),
+                              h('th', { style: srcTh }, '占比'),
+                              h('th', { style: srcTh }, '命中'),
+                              srcShowCost ? h('th', { style: srcTh }, '金额') : null,
+                            ),
+                          ),
+                          h('tbody', null,
+                            srcEntries.map(({ key, v, billed }) =>
+                              h('tr', { key },
+                                h('td', { style: srcTd }, USAGE_SOURCE_LABELS[key] || key),
+                                h('td', { style: srcTd }, String(v?.turns || 0)),
+                                h('td', { style: srcTd }, Number(billed).toLocaleString()),
+                                h('td', { style: srcTd }, totalBilled > 0 ? `${(billed / totalBilled * 100).toFixed(1)}%` : '—'),
+                                h('td', { style: srcTd }, v?.cacheHit == null ? '—' : `${v.cacheHit}%`),
+                                srcShowCost
+                                  ? h('td', { style: srcTd }, v?.cost && v.cost.priced === true ? `¥${Number(v.cost.yuan || 0).toFixed(2)}` : '—')
+                                  : null,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                ),
               ),
           h('div', { className: 'roost-note' },
             '这里只统计 token，不折算金额——订阅制或免费额度下算出来的美元数不是账单。'
@@ -12396,356 +14611,139 @@ export function createLegacyClient(require) {
       )
     }
 
-    /**
-     * 首次接入向导（参考 aurabot 的 setupDone 全屏遮罩）。
-     *
-     * 新装和老用户升级都会弹：这一版移除了 ai-chat，老配置不重新接一遍就是哑的。
-     * 四步走完必须由**后端**真跑一次直连自测才允许完成（`/setup/wizard/done`），
-     * 前端点「完成」只是发个请求，不能自己宣布成功。
-     *
-     * 「暂时跳过」是给老版本 Roost 用户的逃生口：对面还没有外接协议时，
-     * 得让人进得了面板去升级，否则锁死在向导里什么都做不了。
-     */
-    const WIZ_STEPS = ['接入说明', '装好 Roost', '一键直连', '自测完成']
-
-    /** `initial*` 三个只给渲染测试注入状态用；生产不传，由 load() 拉真实值、从第 1 步开始 */
-    function SetupWizard({
-      st, toast, onDone, reload,
-      initialSetup = null, initialPair = null, initialStep = 0,
-    }) {
-      const [step, setStep] = useState(initialStep)
-      const [busy, setWizardBusy] = useState(false)
+    function PerBotPanel({ initialPerBot = null } = {}) {
       const [msg, setMsg] = useState('')
-      const [pair, setWizardPair] = useState(initialPair)
-      const [setupState, setSetupState] = useState(initialSetup)
-      const [tested, setTested] = useState(false)
-      /** 自己填的安装目录（绑定已有安装用），以及输入框展开开关 */
-      const [dirInput, setDirInput] = useState('')
-      const [dirOpen, setDirOpen] = useState(false)
-
+      /** C2 per-bot 162：本实例身份/迁移卡/回滚入口（拉 /per-bot/status） */
+      const [perBot, setPerBot] = useState(initialPerBot)
+      const [pbAction, setPbAction] = useState('')
+      const [pbConfirmText, setPbConfirmText] = useState('')
+      const [pbBusy, setPbBusy] = useState(false)
       const load = async () => {
         try {
-          const [p, s] = await Promise.all([get('/roost/pair'), get('/setup')])
-          setWizardPair(p && p.ok !== false ? p : null)
-          setSetupState(s && s.ok !== false ? s : null)
-        } catch (e) {
-          setMsg(`读状态失败：${e?.message ?? e}`)
+          const pb = await get('/per-bot/status')
+          if (!pb || pb.ok === false) throw new Error(pb?.message || '无法读取机器人数据状态')
+          setPerBot(pb)
+        } catch (error) {
+          setMsg(error.message)
+          setPerBot(null)
         }
       }
-      useEffect(() => { load() }, [])
-
-      const call = async (path, body) => {
-        setWizardBusy(true)
+      useEffect(() => { void load() }, [])
+      const doPerBotRequest = async (kind) => {
+        const confirmWord = kind === 'migrate' ? 'MIGRATE' : 'ROLLBACK'
+        if (pbConfirmText.trim() !== confirmWord) {
+          setMsg(`✗ 请先输入 ${confirmWord} 确认`)
+          return
+        }
+        setPbBusy(true)
         setMsg('')
         try {
-          const r = await post(path, body || {})
-          await load()
-          return r
+          const r = await post(kind === 'migrate' ? '/per-bot/migrate' : '/per-bot/rollback', { confirm: confirmWord })
+          if (r?.ok === false) {
+            setMsg(`✗ ${r.message || '没登记上'}`)
+          } else {
+            setMsg(`✓ ${r?.message || '已登记，重启桌面版 后生效'}`)
+            setPbAction('')
+            setPbConfirmText('')
+            await load()
+          }
         } catch (e) {
           setMsg(`✗ ${e?.message ?? e}`)
-          return { ok: false, message: e?.message ?? String(e) }
         } finally {
-          setWizardBusy(false)
+          setPbBusy(false)
         }
       }
 
-      const doEnable = async () => {
-        const r = await call('/roost/pair/enable', {})
-        /** 顺带装 ws 的结果：装上了就说一句，装不上也说明会走 SSE */
-        const wsNote = r?.ws
-          ? (r.ws.ok
-              ? `；${r.ws.mode === 'reuse' ? '框架已有 ws，直接复用' : '已给框架装好 ws'}`
-              : `；给框架装 ws 没成（${r.ws.message || '原因不明'}），事件走 SSE，功能一样`)
-          : ''
-        setMsg(r?.ok === false
-          ? `✗ ${r.message || '没配成'}${r.step === 'old-roost' ? '（这一步只能升级 Roost，不是网络问题）' : ''}`
-          : `✓ 已连上 ${r.url}，密钥和端口都由插件自动配好${wsNote}`)
-        setTested(false)
-      }
-
-      /**
-       * 「测试连接」。
-       *
-       * 文案分两段：**RPC 通** 与 **事件流订阅**。以前只有前者——`system.ping`
-       * 打一次就报绿，可消息走的是 `/events` / `/ws` 那条长连接，订阅没建起来
-       * 一样收不到（2026-11-13 的「向导全绿但不回话」就是这么来的）。
-       */
-      const doTest = async () => {
-        const r = await call('/roost/pair/test', {})
-        const rpc = r?.ms !== undefined ? `RPC 往返 ${r.ms}ms` : 'RPC 通'
-        if (r?.ok === false) { setTested(false); setMsg(`✗ ${r.message || '不通'}`); return }
-        /**
-         * `stream` 三态：`{ok:true}` 已订阅 / `{ok:false}` 没订阅 / `null` 这个
-         * 框架版本没有 `/health`，自检不了。**没订阅要算失败**，不然又是假绿。
-         */
-        const s = r?.stream
-        if (s && s.ok === false) {
-          setTested(false)
-          setMsg(`△ ${rpc}，但事件流没订阅上（connections=${s.connections}）——消息进不来，检查传输方式或重启插件`)
-          return
-        }
-        setTested(true)
-        setMsg(s
-          ? `✓ ${rpc}，事件流已订阅（connections=${s.connections}）`
-          : `✓ ${rpc}；这个框架版本没有 /health，事件流是否订阅无法自检`)
-      }
-
-      /**
-       * 第 2 步的四个动作。**都在本页做完，不用跳去「系统 → 接入」**——
-       * 向导的本意就是一条路走到底，中途把人支使去别的页最容易走丢。
-       *
-       * 装和绑是两件不同的事，文案必须分清：
-       *   · 一键安装：下载到默认目录（`<数据目录>/roost`），不接收路径
-       *   · 绑定已有：把 `setup.roostDir` 指向一份**已经存在**的安装
-       * 混成一句「选择安装目录」，用户会填一个空目录然后报「这个目录不像 Roost」。
-       */
-      const doInstall = async () => {
-        setMsg('正在下载安装，可能要一两分钟…')
-        const r = await call('/setup/install', {})
-        if (r?.ok === false) { setMsg(`✗ ${r.message || '装不上'}`); return }
-        setMsg(`✓ ${r.message || '装好了'}，接着点「一键启动」`);
-      }
-
-      const doStart = async () => {
-        setMsg('正在启动…')
-        const r = await call('/setup/start', {})
-        if (r?.ok === false) { setMsg(`✗ ${r.message || '起不来'}`); return }
-        setMsg(`✓ ${r.message || '已启动'}`);
-      }
-
-      const doBindDir = async () => {
-        const d = dirInput.trim();
-        if (!d) return;
-        const r = await call('/setup/dir', { dir: d });
-        if (r?.ok === false) { setMsg(`✗ ${r.message || '绑定失败'}`); return }
-        setDirOpen(false);
-        setMsg(`✓ 已绑定 ${r.dir || d}`);
-      }
-
-      const doDone = async () => {
-        const r = await call('/setup/wizard/done', {})
-        if (r?.ok === false) {
-          setMsg(`✗ ${r.message || '还没通过'}`)
-          setTested(false)
-          return
-        }
-        toast('接入完成')
-        onDone?.()
-        reload?.()
-      }
-
-      const doSkip = async () => {
-        const r = await call('/setup/wizard/skip', {})
-        if (r?.ok === false) { setMsg(`✗ ${r.message || '没跳过'}`); return }
-        toast('先跳过，概览页会一直提示')
-        onDone?.()
-        reload?.()
-      }
-
-      const upgraded = Boolean(st?.wizard?.upgraded)
-      const pairStep = pair?.step || 'no-roost'
-      const roostReady = Boolean(setupState?.installed && setupState?.running)
-      const paired = pairStep === 'ready' || pairStep === 'other-channel'
-
-      /** 链路对比：把「少了哪一层」画出来，比一段文字好懂 */
-      const chain = (items, cls) => h('div', { className: 'roost-wiz-chain ' + cls },
-        items.flatMap((it, i) => [
-          i ? h('span', { key: 'a' + i, className: 'roost-wiz-arrow' }, '→') : null,
-          h('span', {
-            key: 'n' + i,
-            className: 'roost-wiz-node ' + (it.gone ? 'gone' : it.hot ? 'hot' : ''),
-          }, it.label),
-        ]),
-      )
-      const todo = (rows) => h('div', { className: 'roost-wiz-todo' },
-        rows.map((r, i) => h('div', { key: r, className: 'roost-wiz-todo-row' },
-          h('span', { className: 'roost-wiz-todo-num' }, String(i + 1)),
-          h('span', null, r),
-        )),
-      )
-
-      const body = [
-        // 0 接入说明
-        h('div', null,
-          h('p', { className: 'roost-note' },
-            upgraded
-              ? '你从旧版升级上来了。这一版彻底移除了 ai-chat 中间层，消息改由框架外接协议直连 —— 老配置里的接入方式已经不存在，必须重新接一次，否则机器人不会回话。'
-              : '欢迎使用。机器人不直接连 QQ：Roost 框架负责官方接口，这个插件负责思考和回话，两边通过框架外接协议直连。'),
-          h('div', { style: { marginTop: 14 } },
-            h('div', { className: 'roost-note', style: { fontSize: 12 } }, upgraded ? '旧版链路（已移除）' : '旧版链路（这一版不再使用）'),
-            chain([
-              { label: 'QQ' }, { label: 'Roost 框架' },
-              { label: 'ai-chat 插件', gone: true }, { label: 'dsh-roost' }, { label: 'DSH' },
-            ], 'old'),
-            h('div', { className: 'roost-note', style: { fontSize: 12, marginTop: 10 } }, '现在'),
-            chain([
-              { label: 'QQ' }, { label: 'Roost 框架' },
-              { label: '外接协议', hot: true }, { label: 'dsh-roost' }, { label: 'DSH' },
-            ], 'now'),
-          ),
-          h('div', { className: 'roost-note', style: { marginTop: 16, fontWeight: 600 } }, '接下来三步'),
-          todo([
-            '确认 Roost 装好并启动',
-            '一键直连 —— 密钥和端口自动生成，不用手填',
-            '自测通过后完成接入',
-          ]),
-          upgraded
-            ? h('div', { className: 'roost-banner', style: { marginTop: 16 } },
-                '你的人格、记忆、日记、权限设置都会保留；这一步只重连消息通道。')
+      const perBotNote = perBot ? (() => {
+        const id = perBot.botId || ''
+        const migratedBots = Array.isArray(perBot.migratedBots) ? perBot.migratedBots : []
+        const pendingMigrate = Boolean(perBot.pendingRequest)
+        const pendingRollback = Boolean(perBot.pendingRollback)
+        return h('div', { className: 'roost-note', style: { marginTop: 16, borderTop: '1px solid var(--line-soft)', paddingTop: 12 } },
+          h('div', { style: { fontWeight: 600, marginBottom: 6 } }, '本实例身份（per-bot）'),
+          h('div', null, `当前实例：${id ? id : '根目录模式（未设 DSH_ROOST_BOT）'}`),
+          h('div', null, id
+            ? `数据布局：per-bot（bots/${id}/；备份在 bots/<id>/backups/）`
+            : '数据布局：根目录模式（备份在 backups/）'),
+          h('div', { className: 'roost-mono', style: { overflowWrap: 'anywhere' } },
+            `设置方法：DSH_ROOST_BOT=${id || '<机器人 id>'}，重启桌面版 后生效`),
+          h('div', null, perBot.migrated
+            ? '状态：已迁移到 per-bot 布局'
+            : perBot.canMigrate
+              ? '状态：根目录有旧数据，可迁移给这只鸟'
+              : (perBot.reason ? `状态：${perBot.reason}` : '状态：尚未迁移')),
+          !id
+            ? h('div', null, migratedBots.length
+                ? `注意：bots/ 下已有已迁移机器人（${migratedBots.join('、')}）；同一 root 只有一个未设 env 的根实例。`
+                : '未设 DSH_ROOST_BOT：当前以根目录模式运行；要多鸟隔离请给每个实例设不同 DSH_ROOST_BOT。')
             : null,
-        ),
-        // 1 装好 Roost：装 / 绑 / 启动都在本页做完
-        h('div', null,
-          h('p', { className: 'roost-note' }, 'Roost 是消息进出的框架。装好、启动，就这一步能全部做完。'),
-          h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 } },
-            h('div', { className: 'roost-pill' }, setupState?.installed ? `✓ 已装 v${setupState.version || '?'}` : '未安装'),
-            h('div', { className: 'roost-pill' }, setupState?.running ? '✓ 正在运行' : '未运行'),
-            h('div', { className: 'roost-pill' }, setupState?.hasCreds ? '✓ 机器人凭证' : '缺机器人凭证'),
-            h('div', { className: 'roost-pill' }, `面板端口 ${setupState?.port || '—'}`),
-          ),
-          /** 目录一行：让人知道自己装在哪、也让人能把已有安装指过来 */
-          setupState?.dir
-            ? h('div', { className: 'roost-note', style: { marginTop: 10, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
-                h('span', null, '安装位置'),
-                h('span', { className: 'roost-mono', style: { overflowWrap: 'anywhere' } }, String(setupState.dir)),
-                h('span', { style: { opacity: .7 } }, `（${setupState.dirHow || ''}）`),
-              )
+          pendingMigrate
+            ? h('div', null, '迁移请求已登记，重启桌面版 后生效（迁移前自动备份到 backups/pre-per-bot-*.zip）。')
             : null,
-          h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 } },
-            !setupState?.installed
-              ? h('button', {
-                  type: 'button', className: 'roost-primary', disabled: busy, onClick: doInstall,
-                }, busy ? '处理中…' : '一键安装 Roost')
-              : null,
-            setupState?.installed && !setupState?.running
-              ? h('button', {
-                  type: 'button', className: 'roost-primary', disabled: busy, onClick: doStart,
-                }, busy ? '处理中…' : '一键启动 Roost')
-              : null,
-            setupState?.installed && setupState?.running
-              ? h('div', { className: 'roost-pill' }, '✓ 已在运行，可以下一步了')
-              : null,
-            h('button', {
-              type: 'button', className: 'roost-btn', onClick: () => setDirOpen((v) => !v),
-            }, dirOpen ? '收起' : '已经装过？指定目录'),
-            setupState?.webui
-              ? h('button', {
-                  type: 'button', className: 'roost-btn',
-                  onClick: () => openRoostPanelWithFallback(setupState.webui),
-                }, '打开机器人面板')
-              : null,
-          ),
-          /** 绑定已有安装：明确说「目录里必须已经有 src/main.js」，否则用户会填空目录 */
-          dirOpen
-            ? h('div', { style: { marginTop: 10 } },
-                h('div', { className: 'roost-note', style: { marginBottom: 6 } },
-                  '指向一份**已经解压好的** Roost（目录里要能看到 src/main.js）。'
-                  + '想装到别的位置就先把包解压过去，再来这里指定。'),
-                h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } },
-                  h('input', {
-                    className: 'roost-input',
-                    placeholder: setupState?.dir || 'D:\\bots\\qq-bot-roost',
-                    value: dirInput,
-                    onChange: (e) => setDirInput(e.target.value),
-                    onKeyDown: (e) => { if (e.key === 'Enter') doBindDir() },
-                    style: { flex: 1, minWidth: 200 },
-                  }),
-                  h('button', {
-                    type: 'button', className: 'roost-btn',
-                    disabled: !dirInput.trim() || busy, onClick: doBindDir,
-                  }, '用这个目录'),
-                ),
-              )
+          pendingRollback
+            ? h('div', null, '回滚请求已登记，重启桌面版 后生效。')
             : null,
-          h('div', { className: 'roost-note', style: { marginTop: 12 } },
-            'Roost 是零依赖的 QQ 官方机器人框架：装好、填 AppID / AppSecret、启动就行。'
-            + '这一版开始它由自己的外接协议直接把消息推给本插件，不需要再装任何中间插件。'),
-          !roostReady
-            ? h('p', { className: 'roost-note', style: { marginTop: 10 } },
-                '还没检测到在跑的 Roost：点上面的「一键安装」或指定已有目录，再点「一键启动」。')
+          perBot.canMigrate && !perBot.migrated && !pendingMigrate
+            ? h('div', { style: { marginTop: 8 } },
+                h('div', null, '把现有数据迁给这只鸟：先自动备份到 backups/pre-per-bot-*.zip，只搬每鸟状态，'
+                  + '共享的 extensions/、deps/、roost/、tts-*、onnx-* 留在根；提交后重启桌面版 后生效，可回滚。'),
+                pbAction === 'migrate'
+                  ? h('div', { style: { marginTop: 6 } },
+                      h('div', null, '二次确认：输入 MIGRATE 后提交（不会在运行中搬盘）。'),
+                      h('div', { style: { display: 'flex', gap: 6, marginTop: 6, flexWrap: 'wrap' } },
+                        h('input', {
+                          className: 'roost-input', placeholder: '输入 MIGRATE', value: pbConfirmText,
+                          onChange: (e) => setPbConfirmText(e.target.value), style: { minWidth: 140 },
+                        }),
+                        h('button', {
+                          type: 'button', className: 'roost-primary',
+                          disabled: pbBusy || pbConfirmText.trim() !== 'MIGRATE',
+                          onClick: () => doPerBotRequest('migrate'),
+                        }, pbBusy ? '提交中…' : '确认迁移'),
+                        h('button', {
+                          type: 'button', className: 'roost-btn', disabled: pbBusy,
+                          onClick: () => { setPbAction(''); setPbConfirmText('') },
+                        }, '取消')))
+                    : h('button', {
+                        type: 'button', className: 'roost-btn', style: { marginTop: 4 },
+                        onClick: () => { setPbAction('migrate'); setPbConfirmText('') },
+                      }, '把现有数据迁给这只鸟…'))
             : null,
-        ),
-        // 2 一键直连
-        h('div', null,
-          h('p', { className: 'roost-note' },
-            '点下面按钮，插件会通过 Roost 自己的面板接口开启外接协议、生成密钥、读回真实端口。地址和密钥都不用手填。'),
-          h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 } },
-            h('button', {
-              type: 'button', className: 'roost-primary', disabled: busy,
-              onClick: doEnable,
-            }, busy ? '处理中…' : paired ? '重新配对一次' : '一键直连'),
-            h('button', {
-              type: 'button', className: 'roost-btn', disabled: busy,
-              onClick: doTest,
-            }, '测试连接'),
-          ),
-          h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 } },
-            h('div', { className: 'roost-pill' }, pair?.host?.enabled ? '✓ 协议已开启' : '协议未开启'),
-            h('div', { className: 'roost-pill' }, pair?.self?.tokenSet ? '✓ 密钥已保存' : '密钥未保存'),
-            h('div', { className: 'roost-pill' }, pair?.self?.url ? '✓ 已配对' : '未配对'),
-          ),
-          pair?.text
-            ? h('div', { className: 'roost-note', style: { marginTop: 10 } }, pair.text)
+          perBot.migrated && !pendingRollback
+            ? h('div', { style: { marginTop: 8 } },
+                pbAction === 'rollback'
+                  ? h('div', null,
+                      h('div', null, '二次确认：输入 ROLLBACK 后提交（把 bots/<id> 数据移回根目录，重启桌面版 后生效）。'),
+                      h('div', { style: { display: 'flex', gap: 6, marginTop: 6, flexWrap: 'wrap' } },
+                        h('input', {
+                          className: 'roost-input', placeholder: '输入 ROLLBACK', value: pbConfirmText,
+                          onChange: (e) => setPbConfirmText(e.target.value), style: { minWidth: 140 },
+                        }),
+                        h('button', {
+                          type: 'button', className: 'roost-btn',
+                          disabled: pbBusy || pbConfirmText.trim() !== 'ROLLBACK',
+                          onClick: () => doPerBotRequest('rollback'),
+                        }, pbBusy ? '提交中…' : '确认回滚迁移'),
+                        h('button', {
+                          type: 'button', className: 'roost-btn', disabled: pbBusy,
+                          onClick: () => { setPbAction(''); setPbConfirmText('') },
+                        }, '取消')))
+                  : h('button', {
+                      type: 'button', className: 'roost-btn',
+                      onClick: () => { setPbAction('rollback'); setPbConfirmText('') },
+                    }, '回滚迁移…'))
             : null,
-          pairStep === 'old-roost'
-            ? h('div', { className: 'roost-banner', style: { marginTop: 10 } },
-                'Roost 版本太老，还没有外接协议。这只能升级 Roost 解决，不是网络或端口问题。')
+        )
+      })() : !msg && h('div', { className: 'roost-note' }, '正在读取机器人数据状态…')
+      return h(Sec, { title: '机器人数据' },
+          perBot && !perBot.envSet && Array.isArray(perBot.migratedBots) && perBot.migratedBots.length
+            ? h('div', { className: 'roost-note roost-warn-panel', style: { margin: '10px 0' } },
+                `⚠ 检测到 bots/ 下已有已迁移机器人（${perBot.migratedBots.join('、')}），`
+                + '但当前未设置 DSH_ROOST_BOT：将以根目录新建默认实例。'
+                + `要访问旧数据请设置 DSH_ROOST_BOT=${perBot.migratedBots[0]} 并重启桌面版。`)
             : null,
-        ),
-        // 3 自测完成
-        h('div', null,
-          h('p', { className: 'roost-note' },
-            '最后真发一次协议调用，确认事件能收到、消息能发出去。通过后向导才算走完。'),
-          h('div', { className: 'roost-note', style: { marginTop: 8 } },
-            '「完成接入」会由服务端再自测一次，前端说了不算 —— 所以这里不会点到一半就假装配好了。'),
-          h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 } },
-            h('div', { className: 'roost-pill' }, roostReady ? '✓ Roost 在跑' : '· Roost 没在跑'),
-            h('div', { className: 'roost-pill' }, paired ? '✓ 已配对' : '· 还没配对'),
-            h('div', { className: 'roost-pill' }, tested ? '✓ 自测通过' : '· 自测未通过'),
-          ),
-          h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 } },
-            h('button', {
-              type: 'button', className: 'roost-btn', disabled: busy, onClick: doTest,
-            }, '再测一次'),
-            h('button', {
-              type: 'button', className: 'roost-primary', disabled: busy, onClick: doDone,
-            }, '完成接入'),
-          ),
-          tested ? h('div', { className: 'roost-note', style: { marginTop: 10 } }, '✓ 自测通过，可以点「完成接入」了。') : null,
-        ),
-      ][step]
-
-      return h('div', { className: 'roost-wizard', role: 'dialog', 'aria-label': '首次接入向导' },
-        h('div', { className: 'roost-wizard-card' },
-          h('div', { style: { display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' } },
-            h('div', { className: 'roost-title-lg' }, '首次接入'),
-            h('span', { className: 'roost-note' }, `第 ${step + 1} / ${WIZ_STEPS.length} 步 · ${WIZ_STEPS[step]}`),
-          ),
-          h('div', { style: { display: 'flex', gap: 4, margin: '14px 0' } },
-            WIZ_STEPS.map((name, i) => h('button', {
-              key: name, type: 'button',
-              className: 'roost-pill' + (i === step ? ' on' : ''),
-              style: { flex: 1, cursor: i <= step ? 'pointer' : 'default', opacity: i <= step ? 1 : 0.5 },
-              onClick: () => i <= step && setStep(i),
-            }, `${i + 1} ${name}`)),
-          ),
-          h('div', { className: 'roost-wiz-body' }, body),
-          msg ? h('div', { className: 'roost-note', style: { marginTop: 10 } }, msg) : null,
-          h('div', { style: { display: 'flex', gap: 8, marginTop: 18, alignItems: 'center', flexWrap: 'wrap' } },
-            step > 0
-              ? h('button', { type: 'button', className: 'roost-btn', onClick: () => setStep(step - 1) }, '上一步')
-              : null,
-            h('div', { style: { flex: 1 } }),
-            h('button', {
-              type: 'button', className: 'roost-btn', disabled: busy, onClick: doSkip,
-            }, '暂时跳过'),
-            step < WIZ_STEPS.length - 1
-              ? h('button', {
-                  type: 'button', className: 'roost-primary', onClick: () => setStep(step + 1),
-                }, '下一步')
-              : null,
-          ),
-        ),
+        perBotNote,
+        msg && h('div', { className: 'roost-note', role: 'status' }, msg),
       )
     }
 
@@ -12779,11 +14777,45 @@ export function createLegacyClient(require) {
       'prompt:write': '写提示词', 'agent:write': '开独立会话',
       'config:write': '改配置', 'group:write': '管群', 'core:write': '接管内置功能',
       'rule:write': '加长期规则', 'groups:read': '读群清单',
+      'mood:write': '改心情',
+      'history:read': '读历史原文',
+      'subscriptions:read': '读订阅来源', 'subscriptions:write': '投递订阅播报',
       'model:write': '改模型与配额', 'host:maintenance': '动程序本体',
       'memory:purge': '彻底删记忆', 'ext:manage': '管其它扩展',
     }
     const scopeNote = (s) => (SCOPE_LABEL[s] ? `（${SCOPE_LABEL[s]}）` : '')
     const scopesText = (arr) => (arr || []).map((s) => s + scopeNote(s)).join('、')
+    /**
+     * 151 批量更新：把 results[] 拆成「L2 聚合确认」与「L3 逐条确认」两组。
+     * L3（confirm:'type-name' / skipped:'tier-confirm'）绝不并入批量授权；
+     * 没有确认详情或已成功的行两边都不进。
+     */
+    const batchConfirmRowsOf = (rows) => (Array.isArray(rows) ? rows : []).filter((x) => (
+      x && x.ok !== true && x.reason === 'needs_scope_confirm'
+      && x.skipped !== 'tier-confirm' && x.confirm !== 'type-name'
+    ))
+    const batchTierRowsOf = (rows) => (Array.isArray(rows) ? rows : []).filter((x) => (
+      x && (x.skipped === 'tier-confirm' || x.confirm === 'type-name')
+    ))
+    /** 聚合确认弹窗正文：逐项列出扩展名、所需 scope（中文名）与 risks 人话后果 */
+    const batchConfirmMessageOf = (rows) => {
+      const lines = ['以下扩展需要你确认权限后才能更新：', '']
+      for (const x of rows || []) {
+        const name = x?.name || x?.id || ''
+        const tierNote = x?.tierLabel ? ` · 权限 ${x?.tier || ''} ${x.tierLabel}`.trim() : ''
+        lines.push(`· ${name}（${x?.id || ''}）${tierNote}`)
+        const sc = Array.isArray(x?.scopes) ? x.scopes : []
+        lines.push(`  申请权限：${sc.length ? scopesText(sc) : '（见下方后果说明）'}`)
+        const risks = Array.isArray(x?.risks) ? x.risks : []
+        if (risks.length) {
+          lines.push('  可能后果：')
+          for (const r of risks) lines.push(`    · ${typeof r === 'string' ? r : (r?.text || '')}`)
+        }
+        lines.push('')
+      }
+      lines.push('确认后将一次性授予上述权限并更新这些扩展；取消不会授予任何权限。')
+      return lines.join('\n')
+    }
     /** ext-tier.js 给的是语义色名，映射到面板现有的主题变量，亮/暗主题都看得清 */
     const tierColorOf = (c) => ({
       green: 'var(--good, #16a34a)', blue: 'var(--accent, #3b82f6)',
@@ -13200,7 +15232,7 @@ export function createLegacyClient(require) {
        * 与撤回时限说明。这边再画一份就是两份 UI 写同一份 `config.qqTools`，
        * 谁也看不见对方改了什么——所以这里只留一行指路。
        */
-      const SAY = ['qqTools', 'closing', 'sendFile', 'chatDupSimilarity']
+      const SAY = ['qqTools', 'closing', 'sendFile', 'chatDupSimilarity', 'chatDupThreshold', 'chatDupWindowSec', 'chatDupMinLen']
       const QUEUE = ['steerInGroup', 'queueMax', 'queueMinBudgetSec']
       /**
        * 兜底：`FEATURE_HOME` 以后新增的 talk 开关如果没被上面两个清单点到名，
@@ -13233,6 +15265,113 @@ export function createLegacyClient(require) {
                 { label: '收尾与附件', ids: ['closing', 'sendFile'] },
               ],
             }),
+            /**
+             * U63 出站去重（`chat.outboundDedup`）：独立卡片，保存只写新键。
+             * 旧 `chat.dupSimilarity` 由配置层迁移清理（保存后不再落盘）。
+             */
+            (() => {
+              const dd = config?.chat?.outboundDedup || {}
+              const numOr = (v, d) => {
+                const n = Number(v)
+                return Number.isFinite(n) ? n : d
+              }
+              const cur = {
+                enabled: dd.enabled === true,
+                threshold: numOr(dd.threshold, 0.45),
+                windowSec: numOr(dd.windowSec, 600),
+                minLen: numOr(dd.minLen, 8),
+                maxCompare: numOr(dd.maxCompare, 3),
+                maxChars: numOr(dd.maxChars, 2000),
+                segmentDedupe: dd.segmentDedupe === true,
+              }
+              const saveDd = (patch) => {
+                if (!saveCfg) { toast('配置还没读到，等一下再试'); return }
+                saveCfg({ chat: { outboundDedup: { ...cur, ...patch } } })
+              }
+              return h('div', {
+                className: 'roost-note',
+                style: { marginTop: 12, paddingTop: 10, borderTop: '1px solid var(--line-soft)' },
+              },
+                h('div', { style: { fontSize: 12.5, fontWeight: 600, marginBottom: 6 } }, '出站去重（默认关）'),
+                h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12 } },
+                  h('input', {
+                    type: 'checkbox', checked: cur.enabled,
+                    disabled: !saveCfg || Boolean(busy),
+                    onChange: (e) => saveDd({ enabled: Boolean(e.target.checked) }),
+                  }), '同一段别发两遍（长回合复述抑制）'),
+                h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8, fontSize: 12 } },
+                  h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: 6 } },
+                    '阈值（0.2–0.9）',
+                    h('input', {
+                      className: 'roost-input', type: 'number', min: 0.2, max: 0.9, step: 0.05, style: { width: 70 },
+                      value: cur.threshold,
+                      disabled: !saveCfg || Boolean(busy),
+                      onChange: (e) => {
+                        const n = Number(e.target.value)
+                        if (!Number.isFinite(n)) return toast('阈值填 0.2–0.9')
+                        saveDd({ threshold: Math.min(0.9, Math.max(0.2, n)) })
+                      },
+                    }), '（推荐 0.45）')),
+                h('details', { style: { marginTop: 8 } },
+                  h('summary', { style: { fontSize: 12, cursor: 'pointer' } }, '高级：时间窗 / 最短长度 / 比较条数 / 同轮分段'),
+                  h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8, fontSize: 12 } },
+                    h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: 6 } },
+                      '时间窗',
+                      h('input', {
+                        className: 'roost-input', type: 'number', min: 0, max: 3600, style: { width: 74 },
+                        value: cur.windowSec,
+                        disabled: !saveCfg || Boolean(busy),
+                        onChange: (e) => {
+                          const n = Number(e.target.value)
+                          if (!Number.isFinite(n)) return toast('时间窗填 0–3600 秒')
+                          saveDd({ windowSec: Math.min(3600, Math.max(0, Math.round(n))) })
+                        },
+                      }), '秒（0=关）'),
+                    h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: 6 } },
+                      '最短字数',
+                      h('input', {
+                        className: 'roost-input', type: 'number', min: 1, max: 20, style: { width: 58 },
+                        value: cur.minLen,
+                        disabled: !saveCfg || Boolean(busy),
+                        onChange: (e) => {
+                          const n = Number(e.target.value)
+                          if (!Number.isFinite(n)) return toast('最短字数填 1–20')
+                          saveDd({ minLen: Math.min(20, Math.max(1, Math.round(n))) })
+                        },
+                      })),
+                    h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: 6 } },
+                      '比较条数',
+                      h('input', {
+                        className: 'roost-input', type: 'number', min: 1, max: 5, style: { width: 52 },
+                        value: cur.maxCompare,
+                        disabled: !saveCfg || Boolean(busy),
+                        onChange: (e) => {
+                          const n = Number(e.target.value)
+                          if (!Number.isFinite(n)) return toast('比较条数填 1–5')
+                          saveDd({ maxCompare: Math.min(5, Math.max(1, Math.round(n))) })
+                        },
+                      })),
+                    h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: 6 } },
+                      '最长比较',
+                      h('input', {
+                        className: 'roost-input', type: 'number', min: 200, max: 4000, step: 100, style: { width: 66 },
+                        value: cur.maxChars,
+                        disabled: !saveCfg || Boolean(busy),
+                        onChange: (e) => {
+                          const n = Number(e.target.value)
+                          if (!Number.isFinite(n)) return toast('最长比较填 200–4000')
+                          saveDd({ maxChars: Math.min(4000, Math.max(200, Math.round(n))) })
+                        },
+                      }), '字'),
+                    h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: 6 } },
+                      h('input', {
+                        type: 'checkbox', checked: cur.segmentDedupe,
+                        disabled: !saveCfg || Boolean(busy),
+                        onChange: (e) => saveDd({ segmentDedupe: Boolean(e.target.checked) }),
+                      }), '同轮分段也去重（默认关）')),
+                  h('div', { className: 'roost-muted', style: { fontSize: 11, marginTop: 6 } },
+                    '短句、URL/代码、媒体/卡片、模型标记、引用、否定/数字改口一律放行；被拦不入已发记录。')))
+            })(),
             /** 私聊「正在输入」与上游重试：后端真读，原来只能改 config.json */
             h('div', {
               className: 'roost-note',
@@ -13357,7 +15496,7 @@ export function createLegacyClient(require) {
     }
 
     function CapsTab({ caps, preview, chats, feat, retention, quota, toast, reload, quick, busy,
-      config, saveCfg, setupSt, setTab, goTab }) {
+      config, saveCfg, setupSt, setTab, goTab, toolLoader }) {
       /**
        * 工具面板是**弹窗**，不是页面上的一节。
        *
@@ -13553,6 +15692,50 @@ export function createLegacyClient(require) {
         const r = await quick('capabilities.patch', { chats: next })
         toast(r.message || (r.ok ? '改好了，下一条消息生效' : '没改成'))
         reload()
+      }
+
+      /**
+       * 171 · 工具定义折叠卡片的保存：走既有 saveCfg（/config?mode=patch），不新增路由。
+       * 数值范围与后端 normalizeChatToolLoader 一致（1..8 / 1..20 / 1..120）。
+       */
+      const saveTl = async (patch) => {
+        if (!saveCfg) {
+          toast('配置还没读到，等一下再试')
+          return
+        }
+        const cur = { ...(config?.chat?.toolLoader || {}) }
+        const next = {
+          enabled: typeof patch.enabled === 'boolean' ? patch.enabled : cur.enabled === true,
+          maxGroups: typeof patch.maxGroups === 'number' ? patch.maxGroups : Number(cur.maxGroups) || 3,
+          ttlTurns: typeof patch.ttlTurns === 'number' ? patch.ttlTurns : Number(cur.ttlTurns) || 3,
+          ttlMinutes: typeof patch.ttlMinutes === 'number' ? patch.ttlMinutes : Number(cur.ttlMinutes) || 5,
+        }
+        const r = await saveCfg({ chat: { ...(config?.chat || {}), toolLoader: next } })
+        toast(r?.ok === false ? (r.message || '没存上') : '已保存，下一条消息生效')
+        if (reload) reload()
+      }
+      /**
+       * U64 · 群管工具聚合开关：只写 `chat.groupTools.aggregate`（saveCfg 走
+       * `/config?mode=patch` 深合并，不会覆盖其它 chat 键；`legacyAlias` 不暴露，
+       * 属高级配置项、默认 false）。
+       */
+      const saveGt = async (on) => {
+        if (!saveCfg) {
+          toast('配置还没读到，等一下再试')
+          return
+        }
+        const r = await saveCfg({ chat: { groupTools: { aggregate: Boolean(on) } } })
+        toast(r?.ok === false ? (r.message || '没存上') : '已保存，下一条消息生效')
+        if (reload) reload()
+      }
+      const saveTlNum = async (key, raw, min, max) => {
+        const n = Number(String(raw ?? '').trim())
+        if (!Number.isFinite(n)) {
+          toast(`填 ${min}–${max} 的数字`)
+          return
+        }
+        const v = Math.min(max, Math.max(min, Math.round(n)))
+        await saveTl({ [key]: v })
       }
 
       /**
@@ -14004,6 +16187,86 @@ export function createLegacyClient(require) {
             }, `逐个调整${pool.length ? `（${pool.length} 个）` : ''}`),
             '按来源分组'),
         },
+          (() => {
+            const tl = config?.chat?.toolLoader || {}
+            const tlOn = tl.enabled === true
+            const tli = preview?.toolLoader || toolLoader || {}
+            const tlInfoOn = tli.enabled === true
+            const loadedGroups = Array.isArray(toolLoader?.loadedGroups) ? toolLoader.loadedGroups : []
+            const savedTokens = Number.isFinite(Number(toolLoader?.savedTokens)) ? Number(toolLoader.savedTokens) : null
+            return h('div', { className: 'cap-group' },
+              h('div', { className: 'cap-group-t' }, '工具定义折叠'),
+              h('div', { className: 'roost-note' },
+                '默认关闭。开启后只常驻 8 个工具（7 个核心工具 + roost_task，后者仅后台任务委派开关打开时注册）与 load_tools，其余 40 个宿主工具按组暂存（memory_review 在 memory-extra 组）、由模型按需调用 load_tools 加载；'
+                + '开启后需模型支持延迟工具，否则退回全量工具表。DSH 预设工具与 mcp__ 扩展工具不折叠。'),
+              h('div', { style: { display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', margin: '6px 0' } },
+                h('label', { style: { display: 'inline-flex', gap: 6, alignItems: 'center', cursor: 'pointer' } },
+                  h('input', {
+                    type: 'checkbox',
+                    checked: tlOn,
+                    disabled: busy || !saveCfg,
+                    onChange: (e) => saveTl({ enabled: Boolean(e.target.checked) }),
+                  }),
+                  tlOn ? '已开启工具定义折叠' : '开启工具定义折叠'),
+                h('span', { className: 'roost-note', style: { margin: 0, display: 'inline-flex', gap: 6, alignItems: 'center' } },
+                  '最多组数',
+                  h('input', {
+                    type: 'number', className: 'roost-input', style: { width: '72px' },
+                    defaultValue: String(tl.maxGroups ?? 3), min: '1', max: '8',
+                    disabled: busy || !saveCfg, title: '1–8，默认 3',
+                    onBlur: (e) => saveTlNum('maxGroups', e.target.value, 1, 8),
+                  }),
+                  '保留轮数',
+                  h('input', {
+                    type: 'number', className: 'roost-input', style: { width: '72px' },
+                    defaultValue: String(tl.ttlTurns ?? 3), min: '1', max: '20',
+                    disabled: busy || !saveCfg, title: '1–20，默认 3',
+                    onBlur: (e) => saveTlNum('ttlTurns', e.target.value, 1, 20),
+                  }),
+                  '保留分钟',
+                  h('input', {
+                    type: 'number', className: 'roost-input', style: { width: '72px' },
+                    defaultValue: String(tl.ttlMinutes ?? 5), min: '1', max: '120',
+                    disabled: busy || !saveCfg, title: '1–120，默认 5',
+                    onBlur: (e) => saveTlNum('ttlMinutes', e.target.value, 1, 120),
+                  }),
+                ),
+              ),
+              h('div', { className: 'roost-note', style: { margin: 0 } },
+                tlInfoOn
+                  ? `常驻 ${tli.resident} 个 · 延迟 ${tli.deferred} 个 · 当前已加载组：${loadedGroups.length ? loadedGroups.join('、') : '无'}${savedTokens != null ? ` · 估算节省 ~${savedTokens} tokens` : ''}`
+                  : (tlOn ? '已开启：常驻核心与 load_tools，其余按组加载（刷新能力页后显示计数）' : '未开启：全部工具仍按原方式常驻注册（默认行为不变）')),
+            )
+          })(),
+          (() => {
+            const gt = config?.chat?.groupTools || {}
+            const gtOn = gt.aggregate === true
+            return h('div', { className: 'cap-group' },
+              h('div', { className: 'cap-group-t' }, '群管工具聚合'),
+              h('div', { className: 'roost-note' },
+                '默认关闭：群管仍是 8 个独立工具（qq_group_info / qq_mute / qq_group_members / qq_mute_status / '
+                + 'qq_retract_other / qq_ban_all / qq_join_request / qq_group_brief）。'
+                + '开启后只注册 2 个聚合工具：qq_group（只读：info / members / mute_status / brief，'
+                + '非主人只允许 info，brief 仅主人私聊）与 qq_group_admin（主人写：mute / retract_other / ban_all / join_request，'
+                + '入群申请列表 joinAction=list 仍对非主人开放）。'
+                + '能力页工具清单与默认档位会按聚合名显示；旧配置里的旧 8 名在聚合模式下自动归一为聚合名，'
+                + '关回本开关（aggregate:false）即无损回滚。高级项 legacyAlias 默认 false（仅聚合开启时可额外挂旧名薄壳）。'),
+              h('div', { style: { display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', margin: '6px 0' } },
+                h('label', { style: { display: 'inline-flex', gap: 6, alignItems: 'center', cursor: 'pointer' } },
+                  h('input', {
+                    type: 'checkbox',
+                    checked: gtOn,
+                    disabled: busy || !saveCfg,
+                    onChange: (e) => saveGt(Boolean(e.target.checked)),
+                  }),
+                  gtOn ? '已开启群管工具聚合（qq_group + qq_group_admin）' : '开启群管工具聚合'),
+              ),
+              h('div', { className: 'roost-note', style: { margin: 0 } },
+                gtOn
+                  ? '当前聚合模式：工具清单显示 qq_group / qq_group_admin；旧 8 名不再注册（legacyAlias:true 除外）。'
+                  : '当前旧版模式：8 个独立群管工具原样注册，行为与升级前一致。'),
+            )
+          })(),
           pool.length
             ? h('div', { className: 'roost-list roost-scroll' },
                 Object.keys(groups).map((g) =>
@@ -14818,6 +17081,19 @@ export function createLegacyClient(require) {
       /** 翻聊天记录设置弹窗：和「记忆星图」同范式，关掉就卸载 */
       const [lookOpen, setLookOpen] = useState(false)
       /**
+       * 174 B3b 卡 12：最近任务摘要（只读，来自 GET /tasks）。初始 [] = 还没读到；
+       * 读失败静默落到 []，面板不因为这条可选接口崩掉。卡 12 独立于页签始终渲染，
+       * 所以组件挂载即拉一次（不跟页签切换重复请求）。
+       */
+      const [taskRows, setTaskRows] = useState([])
+      useEffect(() => {
+        let alive = true
+        get('/tasks').then((r) => {
+          if (alive) setTaskRows(Array.isArray(r?.rows) ? r.rows.slice(0, 5) : [])
+        }).catch(() => { if (alive) setTaskRows([]) })
+        return () => { alive = false }
+      }, [])
+      /**
        * 选中的群。**提到 hooks 之前**：下面的「临时安静」要按这个群拉状态，
        * 而 hooks 不能写在 `if (!config) return` 之后。
        */
@@ -14964,6 +17240,8 @@ export function createLegacyClient(require) {
       const setMerge = (k, v) => put({ roostHost: { merge: { [k]: v } } })
       const setChat = (k, v) => put({ chat: { [k]: v } })
       const setLongTask = (k, v) => put({ chat: { longTask: { ...(chat.longTask || {}), [k]: v } } })
+      /** 174 B3b 卡 10b：后台任务执行细节，深合并写回 chat.subagent 的单个键 */
+      const setSubagent = (k, v) => put({ chat: { subagent: { ...(chat.subagent || {}), [k]: v } } })
       const setGroup = (k, v) => put({ group: { [k]: v } })
 
       /**
@@ -15788,6 +18066,40 @@ export function createLegacyClient(require) {
             '看不到变化就点一下刷新；改了设置后，下一句消息才会按新规则判定。'),
         ),
         ),
+        /**
+         * 12（174 B3b）：后台任务。总开关在能力页（`chatSubagent`），这里调它的执行细节。
+         * 编号沿用本页跨页签全局连续（既有 01–11：all 01–09 / single 10 / decisions 11），
+         * 不改既有卡编号，故新卡为 12 并排在卡 11 之后；独立于页签始终可见（全局设置）。
+         * keepReadOnly 保留为配置项但不暴露面板（安全边界，不给面板开本机只读工具）。
+         */
+        h(GCard, {
+          n: '12', title: '后台任务',
+          desc: '把多步/本机任务交给后台子会话执行：主会话只聊天、派活与验收，宿主不支持时自动降级并提示一次。总开关（后台任务委派）在能力页；这里调的是它打开后的执行细节。',
+        },
+          h(GRow, { label: '强制委派（主会话不用本机工具）', hint: '打开后，委派可用时主会话只留 QQ / 记忆 / 任务工具，本机工具交给后台子会话；关掉则主会话保留本机工具但仍可派活' },
+            h(Switch, {
+              on: chat.subagent?.forceDelegate === true, label: '强制委派', disabled: busy,
+              onToggle: (v) => setSubagent('forceDelegate', v),
+            })),
+          h(GRow, { label: '任务最长执行（分钟）', hint: '后台子任务的执行时限，默认 30 分钟；1–180' },
+            h(GNum, { value: chat.subagent?.taskTimeoutMin ?? 30, min: 1, max: 180, unit: '分钟', disabled: busy,
+              onSave: (v) => setSubagent('taskTimeoutMin', Math.round(v)) })),
+          h(GRow, { label: '同时最多任务', hint: '全局在跑的后台任务上限，默认 6；1–12' },
+            h(GNum, { value: chat.subagent?.maxActive ?? 6, min: 1, max: 12, unit: '个', disabled: busy,
+              onSave: (v) => setSubagent('maxActive', Math.round(v)) })),
+          h(GRow, { label: '每人最多同时任务', hint: '同一人同一会话的在跑上限，默认 2；1–4' },
+            h(GNum, { value: chat.subagent?.maxActivePerUser ?? 2, min: 1, max: 4, unit: '个', disabled: busy,
+              onSave: (v) => setSubagent('maxActivePerUser', Math.round(v)) })),
+          h(GRow, { label: '群聊也允许委派（默认关，有本机命令风险）', hint: '默认只有主人私聊能派活；打开后群主也能在群里派，群成员仍不可用' },
+            h(Switch, {
+              on: chat.subagent?.allowInGroup === true, label: '群聊也允许', disabled: busy,
+              onToggle: (v) => setSubagent('allowInGroup', v),
+            })),
+          h('div', { className: 'roost-g-note' },
+            '总开关在能力页（后台任务委派）；这里的改动下一轮生效。'
+            + '宿主不支持子智能体时自动降级为本机处理并一次性提示。'
+            + `最近 5 条任务（只读摘要）：${taskRows.length ? taskRows.map((t) => `${String(t.id || '').slice(-6)} ${t.state || ''}`).join('、') : '暂无'}`),
+        ),
         pageTab === 'people'
           ? h(MemberFilterCard, { config, saveCfg: groupScope ? (patch) => put(patch, false) : saveCfg, toast, chats })
           : null,
@@ -16124,7 +18436,7 @@ export function createLegacyClient(require) {
                         : `上限 ${st.quota.limits?.dm ?? 2} 条/天·用户`,
                     }, h('code', null, String(v))))
                   })())
-              : h('p', { className: 'roost-note' }, '框架未提供 quota.get（需要带该方法的框架版本）'),
+              : h('p', { className: 'roost-note' }, '暂时无法读取配额'),
             h('p', { className: 'roost-note', style: { marginTop: 12 } },
               '投递：频道消息可能进审核（304023 / 304024 → 状态「审核中」，结果由 '
               + 'MESSAGE_AUDIT_PASS / REJECT 事件回来）。关掉总开关只影响事件是否进这边，'
@@ -16520,7 +18832,7 @@ export function createLegacyClient(require) {
               : h('p', { className: 'roost-note' },
                   readOnly
                     ? '本段没有只读方法，取消「只看只读」再看看。'
-                    : '本段没有方法。检查外接协议是否连上、框架版本是否带 qq.methods.group。'),
+                    : '没有可用操作，请确认机器人已连接。'),
             cur
               ? h('div', null,
                   chList.length
@@ -18128,7 +20440,7 @@ export function createLegacyClient(require) {
                 )),
               )
             : h('div', { className: 'roost-note' },
-                muteSt && muteSt.ok ? '现在没有人在禁言名单里。' : '读不到禁言名单（框架版本较旧或接口未返回）。'),
+                muteSt && muteSt.ok ? '现在没有人在禁言名单里。' : '暂时无法读取禁言名单。'),
           targetLine,
           h('textarea', {
             value: targets,
@@ -18317,7 +20629,7 @@ export function createLegacyClient(require) {
               : !stg.ok
                 ? h('div', { className: 'roost-note' },
                     stg.reason === 'need_framework'
-                      ? '框架版本较旧，缺这条出口；升级框架后可用。'
+                      ? '当前桌面版不支持该操作。'
                       : (stg.message || '读不到策略'))
                 : !strategies.length
                   ? h('div', { className: 'roost-empty' }, '还没有关联这个群的策略。')
@@ -19085,6 +21397,17 @@ export function createLegacyClient(require) {
         + '这是唯一「原样保留」的段——写什么存什么，不会被裁剪掉。日常在「主动搭话」和「自驱引擎」页点，这里只给手改'],
       ['memory', '记忆', '日记寿命、注入条数、多少轮全量重注、记忆工具开关'],
       ['security', '安全防护', 'dangerousConfirm：删根目录/格式化/关机/下载后执行这类命令先在 QQ 里问一句「确认」，只放一次；ssrf：出站 URL 逐 IP 校验（默认拒内网），自建服务用 allowPrivate 或 allowHosts 显式放开'],
+      /**
+       * 发送前审核配置。
+       * 052 落地面板后必须列出来，否则就是「后端有、面板改不到」的漏网段。
+       *
+       * 文案约束：这一段会被「设置页各段说明」那条正则扫到（它扫 `JSON_SECTIONS`
+       * 到 `ConfigTab` 之间的**二元数组**字面量），所以保持和其它段同一种形状。
+       */
+      ['review', '发送前审核', '发送前把正文过一遍模型：mode 三档（proofread 只改错字 / tone 再调语气 / rewrite 允许改结构）；'
+        + 'timeoutMs 单次超时；maxInputChars 超过就不送审；scopes 按 群/私聊/频道/主动 分别开关；'
+        + 'onRepeatedFailure 是连续 3 次失败后的策略（block 继续拦 / passthrough 降级直发）；'
+        + 'model 可指定审核用的模型（留空跟随默认）。日常在「审核」页点'],
       ['mood', '心情', 'effects 打开后聊天里被夸/被凶会带动心情；halfLifeHours 是回中性半衰期、baseline 是衰减落点（心情页有控件）；日常在「权限」页的高级组里点'],
       ['offpeak', '错峰', 'mode self=谷时窗口+安静期（默认）；official=官方峰时（工作日 9–12/14–18 高峰，节假日与周末全天空闲，和账单档位同一份判据）；deferHeavy 开了才把压库/过期压缩限到谷时跑；holidays 可覆盖节假日表'],
       ['usage', '用量金额', '概览的「今日花费」只折算 pricing 里有的模型（内置 DeepSeek 官方价）；键是模型名子串，值是 peak/idle 两档的 元/百万 tokens，价格会过期以官网为准'],
@@ -19092,6 +21415,10 @@ export function createLegacyClient(require) {
       ['backup', '备份', 'schedule：每天到点自动导 zip（hour 时刻、keep 留几份）；remote：先 AES-GCM 加密再推 Gitee 私有仓（推前硬校验 private）或 WebDAV，passphrase 没配拒推不推明文；maxBytes 是推送体积上限（备份页 05 有控件）'],
       ['events', '经历', 'enabled：记不记她主动做过的事（找过人、发过文件）。24 小时自动过期，只给主人私聊当素材；关着也能在「记忆」页查看和清空已有的'],
       ['profiles', '人物档案', 'enabled：要不要把对熟人的印象攒成一小段，聊天时带上。每天凌晨巩固时提炼、跨群共用，同一天里提示词不变；关着也能在「记忆」页查看和清空已有的'],
+      ['stability', '人格稳定度', '只读观测（默认开）：按锚点与当前正文/补全/档案的差异算 0~100 稳定度，不进提示词；'
+        + 'anchorAuto 首次读报告自动建 first-seen 锚点；maxEvents 事件环形上限；'
+        + 'guard.mode 三档 off/warn/clamp（批 A 只记录事件，不改任何既有写入）'],
+      ['affinity', '好感度', 'enabled：要不要记「她对每个人的好感度」（模型写 <<affinity: +3 原因>> 才动，独立 affinity.json，覆盖 200 人、超了按最久没互动淘汰）。inject：当前说话人那一轮提示词里带一行「好感 62（友善）」，关掉也照样记分。mode：判定口径（galgame 偏包容 / realistic 有边界 / custom 用 customPrompt 原文，空则回退 galgame）。decay：太久没互动慢慢掉分（mode linear 统一 / tiers 用 rules 分层；idleDays 多少天开始、step 每天掉多少、floor 掉到哪停住；只按整日走，重启不双扣，也不改 lastAt）。budget：全库总分上限，到顶后正向拒、负向照常（maxTotal 至少有「人数×10」的下限）。levels：九档可改，非法整份回退内置。initial/ownerInitial 是普通人/主人首次的起始分，min/max 是区间（越界在落盘前截断），upMin~downMax 是给模型的建议幅度，maxStep 是单条标签上限（解析层另有写死 ±15 的硬上限）。面板在「人物」页；衰减与档位的细项在设置页 05 高级配置'],
       ['compact', '上下文压缩', '自动换会话（默认关，日常交给引擎摘要）、开场带几条原话'],
       ['awake', '主动说话', '清醒时段、机会分门槛、群白名单（开着时 speakUp.prompt 会当额外要求一起给）'],
       ['wakeup', '互动召回', 'enabled 默认关。官方口径：用户主动说过话之后 30 天内，当天 / 1–3 天 / 3–7 天 / 7–30 天四个窗口各 1 条（共 4 条），超 30 天没额度；idleHours 是「多久没说话才召回」的额外门槛，默认 72 小时所以实际只命中后两档。和 speakUp 是两本账'],
@@ -19117,7 +21444,7 @@ export function createLegacyClient(require) {
         + 'disabled 按英文命令名单条关（model / silent / reset…），中文别名跟着主名一起关。改完要重连一次才重新上报'],
       ['model', '模型', '三层回退：byChat[chatId] > byKind.c2c / byKind.group > default > DSH 全局默认模型。'
         + 'default 是「所有聊天都用它」（面板「聊天用的模型」那张卡）。'
-        + 'effort 是全局思考强度（low / high / max，空 = 不传）：哪一级显式写了 reasoningEffort 就以它为准。'
+        + 'effort 是全局思考强度（off / minimal / low / medium / high / xhigh / max，空 = 不传）：哪一级显式写了 reasoningEffort 就以它为准。'
         + '真正下传前会先问 DSH 这个模型支持哪几档，不支持就不传，避免整轮直接报错'],
       ['persona', '人格', '当前用哪个人格、按群指定；换人格去「人格」页点「用这个」'
         + '（name / text 是 0.10.0 之前的旧字段，只在人格文件读不出正文时才兜底）'],
@@ -19170,404 +21497,17 @@ export function createLegacyClient(require) {
       ['workspace', '工作区', '机器人会话挂哪个工作区：dir 留空单开、__default__ 用默认'],
       ['server', '服务', '端口与密钥'],
       ['tts', '语音合成', '默认关闭；在「语音」页的「语音合成」卡里改（也可以在这里手改）'],
-      ['setup', '接入', '装在哪、用哪种接入方式；webuiPublicUrl 是面板对外的站点根（手机/反代用），只放链接不带 key'],
-      ['update', '更新源', 'npm 源（registry）。留空跟随 pnpm 配置的源（国内常是镜像，同步有延迟）；'
-        + '版本检查会同时问官方源、取较新者，装包仍优先走你配的源'],
+      ['setup', '接入', '机器人连接与访问设置'],
       ['extensions', '用户扩展', 'enabled：扩展说明要不要进 QQ 会话提示词。关着时清单还在、/v1 与已发令牌照常，只是不挂 usage section'],
-    ]
-
-    /**
-     * 更新块（设置页最上面）。
-     *
-     * 放在设置页顶部而不是单开一个侧边栏入口，是主人的决定：更新是低频动作，
-     * 为它多占一行侧边栏不划算；而设置页是"改这台机器"的地方，更新本来就属于这里。
-     *
-     * 两块东西各自独立：
-     *   · **本体**——走 DSH 的 pluginManager 装 npm 包，装完要重启 DSH
-     *   · **人格库**——从仓库拉 personas/*.md，即时生效、不碰你改过的
-     * 刻意**都不自动**：本体更新会改用户的安装，人格变味比版本旧难受得多。
-     */
-    function UpdatesBlock({ toast }) {
-      const [info, setInfo] = useState(null)
-      const [repo, setRepo] = useState(null)
-      const [busy, setBusy] = useState('')
-      const [at, setAt] = useState('')
-      /** 上一次自更新的失败详情：错误码之外还有 pnpm 的分类、原文和日志路径 */
-      const [fail, setFail] = useState(null)
-      /** 「成功但版本不对」也要留一块持久提示：降级是静默的，toast 一闪就没 */
-      const [notice, setNotice] = useState(null)
-      /** 5.8 测试版通道：改完立刻重查一次，否则要等 6 小时缓存 */
-      const [channel, setChannel] = useState(() => {
-        try { return localStorage.getItem('roost.update.channel') === 'beta' ? 'beta' : 'latest' } catch { return 'latest' }
-      })
-
       /**
-       * 读检查结果。
-       *
-       * 默认只读**后台快照**（插件启动 10 秒后查一次、之后 6 小时一次），
-       * 所以进设置页不会卡在 registry 的 8 秒超时上；`force` 才是真的重查。
+       * 脚本总开关（任务 032）。日常在「扩展 → 市场」的脚本段点，
+       * 这里列出来是为了满足那条对齐断言：**后端有的配置段，设置页就要能改**。
+       * 不列的话，`scripts` 会变成「只存在于 config.json、面板改不到」的漏网段。
        */
-      const loadCheck = async (force, ch = channel) => {
-        /** 5.8：带上通道，后端据此比 latest 还是 next；force 时一并重查 */
-        const qs = `?channel=${encodeURIComponent(ch)}` + (force ? '&force=1' : '')
-        const r = await get('/update/check' + qs)
-        setInfo(r && r.ok !== false ? r : { ok: false, own: r?.own || '', error: r?.error || '查不到', canSelf: false })
-        setAt(new Date().toLocaleTimeString())
-      }
-      const loadRepo = async () => {
-        try {
-          const r = await get('/personas/repo')
-          if (r.ok !== false) setRepo(r)
-        } catch {}
-      }
-      useEffect(() => { loadCheck(false, channel); loadRepo() }, [])
-
-      const doSelf = async (fresh) => {
-        setBusy(fresh ? 'fresh' : 'self')
-        try {
-          const r = await post('/update/self', { fresh })
-          /**
-           * 失败时把**完整结果**留下来，而不只是弹一句 toast。
-           *
-           * 以前所有失败都只弹「更新失败，本地什么都没动」，用户没法定性；
-           * 现在错误码、pnpm 分类、诊断原文、日志路径都在 `r.detail` 里，
-           * 折在下面让他随时能翻出来发给别人。
-           */
-          setFail(r && r.ok === false ? r : null)
-          // 降级 / 没核对到版本：toast 一闪就没，必须留一块持久提示，
-          // 否则用户看到「已装新版」，重启后还是旧版
-          setNotice(r && r.ok && (r.downgraded || r.unverified) ? r : null)
-          toast(r.message || (r.ok ? '更新完成，重启 DSH 生效' : '没更新成'))
-          // 装完必须强刷：快照是装之前的，直接读回来还是「有新版」
-          await loadCheck(true)
-        } finally {
-          setBusy('')
-        }
-      }
-
-      const doPersonas = async () => {
-        setBusy('personas')
-        try {
-          const r = await post('/personas/sync', {})
-          if (r.skipped) toast(r.why || '这次没更新')
-          else {
-            const parts = []
-            if (r.updated?.length) parts.push(`更新 ${r.updated.length} 个`)
-            if (r.untouched?.length) parts.push(`跳过 ${r.untouched.length} 个（你改过）`)
-            if (r.failed?.length) parts.push(`失败 ${r.failed.length} 个`)
-            toast(parts.join('；') || '已经是最新的')
-          }
-          await loadRepo()
-        } finally {
-          setBusy('')
-        }
-      }
-
-      const own = info?.own ? 'v' + info.own : '—'
-      const latest = info?.latest ? 'v' + info.latest : ''
-      const pending = repo?.pending || 0
-      const managed = info?.kind === 'desktop-managed' || info?.managed === true
-      const managedMessage = String(info?.message || '').trim()
-        || '请在 Roost Desktop 的“设置 → 更新”中下载兼容内核。'
-      /** 源地址只留主机名：面板一行放不下完整 URL，用户认的也是 `registry.npmmirror.com` */
-      const hostOf = (u) => String(u || '').replace(/^https?:\/\//, '').replace(/\/+$/, '')
-
-      return h(Sec, {
-        n: '01', title: '更新',
-        right: h('div', { style: { display: 'flex', gap: 6, alignItems: 'center' } },
-          /**
-           * 5.8 测试版通道：稳定版 / 测试版（npm dist-tag `beta`）。
-           * 切换只改「比哪个版本」，不改安装方式；存 localStorage 免得每次进来都要选。
-           */
-          managed
-            ? null
-            : h(Dropdown, {
-                className: 'roost-input', title: '更新通道：稳定版（latest）/ 测试版（beta）',
-                style: { width: 'auto', padding: '2px 6px', fontSize: 11.5 },
-                value: channel,
-                onChange: (e) => {
-                  const v = e.target.value === 'beta' ? 'beta' : 'latest'
-                  setChannel(v)
-                  try { localStorage.setItem('roost.update.channel', v) } catch {}
-                  loadCheck(true, v)
-                },
-              },
-                h('option', { value: 'latest' }, '稳定版'),
-                h('option', { value: 'beta' }, '测试版 beta')),
-          h('button', { type: 'button', className: 'roost-btn', onClick: () => { loadCheck(true, channel); loadRepo() } }, '重新检查'),
-        ),
-      },
-        /* ---- 本体 ---- */
-        h('div', { className: 'roost-item' },
-          h('div', { className: 't' },
-            h('div', { style: { display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' } },
-              h('span', { style: { fontWeight: 600 } }, 'dsh-roost 本体'),
-              h('span', { className: 'roost-note', style: { margin: 0 } },
-                `当前 ${own}`
-                + (!managed && info?.pendingRestart ? ` · 已装 v${info.installed}（重启生效）` : '')
-                + (!managed && latest ? ` · 最新 ${latest}` : '')
-                + (!managed && info?.ageText ? `（${info.ageText}）` : '')),
-              !managed && info?.hasUpdate ? h(Pill, { tone: 'info' }, '有新版') : null,
-              !managed && info?.pendingRestart && !info?.hasUpdate ? h(Pill, { tone: 'ok' }, '待重启') : null,
-            ),
-            /**
-             * 三种装法要说清，不然用户点不动按钮也不知道为什么：
-             * 开发模式（符号链接）根本不该更新，会把源码链路搞断。
-             */
-            h('div', { className: 'roost-note', style: { marginTop: 2 } },
-              managed
-                ? managedMessage
-                : info?.pending
-                // 后台还没查完：不能说「已是最新」，那是在编
-                ? '后台正在检查最新版（启动后 10 秒查一次，之后每 6 小时一次）；点「重新检查」可以立刻查。'
-                : info?.kind === 'linked'
-                  // link: 装法连命令都不给（见 updateCommand 注释）：add 会把链接换成真实目录
-                  ? '开发模式（link: 装法）：自更新已禁用，下面也没有可跑的命令。更新请 git pull 后重启 DSH。'
-                  : info?.pendingRestart
-                    // 装完没重启：磁盘上已经是新版，运行中的还是旧版。这句话不写清楚，
-                    // 用户会以为"更新失败"，然后再点一次
-                    ? `新版已经装到磁盘上了，重启 DSH 就会生效（面板上的版本号要重启后才变）。`
-                    : info?.kind === 'real'
-                      /**
-                       * 真实目录但没有 `updateBundle`：面板装不了升级。
-                       * 这时候还写「装完要重启」会让人以为按钮在、只是没显示。
-                       */
-                      ? (info?.canSelf === false
-                        ? '这个 DSH 版本的插件面板只能装新包、装不了升级，请用下面那行命令（跑完重启 DSH）。'
-                        : '装完要重启 DSH 才生效。')
-                      : info?.hasManager === false
-                        ? '这个 DSH 版本没有 pluginManager，请用下面那行命令手动更新。'
-                        : (info?.error
-                          ? `查不到最新版：${info.error}——不影响试装，pnpm 会自己解析 latest。`
-                          : '')),
-            !managed && (info?.cooling || info?.coolingUnknown) && info?.hasUpdate
-              ? h('div', { className: 'roost-note', style: { color: 'var(--warn)', marginTop: 2 } },
-                  info?.cooling
-                    ? `${latest} 发布不满 24 小时（pnpm 默认不装这么新的版本，会降级），${info.coolingLeftText}。`
-                      + '点「立即安装」会先给 dsh-roost 加一条豁免再装。'
-                    : `查不到 ${latest} 的发布时间，可能仍在 pnpm 的 24 小时冷却期内。`
-                      + '点「立即安装」会加一条只对本包生效的豁免，避免静默装到旧版。')
-              : null,
-            /**
-             * 「是谁说的」要写在面板上。
-             *
-             * 用户配了镜像时，镜像滞后会让面板一直说「已是最新」——而 npm 上
-             * 明明有新版。现在版本判断取两个源里较新的那个，镜像是谁说清楚的，
-             * 免得用户以为源配错了、或者以为更新坏了。
-             */
-            !managed && info?.mirrorLag
-              ? h('div', { className: 'roost-note', style: { color: 'var(--warn)', marginTop: 2 } },
-                  `你配的源（${hostOf(info.registry)}）还停在 v${info.mirrorLatest}，`
-                  + `${latest} 目前只在官方源上。版本判断按官方算`
-                  + (info.canSelf ? '，点更新也会直接从官方装，不用先换源。' : '。'))
-              : null,
-            !managed && info?.ok !== false && info?.registry && !info?.mirrorLag
-              ? h('div', { className: 'roost-note', style: { marginTop: 2, opacity: 0.65 } },
-                  `查询源：${hostOf(info.registry)}`)
-              : null,
-          ),
-          managed ? null : h('div', { className: 'roost-acts' },
-            /**
-             * 装好待重启时给一颗**禁用**按钮，而不是什么都不显示。
-             *
-             * 按钮直接消失会让人以为"更新入口没了"；留一颗灰的，
-             * 顺带把"该做什么"写在按钮上（重启）。
-             */
-            info?.pendingRestart && !info?.hasUpdate
-              ? h('button', {
-                  type: 'button', className: 'roost-btn', disabled: true,
-                  title: '重启 DSH 之后版本号和功能才会变',
-                }, `已装 v${info.installed} · 待重启`)
-              : null,
-            info?.canSelf && info?.hasUpdate
-              ? h('button', {
-                  type: 'button', className: 'roost-primary', disabled: Boolean(busy),
-                  onClick: () => doSelf(false),
-                }, busy === 'self' ? '更新中…' : `更新到 ${latest}`)
-              : null,
-            /**
-             * 查不到最新版时的出口。
-             *
-             * `check()` 只是前置判断，装的时候 pnpm 自己会解析 latest tag。
-             * 不给这个按钮的话，registry 一超时（国内很常见）用户就彻底没辙了。
-             */
-            info?.canSelf && info?.unknownLatest
-              ? h('button', {
-                  type: 'button', className: 'roost-primary', disabled: Boolean(busy),
-                  title: '查不到版本号不影响安装：让 pnpm 自己解析 latest',
-                  onClick: () => doSelf(false),
-                }, busy === 'self' ? '更新中…' : '按 latest 试装')
-              : null,
-            info?.canSelf && info?.hasUpdate && (info?.cooling || info?.coolingUnknown)
-              ? h('button', {
-                  type: 'button', className: 'roost-btn', disabled: Boolean(busy),
-                  title: '改 pnpm-workspace.yaml 加一条只对 dsh-roost 生效的豁免，然后立刻装',
-                  onClick: () => doSelf(true),
-                }, busy === 'fresh' ? '安装中…' : '立即安装（不等 24 小时）')
-              : null,
-          ),
-        ),
-        /**
-         * 手动更新命令（兜底出口）。
-         *
-         * 三种装不了的情况（开发模式符号链接 / 没有 pluginManager /
-         * DSH 以 already-installed 拒绝重装）以前只能给一句
-         * 「去 DSH 插件管理里手动更新」——用户根本不知道要跑什么。
-         * 命令里的 profile 名是服务端从**真实安装目录**推出来的，
-         * 不是写死的 desktop（用 web / headless profile 的人不会装错地方）。
-         *
-         * 放在 `.roost-item` **外面**：那个容器是 `display:flex;align-items:baseline`，
-         * 塞进去会和标题、按钮挤成一行，命令被压到只剩几个字宽。
-         */
-        !managed && info?.command
-          ? h(info.canSelf ? 'details' : 'div', { className: 'roost-cmd' },
-              info.canSelf
-                ? h('summary', null, `也可以自己在 ${info.shell} 里跑（profile: ${info.profile}）`)
-                : h('div', { className: 'roost-note', style: { flex: '1 1 100%', margin: '0 0 2px' } },
-                    `在 ${info.shell} 里跑这一行，跑完重启 DSH（profile: ${info.profile}）：`),
-              h('code', null, info.command),
-              h('button', {
-                type: 'button', className: 'roost-btn',
-                onClick: async () => {
-                  try { await navigator.clipboard.writeText(info.command); toast('命令复制好了') }
-                  catch { toast('复制失败，手动选中那行复制') }
-                },
-              }, '复制'))
-          : null,
-        /**
-         * 自更新失败的详情。
-         *
-         * toast 一闪就没了，而"为什么失败"恰恰是用户唯一的求助材料：
-         * 错误码、pnpm 的分类（网络/权限/磁盘满）、诊断原文、日志路径，
-         * 全折在这里，需要时展开抄给别人。
-         */
-        !managed && fail
-          ? h('div', { className: 'pv-warn', style: { marginTop: 8 } },
-              h('div', { style: { flex: '1 1 100%' } },
-                h('div', { style: { fontSize: 12, fontWeight: 600 } }, '这次没装上'),
-                h('div', { className: 'roost-note', style: { marginTop: 2 } }, fail.message || '没有更多信息'),
-              ),
-              (() => {
-                const d = fail.detail || {}
-                const lines = [
-                  fail.code ? `code: ${fail.code}` : '',
-                  /** 升级专用：卡在哪一步、从哪版到哪版（停在 check 说明 profile 没动） */
-                  d.step ? `step: ${d.step}` : '',
-                  (d.from || d.to) ? `version: ${d.from || '?'} → ${d.to || '?'}` : '',
-                  d.kind ? `kind: ${d.kind}${d.timedOut ? '（静默超时）' : ''}` : '',
-                  d.failedAt ? `failedAt: ${d.failedAt}` : '',
-                  d.exitCode != null ? `exitCode: ${d.exitCode}` : '',
-                  d.logPath ? `log: ${d.logPath}` : '',
-                  d.diagnostic ? `diagnostic: ${d.diagnostic}` : '',
-                  d.output ? `output: ${d.output}` : '',
-                ].filter(Boolean)
-                if (!lines.length) return null
-                return h('details', { className: 'roost-note', style: { flex: '1 1 100%', margin: 0 } },
-                  h('summary', { style: { cursor: 'pointer' } }, '技术细节（复制给别人更好排查）'),
-                  h('div', { className: 'roost-mono', style: { marginTop: 5, whiteSpace: 'pre-wrap', lineHeight: 1.6 } },
-                    lines.join('\n')),
-                )
-              })(),
-              /** 装失败时把命令一起给出来：DSH 拒绝重装 / 权限问题，唯一的出路就是手动跑一行 */
-              fail.command
-                ? h('div', { className: 'roost-cmd', style: { flex: '1 1 100%' } },
-                    h('code', null, fail.command),
-                    h('button', {
-                      type: 'button', className: 'roost-btn',
-                      onClick: async () => {
-                        try { await navigator.clipboard.writeText(fail.command); toast('命令复制好了') }
-                        catch { toast('复制失败，手动选中那行复制') }
-                      },
-                    }, '复制命令'))
-                : null,
-              h('button', { type: 'button', className: 'roost-btn', onClick: () => setFail(null) }, '知道了'),
-            )
-          : null,
-
-        /**
-         * 更新「成功」但没装到想要的版本：持久展示，别只弹 toast。
-         * pnpm 被 24h 冷却挡住时是**静默降级、不报错**，用户唯一的线索就是这块。
-         */
-        !managed && notice
-          ? h('div', { className: 'pv-warn', style: { marginTop: 8 } },
-              h('div', { style: { flex: '1 1 100%' } },
-                h('div', { style: { fontSize: 12, fontWeight: 600 } }, '装上了，但版本不对'),
-                h('div', { className: 'roost-note', style: { marginTop: 2 } }, notice.message || '没能核对到实际装到的版本'),
-              ),
-              h('button', { type: 'button', className: 'roost-btn', onClick: () => setNotice(null) }, '知道了'),
-            )
-          : null,
-
-        /* ---- 人格库 ---- */
-        h('div', { className: 'roost-item', style: { marginTop: 8 } },
-          h('div', { className: 't' },
-            h('div', { style: { display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' } },
-              h('span', { style: { fontWeight: 600 } }, '人格库'),
-              h('span', { className: 'roost-note', style: { margin: 0 } },
-                repo ? `${(repo.personas || []).length} 个` + (pending ? ` · ${pending} 个可更新` : ' · 都是最新的') : '读着…'),
-              repo?.stale ? h(Pill, { tone: 'warn' }, '缓存清单') : null,
-            ),
-            h('div', { className: 'roost-note', style: { marginTop: 2 } },
-              repo && repo.gate && repo.gate.ok === false
-                ? repo.gate.why + '，先升级本体。'
-                : '从 dsh-roost-personas 仓库拉。只覆盖没改过的，你自己改过和自建的一个不碰；即时生效不用重启。'),
-          ),
-          h('div', { className: 'roost-acts' },
-            h('button', {
-              type: 'button', className: 'roost-btn',
-              disabled: Boolean(busy) || (repo?.gate && repo.gate.ok === false),
-              onClick: doPersonas,
-            }, busy === 'personas' ? '更新中…' : (pending ? `一键更新 ${pending} 个` : '一键更新')),
-          ),
-        ),
-
-        at ? h('div', { className: 'roost-note', style: { marginTop: 6 } }, `最后检查 ${at}`) : null,
-      )
-    }
-
-    /** 交流反馈群：固定群号，一键复制 */
-    /**
-     * 更新历史。
-     *
-     * 面板原来只在**版本变过**时弹一次「这次改了什么」，看过就没了——
-     * 换机器、隔几版才回来、或者想知道某个行为是哪版改的，都没有地方翻。
-     * 这里把 notes 里的版本全列出来，默认当前版本。
-     */
-    function ChangelogBlock({ toast }) {
-      const [data, setData] = useState(null)
-      const [sel, setSel] = useState('')
-      const load = useCallback(async (v) => {
-        try {
-          const r = await get('/update/notes' + (v ? '?version=' + encodeURIComponent(v) : ''))
-          if (r) { setData(r); setSel(r.showing || r.version || '') }
-        } catch { /* 读不到就留空，别让整页崩 */ }
-      }, [])
-      useEffect(() => { load() }, [load])
-
-      const versions = data?.versions || []
-      /** 默认展开：整个面板的既定规则是「分节默认全展开，折叠不卸载功能」 */
-      return h(Sec, { n: '02', title: '更新历史' },
-        h('div', { className: 'roost-g-card' },
-          h('p', { className: 'roost-g-desc' },
-            '每一版改了什么都在这里，往回翻得到。只列有说明的版本——很早的版本可能没写。'),
-          versions.length
-            ? h(GRow, { label: '版本', hint: '新的在前' },
-              h(Dropdown, {
-                className: 'roost-g-sel', value: sel,
-                onChange: (e) => load(e.target.value),
-              },
-                versions.map((v) => h('option', { key: v, value: v },
-                  v === data?.version ? `v${v}（当前）` : `v${v}`))))
-            : h('p', { className: 'roost-note' }, '还没有更新说明。'),
-          h('pre', {
-            style: {
-              marginTop: 8, padding: '10px 12px', borderRadius: 8, whiteSpace: 'pre-wrap',
-              wordBreak: 'break-word', fontSize: 12.5, lineHeight: 1.7,
-              maxHeight: 420, overflow: 'auto', fontFamily: 'inherit',
-              background: 'var(--dsw-alias-fill-secondary, rgba(128,128,128,.12))',
-            },
-          }, data?.notes || '这一版没写说明。')))
-    }
+      ['scripts', '单文件脚本', 'enabled：脚本（一个 index.mjs，宿主 import 进来直接调）的总开关。默认开；关掉后市场不展示脚本、已装的不加载。'
+        + 'runtime / perScript / limits.*：脚本执行形态与 worker 资源上限（heartbeatMs / maxQueue 下批生效）。'
+        + '日常在「扩展 → 市场」的脚本段点，这里只给手改'],
+    ]
 
     /**
      * 问题反馈弹窗（2026-11-27）。
@@ -19927,7 +21867,7 @@ export function createLegacyClient(require) {
           h('div', { className: 'roost-help-row' },
             h('div', { className: 'l' },
               h('div', null, '清除所有数据'),
-              h('div', { className: 'v' }, '记忆 / 日志 / 图库先挪进 backups，不直接删；清框架前会先停框架')),
+              h('div', { className: 'v' }, '记忆 / 日志 / 图库 / 群印象 / 自驱与委派记录 / 后台任务记录 / 纯缓存与诊断（媒体缓存、激活诊断日志、端口租约等）等；先挪进 backups，不直接删；清框架前会先停框架')),
             btn('clear-fw', '框架', () => beginDanger('clear', 'framework')),
             btn('clear-dsh', 'dsh-roost', () => beginDanger('clear', 'dsh')),
             btn('clear-both', '两边', () => beginDanger('clear', 'both')),
@@ -20005,33 +21945,6 @@ export function createLegacyClient(require) {
         )))
     }
 
-    function FeedbackCard({ toast }) {
-      const [copied, setCopied] = useState(false)
-      /** 群号只有一份（见 `FEEDBACK_GROUP`）：以前这里和「关于」页各写了一遍 */
-      const group = FEEDBACK_GROUP
-
-      return h(Sec, { n: '03', title: '交流反馈群' },
-        h('div', { className: 'roost-note', style: { marginTop: 2 } },
-          '遇到问题、想加功能，或者只是想看看别人怎么用，都可以进群说。'),
-        h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', marginTop: 8, flexWrap: 'wrap' } },
-          h('span', { className: 'roost-code', style: { fontSize: 14, padding: '4px 8px' } }, group),
-          h('button', {
-            type: 'button', className: 'roost-btn',
-            onClick: async () => {
-              try {
-                await navigator.clipboard.writeText(group)
-                setCopied(true)
-                toast('群号已复制')
-                setTimeout(() => setCopied(false), 1500)
-              } catch {
-                toast('复制失败，手动记一下：' + group)
-              }
-            },
-          }, copied ? '已复制' : '复制群号'),
-        ),
-      )
-    }
-
     /** 工作区：当前挂在哪个目录 + 改名 / 换目录。
      * 2.7：本体挪进「首次设置」，设置页只留一行链接——
      * 工作区属于「装机时定一次」的事，跟配置全文不是一个使用频率。 */
@@ -20101,79 +22014,6 @@ export function createLegacyClient(require) {
         h('div', { className: 'roost-note', style: { marginTop: 6 } },
           `第一次创建时默认叫「${DEFAULT_WORKSPACE_TITLE}」；之后你自己改过的名字不会被覆盖。`
           + '换目录只影响之后新建的会话；已经在跑的会话仍挂在旧工作区。'),
-      )
-    }
-
-    /**
-     * 探活身份校验开关（接入页）。
-     *
-     * 这个开关**不是给普通用户用的**——它防的场景是「同一台机器上跑着两份以上
-     * 不同目录的 Roost，探活认到了另一份」，普通用户只有一份，永远碰不到。
-     * 但它的误判代价很难自查：界面上只会显示「没在跑」，用户看不出是插件
-     * 不认那份 Roost，还是 Roost 真没起来。2026-11 手机端（dsh-go / PRoot）
-     * 反馈的「面板开着却永远卡在第 2 步」就是这一类，根因是两边算出的
-     * 代码根路径形态不同（软链 / PRoot 路径视图），哈希自然不等。
-     *
-     * 所以默认关，出问题的用户能在**撞见问题的那一页**就地关掉，
-     * 而不是被指去改 JSON。开关存的是 `setup.verifyIdentity`，
-     * 后端每轮探活现读，存完立刻生效，不用重启。
-     */
-    function ProbeIdentityCard({ st, saveCfg, toast, reload }) {
-      const [busy, setBusy] = useState(false)
-      /**
-       * 乐观值：点完到 `reload()` 回来之间，开关要先动。
-       * `null` = 跟随后端；否则是用户刚点的那个值。
-       * 保存失败退回 `null`，让开关弹回真实状态，不留假象。
-       */
-      const [pending, setPending] = useState(null)
-      const on = pending === null ? Boolean(st?.verifyIdentity) : pending
-
-      const toggle = async (next) => {
-        if (!saveCfg) return toast('配置不可写，没存上')
-        setPending(next); setBusy(true)
-        try {
-          const r = await saveCfg({ setup: { verifyIdentity: next } })
-          if (r && r.ok === false) {
-            setPending(null)
-            return toast(r.message || '没存上')
-          }
-          toast(next
-            ? '已开启：探活时会核对目录，不符就当作没在跑'
-            : '已关闭：只要端口上有 Roost 应答就当它在跑')
-          if (reload) await reload()
-          setPending(null)
-        } finally {
-          setBusy(false)
-        }
-      }
-
-      return h(Sec, {
-        title: '探活身份校验',
-        right: h('span', { className: 'roost-note', style: { margin: 0 } },
-          on ? '已开启（严格）' : '默认关闭'),
-      },
-        h('div', {
-          style: { display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' },
-        },
-          h(Switch, {
-            on, disabled: busy, label: '探活身份校验',
-            title: on ? '点一下关掉（按端口判断）' : '点一下开启（核对目录）',
-            onToggle: toggle,
-          }),
-          h('span', { style: { fontSize: 12.5 } },
-            on
-              ? '核对端口上这份 Roost 是不是配置目录那份，不符就当作没在跑'
-              : '只要候选端口上有 Roost 应答，就当它在跑'),
-        ),
-        h('div', { className: 'roost-note', style: { marginTop: 8 } },
-          '只有「同一台机器上跑着两份以上 Roost」才需要开：候选端口上那份可能不是你要的那份，'
-          + '认错了会把配置、密钥、机器人列表串过去。只装一份就关着。'),
-        h('div', { className: 'roost-note', style: { marginTop: 4 } },
-          '⚠️ 手机端（dsh-go / PRoot）、或「Roost 目录」填的是软链 / 相对路径时，'
-          + '两边算出的路径形态可能不同——开了会出现「面板明明开着，这里却说没在跑」。'
-          + '碰到就关掉：关掉只影响「是不是同一份」的判断，不影响能不能连上。'),
-        h('div', { className: 'roost-note', style: { marginTop: 4 } },
-          '存完立刻生效，不用重启：它只影响上面第 2 步「启动 Roost」判「起没起来」的口径。'),
       )
     }
 
@@ -21137,7 +22977,16 @@ export function createLegacyClient(require) {
                 field('模型资源 ID（一般留空，按音色自动配）', 'volcano.resourceId', { placeholder: 'seed-tts-2.0 / seed-tts-1.0' }),
                 field('语速（0.5–2）', 'volcano.speedRatio', { type: 'number' }),
               ),
+              h('div', { style: { display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 8 } },
+                field('复刻音色 ID（可选，留空用上面的预置音色）', 'volcano.customVoiceType', { placeholder: 'S_…' }),
+                select('复刻版本', 'volcano.customResourceId', [
+                  { id: 'seed-icl-2.0', label: '2.0（默认）' },
+                  { id: 'seed-icl-1.0', label: '1.0' },
+                  { id: 'seed-icl-1.0-concurr', label: '1.0 并发版' },
+                ]),
+              ),
               h('div', { className: 'roost-note' }, '豆包音色分 1.0 / 2.0 两代模型，混用会报「音色没权限」；留空资源 ID 会按音色名自动配。'),
+              h('div', { className: 'roost-note' }, '填了复刻 ID 就优先用复刻音色，预置音色与资源 ID 忽略；清空即恢复预置。复刻是单独开通/计费的服务，Key 需有对应版本权限；旧版 AppID+AccessToken 不适用。'),
             )
           : null,
 
@@ -21730,6 +23579,9 @@ export function createLegacyClient(require) {
     function ChatMediaCard({ toast, n = '03' }) {
       const [info, setInfo] = useState(null)
       const [busy, setBusy] = useState('')
+      /** U14 残余：媒体缓存状态（只计数/容量，已脱敏）与清空中的防重标记 */
+      const [mc, setMc] = useState(null)
+      const [mcBusy, setMcBusy] = useState(false)
       /** 上限用字符串草稿：每敲一个字符就提交会把「2048→204」的中间态存进去 */
       const [cap, setCap] = useState('2048')
 
@@ -21742,8 +23594,33 @@ export function createLegacyClient(require) {
         } catch (e) {
           setInfo({ ok: false, message: String(e?.message || e) })
         }
+        try {
+          const s = await get('/media-cache/status')
+          setMc(s && typeof s === 'object' ? s : { ok: false })
+        } catch {
+          setMc({ ok: false })
+        }
       }, [])
       useEffect(() => { load() }, [load])
+
+      /** 清空媒体缓存：按钮先二次确认（ConfirmLink），确认后才 POST；loading 防重 */
+      const clearMc = async () => {
+        if (mcBusy) return
+        setMcBusy(true)
+        try {
+          const r = await post('/media-cache/clear', { confirm: true })
+          if (r?.ok) {
+            toast(`已清空媒体缓存（移除 ${Math.max(0, Number(r.removed) || 0)} 项）`)
+            await load()
+          } else {
+            toast(r?.message || '清空媒体缓存失败')
+          }
+        } catch (e) {
+          toast('清空媒体缓存失败：' + (e?.message || e))
+        } finally {
+          setMcBusy(false)
+        }
+      }
 
       const open = async (which) => {
         setBusy(which)
@@ -21810,6 +23687,25 @@ export function createLegacyClient(require) {
         ) : null,
         dirRow('框架留档目录（搜索里能按图再发）', info?.mediaDir, 'ledger-media'),
         dirRow('本插件的看图缓存', info?.dshDir, 'chat-images'),
+        info?.imageRefs && typeof info.imageRefs === 'object'
+          ? h('div', { className: 'roost-note' },
+              info.imageRefs.enabled === false
+                ? '图片引用索引：已关闭（不记录、不检索；已脱敏）'
+                : `图片引用索引：${Math.max(0, Number(info.imageRefs.entries) || 0)} 条（其中 ${Math.max(0, Number(info.imageRefs.canRebuild) || 0)} 条引用字段完整；索引仅本机保留，过期后不保证可找回；已脱敏）`)
+          : null,
+        h('div', { className: 'roost-row', style: { alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
+          h('span', { className: 'roost-note', style: { margin: 0 } },
+            !mc ? '媒体缓存：读取中…'
+              : mc.enabled === false ? '媒体缓存：已关闭'
+                : `媒体缓存：${Math.max(0, Number(mc.entries ?? mc.count) || 0)} 项 / ${(Math.max(0, Number(mc.totalBytes) || 0) / 1024 / 1024).toFixed(1)} MB（上限 ${Math.round(Math.max(0, Number(mc.maxBytes) || 0) / 1024 / 1024)} MB）`),
+          h(ConfirmLink, {
+            label: mcBusy ? '清空中…' : '清空媒体缓存',
+            confirmLabel: '确认清空媒体缓存',
+            danger: true,
+            disabled: mcBusy || !mc || mc.enabled === false || !mc.ok,
+            onConfirm: clearMc,
+          }),
+        ),
         info?.note ? h('div', { className: 'roost-note' }, info.note) : null,
         h('div', { className: 'roost-note' },
           '关掉只是不再存新图，已经存下的文件不会自动删。'),
@@ -22570,8 +24466,12 @@ export function createLegacyClient(require) {
        */
       const efforts = [
         { value: '', label: '不指定' },
+        { value: 'off', label: '关' },
+        { value: 'minimal', label: '最低' },
         { value: 'low', label: '低' },
+        { value: 'medium', label: '中' },
         { value: 'high', label: '高' },
+        { value: 'xhigh', label: '很高' },
         { value: 'max', label: '最高' },
       ]
       const noReasoning = Boolean(effCap && effCap.reasoning === null)
@@ -22608,6 +24508,16 @@ export function createLegacyClient(require) {
         if (typeof saveCfg !== 'function') return
         const r = await saveCfg({ roostHost: { compressImages: v } })
         toast(r?.ok === false ? (r.message || '没存上') : (v ? '超大图会先压缩再发' : '超大图直接跳过'))
+      }
+      /**
+       * 入站图片缓存（U14）：默认开；关掉后退回每次下载（热生效），
+       * 已缓存文件不自动删除（纯缓存，可手动删 media-cache 目录）。
+       */
+      const mediaCacheOn = config ? (config.roostHost?.mediaCache?.enabled !== false) : true
+      const setMediaCache = async (v) => {
+        if (typeof saveCfg !== 'function') return
+        const r = await saveCfg({ roostHost: { mediaCache: { enabled: v } } })
+        toast(r?.ok === false ? (r.message || '没存上') : (v ? '入站图片缓存已开' : '入站图片缓存已关（退回每次下载）'))
       }
       /** 单张上限（MB）：默认 5，1–50 之间；超出先用 ffmpeg 压到这个值以下 */
       const imageMaxMB = Number(config?.roostHost?.imageMaxMB) > 0 ? Number(config.roostHost.imageMaxMB) : 5
@@ -22678,6 +24588,14 @@ export function createLegacyClient(require) {
                   { value: 'on', label: '压缩后发' },
                   { value: 'off', label: '直接跳过' },
                 ], (v) => setCompress(v === 'on'))
+              : h('span', { className: 'roost-note', style: { margin: 0 } }, '读取配置…')),
+
+          row('入站图片缓存', '同一张图重复出现（引用 / 抓表情 / 回看）直接读本地缓存、少下一次；关闭后退回每次下载，已缓存文件不自动删除',
+            config
+              ? seg(mediaCacheOn ? 'on' : 'off', [
+                  { value: 'on', label: '开' },
+                  { value: 'off', label: '关' },
+                ], (v) => setMediaCache(v === 'on'))
               : h('span', { className: 'roost-note', style: { margin: 0 } }, '读取配置…')),
 
           row('模型', '选了就用它当所有聊天的默认；「跟随 DSH 默认」= 用你在 DSH 里平时那个',
@@ -22848,59 +24766,42 @@ export function createLegacyClient(require) {
     }
 
     /**
-     * 聊天命令（2026-11-28）：commands.enabled / disabled 原来只能在「配置全文」里手改 JSON，
-     * 现在做成开关 + 逐条勾选。清单与框架回执都来自后端只读视图，不另造数据；
-     * 保存仍走 saveCfg（整段替换），改完要重连一次才重新上报框架。
+     * 聊天指令摘要卡（U56）：逐条开关与逐条覆盖迁到独立页签「指令管理」，
+     * 设置页只留摘要 + 跳转入口。旧 `commands.enabled` / `disabled` 配置口径
+     * 与 `saveCfg` 保存路径保持兼容（后端指令页也支持改 enabled）。
      */
-    function CommandCard({ config, saveCfg, toast }) {
+    function CommandCard({ config, saveCfg, toast, setTab }) {
       const [view, setView] = useState(null)
-      const [busy, setBusy] = useState(false)
       const load = useCallback(async () => {
         const r = await get('/panel/chat-commands').catch(() => null)
-        if (r?.ok === false) return toast(r.message || '读不到命令状态')
+        if (r?.ok === false) return toast?.(r.message || '读不到命令状态')
         setView(r)
       }, [])
       useEffect(() => { load() }, [load])
 
-      const cmds = Array.isArray(view?.commands) ? view.commands : []
       const enabled = view?.enabled !== false
-      const disabled = new Set(Array.isArray(view?.disabled) ? view.disabled : [])
+      const rows = Array.isArray(view?.rows) ? view.rows : []
+      const active = rows.filter((x) => !x.effectiveDisabled).length
       const report = view?.report || null
-
-      const save = async (next) => {
-        setBusy(true)
-        try {
-          const r = await saveCfg({ commands: { enabled: next.enabled, disabled: next.disabled } })
-          if (r?.ok === false) return toast(r.message || '没存上')
-          toast('存好了；改完要重连一次才重新上报到框架')
-          await load()
-        } finally { setBusy(false) }
-      }
-      const toggleOne = (name, on) => {
-        const next = new Set(disabled)
-        if (on) next.delete(name)
-        else next.add(name)
-        save({ enabled, disabled: [...next] })
-      }
       const fmtAt = (ts) => {
         const d = new Date(Number(ts) || 0)
         return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('zh-CN')
       }
 
       return h(Sec, {
-        n: '02', title: '聊天命令',
+        n: '02', title: '聊天指令',
         right: h('button', {
-          type: 'button', className: 'roost-btn', disabled: busy,
-          onClick: () => save({ enabled: !enabled, disabled: [...disabled] }),
-        }, enabled ? '关掉' : '打开'),
+          type: 'button', className: 'roost-btn',
+          onClick: () => setTab && setTab('commands'),
+        }, '指令管理 ↗'),
       },
         h('div', { className: 'roost-note', style: { margin: 0 } },
-          '群里直接发 /model、/dstatus 这些指令。要框架 1.2.0 以上；'
-          + '改完要重连一次才重新上报到框架，中文别名跟着主名一起关。'),
+          '群里直接发 /model、/dstatus 这些指令。别名、禁用触发名、冷却与权限覆盖统一在「指令管理」页编辑；这里只显示摘要。'),
         h('div', { className: 'roost-at-status' },
           h(Pill, { tone: enabled ? 'ok' : '' }, enabled ? '已开' : '关着'),
           h(Pill, { tone: view?.support ? 'ok' : 'warn' },
             view?.support ? '框架支持命令' : '框架较旧，不支持'),
+          h(Pill, null, view ? `${active} / ${rows.length} 条可用` : '读取中…'),
           h(Pill, null, report?.at ? `上次上报 ${fmtAt(report.at)}` : '还没上报过')),
         report?.error
           ? h('div', { className: 'roost-note', style: { color: 'var(--bad)' } }, `上次上报失败：${report.error}`)
@@ -22913,19 +24814,383 @@ export function createLegacyClient(require) {
           ? h('div', { className: 'roost-note', style: { color: 'var(--bad)' } },
             '没装上：' + report.rejected.map((x) => `${x.name || x.from}（${x.reason || ''}）`).join('；'))
           : null,
-        h('div', { className: 'roost-at-rows' },
-          cmds.map((c) => h(AtRow, {
-            key: c.name,
-            label: `${view?.prefix || '/'}${c.name}`,
-            hint: `${c.desc || ''}${c.aliases?.length ? ' · ' + c.aliases.join('/') : ''}${c.ownerOnly ? ' · 仅主人' : c.admin ? ' · 管理员' : ''}`,
+      )
+    }
+
+    /** 权限 1–5 刻度中文名（0 未知·永不满足，不提供勾选） */
+    const COMMAND_AUTHORITY_LABELS = { 5: '主人', 4: '管理员', 3: '群管', 2: '助手', 1: '普通成员' }
+    const COMMAND_AUTHORITY_ALL = [1, 2, 3, 4, 5]
+
+    function commandGateLevelsOf(row) {
+      if (row?.declaredGate?.ownerOnly) return [5]
+      if (row?.declaredGate?.admin) return [4, 5]
+      return COMMAND_AUTHORITY_ALL
+    }
+
+    function splitCommandAliases(text) {
+      const out = []
+      for (const part of String(text || '').split(/[,，、\s]+/)) {
+        const v = part.trim().toLowerCase()
+        if (v && !out.includes(v)) out.push(v)
+      }
+      return out
+    }
+
+    /**
+     * 指令管理页（U56）：宿主内置指令 + 扩展 ui.commands 的别名 / 禁用触发名 /
+     * 冷却 / 0–5 权限覆盖。读 `GET /panel/chat-commands`，写 `POST /commands/save`。
+     */
+    function CommandsTab({ toast }) {
+      const [view, setView] = useState(null)
+      const [loading, setLoading] = useState(true)
+      const [err, setErr] = useState('')
+      const [notice, setNotice] = useState('')
+      const [editing, setEditing] = useState(null)
+      const [aliasesText, setAliasesText] = useState('')
+      const [disabledDraft, setDisabledDraft] = useState([])
+      const [cooldownText, setCooldownText] = useState('0')
+      const [authDraft, setAuthDraft] = useState([])
+      const [saving, setSaving] = useState(false)
+      const [draftErr, setDraftErr] = useState('')
+
+      const loadView = useCallback(async () => {
+        setLoading(true)
+        try {
+          const r = await get('/panel/chat-commands').catch(() => null)
+          if (!r || r.ok === false) {
+            setErr(r?.message || '读不到指令清单（接口没通）')
+            return
+          }
+          setView(r)
+          setErr('')
+        } finally { setLoading(false) }
+      }, [])
+      useEffect(() => { loadView() }, [loadView])
+
+      const rows = Array.isArray(view?.rows) ? view.rows : []
+      /** 198：框架命令只读视图（旧框架 available:false） */
+      const fwView = view?.frameworkCommands && typeof view.frameworkCommands === 'object' && !Array.isArray(view.frameworkCommands)
+        ? view.frameworkCommands : null
+      const fwRows = Array.isArray(fwView?.rows) ? fwView.rows : []
+      const enabled = view?.enabled !== false
+      const enabledCount = rows.filter((x) => !x.effectiveDisabled).length
+      const report = view?.report || null
+      const fmtAt = (ts) => {
+        const d = new Date(Number(ts) || 0)
+        return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('zh-CN')
+      }
+
+      const draftTriggers = editing
+        ? [editing.name, ...(editing.declaredAliases || []), ...splitCommandAliases(aliasesText)]
+            .filter((x, i, arr) => Boolean(x) && arr.indexOf(x) === i)
+        : []
+      const draftGate = editing ? commandGateLevelsOf(editing) : COMMAND_AUTHORITY_ALL
+      const initialAuthors = editing
+        ? ((Array.isArray(editing.authorities) && editing.authorities.length ? editing.authorities : draftGate)
+            .filter((x) => draftGate.includes(x)))
+        : []
+      const dirty = Boolean(editing) && (
+        splitCommandAliases(aliasesText).join(',') !== (editing.customAliases || []).join(',')
+        || JSON.stringify([...disabledDraft].sort()) !== JSON.stringify([...(editing.disabledNames || [])].sort())
+        || String(Math.round(Number(String(cooldownText).trim() || '0')) || 0) !== String(Number(editing.cooldownSec) || 0)
+        || JSON.stringify([...authDraft].sort()) !== JSON.stringify([...initialAuthors].sort())
+      )
+
+      const openEditor = (row) => {
+        setEditing(row)
+        setAliasesText((row.customAliases || []).join('，'))
+        setDisabledDraft([...(row.disabledNames || [])])
+        setCooldownText(String(Number(row.cooldownSec) || 0))
+        const allowed = commandGateLevelsOf(row)
+        const init = Array.isArray(row.authorities) && row.authorities.length ? row.authorities : allowed
+        setAuthDraft(init.filter((x) => allowed.includes(x)))
+        setDraftErr('')
+        setErr('')
+      }
+
+      const callSave = async (payload, okText) => {
+        setSaving(true)
+        setDraftErr('')
+        setErr('')
+        setNotice('')
+        try {
+          const r = await post('/commands/save', { revision: view?.revision || '', ...payload })
+          if (!r || r.ok === false) {
+            const msg = r?.message || r?.error || '保存失败'
+            if (r?.httpStatus === 409) {
+              const text = msg || '配置在别处改过了，请刷新后再试'
+              setDraftErr(text)
+              toast?.(text)
+              await loadView()
+              return false
+            }
+            if (r?.httpStatus === 404) {
+              const text = msg || '这个命令不存在了（扩展可能被卸载）'
+              setDraftErr(text)
+              toast?.(text)
+              setEditing(null)
+              await loadView()
+              return false
+            }
+            setDraftErr(msg)
+            toast?.(msg)
+            return false
+          }
+          const renamed = Array.isArray(r.report?.renamed) ? r.report.renamed : []
+          const rejected = Array.isArray(r.report?.rejected) ? r.report.rejected : []
+          const warns = []
+          if (renamed.length) warns.push('框架改了名：' + renamed.map((x) => `${x.from} → ${x.to}`).join('；'))
+          if (rejected.length) warns.push('没装上：' + rejected.map((x) => `${x.name || x.from}（${x.reason || ''}）`).join('；'))
+          setNotice(warns.join('；'))
+          toast?.(warns.length ? `已保存（${warns.join('；')}）` : (okText || '已保存'))
+          setEditing(null)
+          await loadView()
+          return true
+        } catch (e) {
+          const text = '请求失败：' + (e?.message || e)
+          setDraftErr(text)
+          toast?.(text)
+          return false
+        } finally {
+          setSaving(false)
+        }
+      }
+
+      const saveEditor = async () => {
+        if (!editing) return
+        const cdRaw = String(cooldownText).trim()
+        const cd = cdRaw === '' ? 0 : Number(cdRaw)
+        if (!Number.isFinite(cd) || cd < 0 || cd > 86400) {
+          setDraftErr('冷却秒数要在 0–86400 之间')
+          toast?.('冷却秒数要在 0–86400 之间')
+          return
+        }
+        const selected = authDraft.filter((x) => draftGate.includes(x))
+        const allAllowed = draftGate.every((x) => selected.includes(x))
+        const override = {
+          aliases: splitCommandAliases(aliasesText),
+          disabledNames: [...new Set(disabledDraft)].filter((x) => draftTriggers.includes(x)),
+          cooldownSec: Math.round(cd),
+          authorities: allAllowed ? [] : selected,
+        }
+        await callSave({ key: editing.key, override }, '已保存')
+      }
+
+      const resetEditor = async () => {
+        if (!editing) return
+        await callSave({ key: editing.key, reset: true }, '已恢复默认（删除该条覆盖）')
+      }
+
+      const toggleGlobal = async (next) => {
+        setSaving(true)
+        setErr('')
+        setNotice('')
+        try {
+          const r = await post('/commands/save', { enabled: Boolean(next), revision: view?.revision || '' })
+          if (!r || r.ok === false) {
+            const msg = r?.message || '保存失败'
+            setErr(msg)
+            toast?.(msg)
+            if (r?.httpStatus === 409) await loadView()
+            return
+          }
+          toast?.(next ? '已打开宿主指令' : '已关闭宿主指令')
+          await loadView()
+        } catch (e) {
+          const text = '请求失败：' + (e?.message || e)
+          setErr(text)
+          toast?.(text)
+        } finally {
+          setSaving(false)
+        }
+      }
+
+      const editor = editing
+        ? h(PageModal, {
+            title: `编辑指令 /${editing.name}`,
+            width: 'min(680px,100%)',
+            onClose: () => { if (!saving) setEditing(null) },
           },
-            h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12 } },
+          h('div', { className: 'roost-note' },
+            `${editing.ownerName || editing.source} · 键 ${editing.key}`),
+          draftErr
+            ? h('div', { className: 'roost-note', style: { color: 'var(--bad)', marginBottom: 6 } }, draftErr)
+            : null,
+          h(AtRow, {
+            label: '自定义别名',
+            hint: `声明别名已有 ${(editing.declaredAliases || []).length} 个，合计最多 ${view?.limits?.maxAliases || 4} 个；用逗号或空格分隔`,
+          }, h('input', {
+            className: 'roost-input', value: aliasesText, disabled: saving,
+            placeholder: '例如：选模型',
+            onChange: (e) => setAliasesText(e.target.value),
+          })),
+          h(AtRow, {
+            label: '禁用触发名',
+            hint: '勾上即禁用该触发词（主名 / 声明别名 / 自定义别名）',
+          }, h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8 } },
+            draftTriggers.length
+              ? draftTriggers.map((t) => h('label', {
+                  key: t, style: { display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12 },
+                },
+                  h('input', {
+                    type: 'checkbox', checked: disabledDraft.includes(t), disabled: saving,
+                    onChange: (e) => setDisabledDraft(e.target.checked
+                      ? [...new Set([...disabledDraft, t])]
+                      : disabledDraft.filter((x) => x !== t)),
+                  }), t === editing.name ? `${t}（主名）` : t))
+              : h('span', { className: 'roost-faint' }, '没有可禁用的触发名'))),
+          h(AtRow, {
+            label: '冷却（秒）',
+            hint: '0 = 不冷却；按「命令 + 群 + 用户」限制，重启清零；上限 86400',
+          }, h('input', {
+            className: 'roost-input', type: 'number', min: 0, max: 86400,
+            value: cooldownText, disabled: saving,
+            onChange: (e) => setCooldownText(e.target.value),
+          })),
+          h(AtRow, {
+            label: '允许的权限档',
+            hint: '只能收紧（声明门以内）；全选或不选都表示跟随命令声明门',
+          }, h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8 } },
+            draftGate.map((lv) => h('label', {
+              key: lv, style: { display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12 },
+            },
               h('input', {
-                type: 'checkbox', disabled: busy || !enabled,
-                checked: !disabled.has(c.name),
-                onChange: (e) => toggleOne(c.name, e.target.checked),
-              }), '启用'))),
-      ),
+                type: 'checkbox', checked: authDraft.includes(lv), disabled: saving,
+                onChange: (e) => setAuthDraft(e.target.checked
+                  ? [...new Set([...authDraft, lv])].sort((a, b) => a - b)
+                  : authDraft.filter((x) => x !== lv)),
+              }), `${lv} ${COMMAND_AUTHORITY_LABELS[lv] || ''}`)))),
+          dirty
+            ? h('div', { className: 'roost-note', style: { color: 'var(--warn, #b8860b)' } }, '有未保存的改动')
+            : null,
+          h('div', { style: { display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 12, flexWrap: 'wrap' } },
+            h('button', {
+              type: 'button', className: 'roost-btn', disabled: !dirty || saving,
+              onClick: () => openEditor(editing),
+            }, '还原草稿'),
+            h('button', {
+              type: 'button', className: 'roost-btn', disabled: saving,
+              onClick: resetEditor,
+            }, '恢复默认（删除覆盖）'),
+            h('button', {
+              type: 'button', className: 'roost-btn', disabled: saving,
+              onClick: () => setEditing(null),
+            }, '取消'),
+            h('button', {
+              type: 'button', className: 'roost-primary', disabled: saving,
+              onClick: saveEditor,
+            }, saving ? '保存中…' : '保存')),
+        )
+        : null
+
+      return h('div', null,
+        editor,
+        h(Sec, {
+          n: '01', title: '指令清单',
+          right: h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } },
+            h('button', {
+              type: 'button', className: 'roost-btn', disabled: loading,
+              onClick: () => loadView(),
+            }, loading ? '读取中…' : '刷新'),
+            h('button', {
+              type: 'button', className: 'roost-btn', disabled: saving || !view,
+              onClick: () => toggleGlobal(!enabled),
+            }, enabled ? '关闭宿主指令' : '打开宿主指令')),
+        },
+          h('div', { className: 'roost-note' },
+            '宿主内置指令与扩展声明的聊天指令可在此改别名、禁用触发名、冷却与权限覆盖。'
+            + '权限只能收紧（声明门仍由框架先判）；冷却按命令 + 群 + 用户计，重启清零；'
+            + '框架插件命令由框架注册，本页不可改（见下方只读说明）。'),
+          h('div', { className: 'roost-at-status' },
+            h(Pill, { tone: enabled ? 'ok' : '' }, enabled ? '宿主指令已开' : '宿主指令关着'),
+            h(Pill, { tone: view?.support ? 'ok' : 'warn' }, view?.support ? '框架支持命令' : '框架较旧，不支持'),
+            h(Pill, null, view ? `${enabledCount} / ${rows.length} 条可用` : '读取中…'),
+            h(Pill, null, report?.at ? `上次上报 ${fmtAt(report.at)}` : '还没上报过')),
+          err ? h('div', { className: 'roost-note', style: { color: 'var(--bad)' } }, err) : null,
+          notice ? h('div', { className: 'roost-note', style: { color: 'var(--warn, #b8860b)' } }, notice) : null,
+          report?.error
+            ? h('div', { className: 'roost-note', style: { color: 'var(--bad)' } }, `上次上报失败：${report.error}`)
+            : null,
+          Array.isArray(report?.renamed) && report.renamed.length
+            ? h('div', { className: 'roost-note', style: { color: 'var(--warn, #b8860b)' } },
+              '框架改了名：' + report.renamed.map((x) => `${x.from} → ${x.to}`).join('；'))
+            : null,
+          Array.isArray(report?.rejected) && report.rejected.length
+            ? h('div', { className: 'roost-note', style: { color: 'var(--bad)' } },
+              '没装上：' + report.rejected.map((x) => `${x.name || x.from}（${x.reason || ''}）`).join('；'))
+            : null,
+          h('div', { className: 'roost-list', style: { marginTop: 8 } },
+            loading && !rows.length
+              ? h('div', { className: 'roost-empty' }, '读取中…')
+              : rows.length
+                ? rows.map((row) => h('div', {
+                    key: row.key, className: 'roost-item', style: { display: 'block', padding: '10px 0' },
+                  },
+                    h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
+                      h('span', { className: 'roost-mono', style: { fontWeight: 600 } }, `${view?.prefix || '/'}${row.name}`),
+                      h(Pill, { tone: row.source === 'host' ? '' : 'ok' },
+                        row.source === 'host' ? 'DSH 内置' : `扩展 ${row.ownerName}`),
+                      row.effectiveDisabled ? h(Pill, { tone: 'bad' }, '已禁用') : null,
+                      row.hidden ? h(Pill, { tone: 'warn' }, '主名隐藏') : null,
+                      h('span', { className: 'roost-faint' },
+                        row.declaredGate?.ownerOnly ? '仅主人' : row.declaredGate?.admin ? '管理员以上' : '所有成员'),
+                      h('button', {
+                        type: 'button', className: 'roost-btn', style: { marginLeft: 'auto' },
+                        disabled: saving,
+                        onClick: () => openEditor(row),
+                      }, '编辑')),
+                    row.desc ? h('div', { className: 'd', style: { marginTop: 4 } }, row.desc) : null,
+                    h('div', { className: 'd', style: { marginTop: 4, display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' } },
+                      h('span', null, `别名：${[...(row.declaredAliases || []), ...(row.customAliases || [])].length
+                        ? [...(row.declaredAliases || []), ...(row.customAliases || [])].join('、')
+                        : '无'}`),
+                      row.disabledNames?.length ? h(Pill, { tone: 'warn' }, `禁用 ${row.disabledNames.join('、')}`) : null,
+                      Number(row.cooldownSec) > 0 ? h(Pill, null, `冷却 ${row.cooldownSec}s`) : null,
+                      h(Pill, null, `权限 ${(row.authorities || []).map((x) => COMMAND_AUTHORITY_LABELS[x] || x).join('/') || '声明门'}`)),
+                  ))
+                : h('div', { className: 'roost-empty' }, '还没有可管理的指令。')),
+          ),
+        h(Sec, { n: '02', title: '框架插件命令（只读）' },
+          h('div', { className: 'roost-note' },
+            view?.framework?.note || '框架插件命令由框架注册，本页不可改；重名由框架自动改名'),
+          fwView?.available && fwRows.length
+            ? [
+                fwView.truncated
+                  ? h('div', { className: 'roost-note', style: { marginTop: 6 } },
+                      `只读展示前 ${fwRows.length} 条（框架共 ${fwView.total ?? fwRows.length} 条）`)
+                  : null,
+                h('div', { className: 'roost-list fw-commands', style: { marginTop: 8 } },
+                  fwRows.map((fwRow) => h('div', {
+                    key: fwRow.key, className: 'roost-item', style: { display: 'block', padding: '10px 0' },
+                  },
+                    h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
+                      h('span', { className: 'roost-mono', style: { fontWeight: 600 } }, `${view?.prefix || '/'}${fwRow.name}`),
+                      h(Pill, { tone: fwRow.source === 'core' ? '' : fwRow.source === 'ext' ? 'ok' : 'warn' },
+                        fwRow.source === 'core' ? '内置指令' : fwRow.source === 'ext' ? '扩展命令' : `框架插件${fwRow.plugin ? ' · ' + fwRow.plugin : ''}`),
+                      fwRow.ownerOnly ? h(Pill, { tone: 'warn' }, '仅主人') : null,
+                      fwRow.admin ? h(Pill, { tone: 'warn' }, '管理员以上') : null,
+                      fwRow.globalAdmin ? h(Pill, { tone: 'warn' }, '全局管理员') : null,
+                      fwRow.hidden ? h(Pill, null, '隐藏') : null,
+                      fwRow.aliasOf ? h(Pill, null, `别名 → ${fwRow.aliasOf}`) : null,
+                    ),
+                    fwRow.desc ? h('div', { className: 'd', style: { marginTop: 4 } }, fwRow.desc) : null,
+                    h('div', { className: 'd', style: { marginTop: 4, display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' } },
+                      fwRow.usage ? h('span', null, `用法：${fwRow.usage}`) : null,
+                      fwRow.pattern ? h('span', null, `匹配：${fwRow.pattern}`) : null,
+                      fwRow.pluginId ? h('span', { className: 'roost-faint' }, `插件 ${fwRow.pluginId}`) : null,
+                      fwRow.section ? h('span', { className: 'roost-faint' }, `分组 ${fwRow.section}`) : null,
+                      h('span', { className: 'roost-faint' }, '只读，本页不可改')),
+                  )),
+                ),
+              ]
+            : h('div', { className: 'roost-note', style: { marginTop: 6 } },
+                fwView?.available
+                  ? '框架暂未返回插件命令；以上为只读说明。'
+                  : '暂时无法读取插件命令。'),
+          h('div', { className: 'roost-note', style: { marginTop: 6 } },
+            '内置保留名（不可被别名占用）：' + ((view?.reserved || []).join('、') || '—')),
+          h('div', { className: 'roost-note', style: { marginTop: 6 } },
+            '脚本动作没有 ui.commands 声明清单，脚本命令由脚本自身在动作层处理，不在本页覆盖范围内。')),
       )
     }
 
@@ -22949,6 +25214,18 @@ export function createLegacyClient(require) {
       const [jsonOpen, setJsonOpen] = useState(false)
       /** 点段名时弹窗还没开：先记下要看哪段，等 textarea 挂上再定位 */
       const pendingJump = useRef('')
+      /**
+       * 好感度档位（044）：**整份编辑 + 保存前校验**，不做逐档即时写盘。
+       *
+       * 为什么整份：档位是一个整体（首尾相接、无重叠），单改一档必然短暂非法，
+       * 逐档写盘等于把「非法状态」落在盘上；整份提交才能一次校验一次落。
+       */
+      const [levelsDraft, setLevelsDraft] = useState(null)
+      /**
+       * tiers 分层规则草稿（C5 / 069）：与档位表同一条规矩——整份编辑、
+       * 保存前校验、一次落盘，不逐条即时写盘（单改一条时区间可能短暂不完整）。
+       */
+      const [tiersDraft, setTiersDraft] = useState(null)
 
       /**
        * 外部配置变了（比如上面刚保存了工作区）：没动过草稿就跟上，动过就保留。
@@ -23117,6 +25394,127 @@ export function createLegacyClient(require) {
         }),
         suffix || '')
 
+      /**
+       * 好感度那组控件（044）。放进「高级配置」：改一次就长期不动的判断，
+       * 与错峰 / 扩展市场同一个使用频率。
+       */
+      const aff = config?.affinity || {}
+      /** 整段替换着存（`pruneTo` 会按 DEFAULTS 裁键，整段更直观也好回读） */
+      const saveAff = (patch) => saveCfg({ affinity: { ...aff, ...patch } })
+      /** 两级数值（`decay.idleDays` 这种）：`advNum` 只认一层 */
+      const advNest = (section, key, label, min, max, suffix) => h('label', {
+        style: { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12 },
+      },
+        label,
+        h('input', {
+          className: 'roost-input', type: 'number', min, max, style: { width: 70 },
+          value: aff?.[section]?.[key] ?? '',
+          onChange: (e) => {
+            const n = Number(e.target.value)
+            if (!Number.isFinite(n)) return toast(label + '要填数字')
+            saveAff({
+              [section]: { ...(aff?.[section] || {}), [key]: Math.min(max, Math.max(min, n)) },
+            })
+          },
+        }),
+        suffix || '')
+      /**
+       * 档位草稿的校验：与 `affinity.validateLevels()` **同一条规则**。
+       *
+       * 前端必须自己判一次——保存前就拦下来，比等后端拒绝、再让用户猜
+       * 「哪一档重叠了」好得多（后端那份注释里写了具体哪一档）。
+       */
+      const checkLevels = (txt) => {
+        let rows
+        try { rows = JSON.parse(txt) } catch (e) { return { ok: false, issue: '不是合法 JSON：' + e.message } }
+        if (!Array.isArray(rows)) return { ok: false, issue: '要是一个数组' }
+        if (rows.length < 3) return { ok: false, issue: `只有 ${rows.length} 档，至少要 3 档` }
+        const list = []
+        for (const r of rows) {
+          const min = Number(r?.min)
+          const max = Number(r?.max)
+          const name = String(r?.name ?? '').trim()
+          if (!Number.isFinite(min) || !Number.isFinite(max)) return { ok: false, issue: '有一档的 min/max 不是数字' }
+          if (!name) return { ok: false, issue: '有一档没有名字' }
+          if (!(min < max)) return { ok: false, issue: `「${name}」的区间写反了` }
+          list.push({ min, max, name })
+        }
+        list.sort((a, b) => a.min - b.min)
+        if (list[0].min !== -100) return { ok: false, issue: '最低档要从 -100 起' }
+        if (list[list.length - 1].max !== 100) return { ok: false, issue: '最高档要止于 100' }
+        for (let i = 1; i < list.length; i++) {
+          if (list[i].min !== list[i - 1].max) {
+            return {
+              ok: false,
+              issue: `「${list[i - 1].name}」与「${list[i].name}」${list[i].min < list[i - 1].max ? '重叠' : '留了空档'}`,
+            }
+          }
+        }
+        return { ok: true, levels: list }
+      }
+      /**
+       * tiers 规则草稿的校验（C5 / 069）：与后端 `config.normalizeAffinity()`
+       * / `affinity.tiersOf()` 同一组字段约束——min/max 有限且 min ≤ max、
+       * idleDays 1–3650、step 1–20、floor -100–100，保存前就拦下来。
+       */
+      const checkTiers = (rows) => {
+        if (!Array.isArray(rows) || !rows.length) return { ok: false, issue: '至少要有 1 条规则（或改用 linear）' }
+        if (rows.length > 20) return { ok: false, issue: '最多 20 条规则' }
+        const out = []
+        for (let i = 0; i < rows.length; i++) {
+          const r = rows[i] || {}
+          const min = Number(r.min)
+          const max = Number(r.max)
+          const idleDays = Number(r.idleDays)
+          const step = Number(r.step)
+          const floor = Number(r.floor)
+          if (![min, max, idleDays, step, floor].every(Number.isFinite)) {
+            return { ok: false, issue: `第 ${i + 1} 条有非数字字段` }
+          }
+          if (min < -100 || min > 100 || max < -100 || max > 100) {
+            return { ok: false, issue: `第 ${i + 1} 条的 min/max 要在 -100～100` }
+          }
+          if (min > max) return { ok: false, issue: `第 ${i + 1} 条的区间写反了（min > max）` }
+          if (idleDays < 1 || idleDays > 3650) return { ok: false, issue: `第 ${i + 1} 条的 idleDays 要在 1～3650` }
+          if (step < 1 || step > 20) return { ok: false, issue: `第 ${i + 1} 条的 step 要在 1～20` }
+          if (floor < -100 || floor > 100) return { ok: false, issue: `第 ${i + 1} 条的 floor 要在 -100～100` }
+          out.push({
+            min: Math.round(min),
+            max: Math.round(max),
+            idleDays: Math.round(idleDays),
+            step,
+            floor: Math.round(floor),
+          })
+        }
+        return { ok: true, rules: out }
+      }
+      /** tiers 逐条编辑器：草稿优先，没动过就显示已保存的规则 */
+      const savedTiers = Array.isArray(aff?.decay?.rules) ? aff.decay.rules : []
+      const tiersRows = tiersDraft ?? savedTiers
+      const patchTier = (i, key, val) => {
+        const base = (tiersDraft ?? savedTiers).map((r) => ({ ...r }))
+        while (base.length <= i) base.push({ min: 0, max: 60, idleDays: 30, step: 1, floor: 30 })
+        base[i] = { ...base[i], [key]: val }
+        setTiersDraft(base)
+      }
+      const addTier = () => {
+        const base = (tiersDraft ?? savedTiers).map((r) => ({ ...r }))
+        base.push({ min: 0, max: 60, idleDays: 30, step: 1, floor: 30 })
+        setTiersDraft(base)
+      }
+      const removeTier = (i) => {
+        const base = (tiersDraft ?? savedTiers).map((r) => ({ ...r }))
+        base.splice(i, 1)
+        setTiersDraft(base)
+      }
+      const saveTiers = () => {
+        const r = checkTiers(tiersDraft ?? savedTiers)
+        if (!r.ok) return toast('tiers 规则不合法：' + r.issue)
+        /** 整份保存：保留 `decay` 其它字段，只换 `rules`（`saveAff` 会合并整段 affinity） */
+        saveAff({ decay: { ...(aff?.decay || {}), rules: r.rules } })
+        setTiersDraft(null)
+      }
+
       return h('div', null,
         /**
          * 配置全文弹窗（2026-11-26 从页面正文搬进来）。
@@ -23167,13 +25565,13 @@ export function createLegacyClient(require) {
           right: h('button', {
             type: 'button', className: 'roost-btn',
             onClick: () => setTab && setTab('setup'),
-          }, '去首次设置页改'),
+          }, '管理工作区'),
         },
           h('div', { className: 'roost-note', style: { margin: 0 } },
-            '工作区目录和名字在「首次设置」页里改——那是装机时定一次的事，跟本页的配置全文不是一个使用频率。改完要重启会话才挂上新工作区。'),
+            '可修改工作区名称和目录，重启会话后生效。'),
         ),
 
-        h(CommandCard, { config, saveCfg, toast }),
+        h(CommandCard, { config, saveCfg, toast, setTab }),
 
         h(Sec, { n: '03', title: '配置全文',
           right: h('button', {
@@ -23292,6 +25690,120 @@ export function createLegacyClient(require) {
               advNum('extensions', 'backupKeepDays', '覆盖备份保留', 0, 365, '天')),
             h('div', { className: 'roost-muted', style: { fontSize: 11, marginTop: 6 } },
               '国内访问 GitHub 源常被重置可切 Gitee；0 天 = 永久保留备份。')),
+
+          /**
+           * 好感度（044）：六组控件——inject / 判定口径 / 自定义 / 衰减 / 预算 / 档位。
+           *
+           * 每改一项都**整段替换**着存（`saveAff`）：分段存会让「面板改 A、文件里 B 丢了」
+           * 这种事有一半概率发生。档位是例外——它必须整份编辑后一次校验（见 `checkLevels`）。
+           */
+          h('div', { className: 'roost-at-block' },
+            h('div', { style: { fontSize: 12.5, fontWeight: 600, marginBottom: 5 } }, '好感度'),
+            h('div', { style: { display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' } },
+              h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12 } },
+                h('input', {
+                  type: 'checkbox', checked: aff?.inject !== false, disabled: !saveCfg,
+                  onChange: (e) => saveAff({ inject: Boolean(e.target.checked) }),
+                }), '提示词里带一行「好感 62（友善）」（关掉也照样记分）'),
+              h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12 } },
+                '判定口径',
+                h(Dropdown, {
+                  className: 'roost-input', style: { width: 150 },
+                  value: aff?.mode ?? 'galgame',
+                  onChange: (e) => saveAff({ mode: e.target.value }),
+                },
+                  h('option', { value: 'galgame' }, 'galgame（偏包容）'),
+                  h('option', { value: 'realistic' }, 'realistic（有边界）'),
+                  h('option', { value: 'custom' }, 'custom（自己写）')))),
+            h('label', { style: { display: 'block', marginTop: 6, fontSize: 12 } },
+              '自定义判定（仅 custom 生效；单段，最多 800 字；空则回退 galgame）',
+              h('textarea', {
+                className: 'roost-input', rows: 2,
+                style: { display: 'block', width: '100%', marginTop: 2, resize: 'vertical', fontSize: 12 },
+                placeholder: '例：只认事实，不认撒娇；越界一次扣到底',
+                value: aff?.customPrompt ?? '',
+                onBlur: (e) => {
+                  const v = String(e.target.value ?? '').trim()
+                  if (v !== String(aff?.customPrompt ?? '')) saveAff({ customPrompt: v })
+                },
+              })),
+            h('div', { style: { display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginTop: 8 } },
+              h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12 } },
+                h('input', {
+                  type: 'checkbox', checked: aff?.decay?.enabled === true,
+                  onChange: (e) => saveAff({ decay: { ...(aff?.decay || {}), enabled: Boolean(e.target.checked) } }),
+                }), '衰减（太久没互动慢慢掉分）'),
+              h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12 } },
+                '口径',
+                h(Dropdown, {
+                  className: 'roost-input', style: { width: 130 },
+                  value: aff?.decay?.mode === 'tiers' ? 'tiers' : 'linear',
+                  onChange: (e) => saveAff({ decay: { ...(aff?.decay || {}), mode: e.target.value } }),
+                },
+                  h('option', { value: 'linear' }, 'linear（统一）'),
+                  h('option', { value: 'tiers' }, 'tiers（分层）'))),
+              advNest('decay', 'idleDays', '多少天没互动开始掉', 1, 3650, '天'),
+              advNest('decay', 'step', '每天掉', 1, 20, '分'),
+              advNest('decay', 'floor', '掉到', -100, 100, '停住')),
+            h('div', { className: 'roost-muted', style: { fontSize: 11, marginTop: 4 } },
+              'tiers 模式按当前分命中第一条规则（min～max）；「立即衰减」在人物页。'),
+            aff?.decay?.mode === 'tiers'
+              ? h('div', { style: { marginTop: 8, paddingTop: 6, borderTop: '1px solid var(--line-soft)' } },
+                  h('div', { style: { fontSize: 12, fontWeight: 600, marginBottom: 4 } },
+                    'tiers 分层规则（逐条编辑，整份校验后保存）'),
+                  ...tiersRows.map((r, i) => h('div', {
+                    key: i, style: { display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center', marginBottom: 4 },
+                  },
+                    h('span', { style: { fontSize: 11.5, minWidth: 42 } }, `第 ${i + 1} 条`),
+                    ['min', 'max', 'idleDays', 'step', 'floor'].map((k) => h('input', {
+                      key: k, className: 'roost-input', type: 'number', style: { width: 64 },
+                      title: k, placeholder: k, value: r?.[k] ?? '',
+                      onChange: (e) => patchTier(i, k, e.target.value),
+                    })),
+                    h('button', {
+                      type: 'button', className: 'roost-btn', style: { color: 'var(--bad)' },
+                      onClick: () => removeTier(i),
+                    }, '删除'))),
+                  h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', marginTop: 4 } },
+                    h('button', { type: 'button', className: 'roost-btn', onClick: addTier }, '添加一条规则'),
+                    h('button', {
+                      type: 'button', className: 'roost-btn roost-primary', disabled: !saveCfg, onClick: saveTiers,
+                    }, '保存规则'),
+                    h('button', { type: 'button', className: 'roost-btn', onClick: () => setTiersDraft(null) }, '还原为已保存的'),
+                    h('span', { className: 'roost-muted', style: { fontSize: 11 } },
+                      '字段：min / max / idleDays / step / floor；整份保存，不逐条写盘。')))
+              : null,
+            h('div', { style: { display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginTop: 8 } },
+              h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12 } },
+                h('input', {
+                  type: 'checkbox', checked: aff?.budget?.enabled === true,
+                  onChange: (e) => saveAff({ budget: { ...(aff?.budget || {}), enabled: Boolean(e.target.checked) } }),
+                }), '总预算（全库分数到顶后不再加，扣分照常）'),
+              advNest('budget', 'maxTotal', '上限合计', 10, 1_000_000, '分')),
+            h('label', { style: { display: 'block', marginTop: 8, fontSize: 12 } },
+              '档位（JSON，整份编辑；保存前校验：含 -100 与 100、首尾相接、至少 3 档）',
+              h('textarea', {
+                className: 'roost-input', rows: 5,
+                style: { display: 'block', width: '100%', marginTop: 2, resize: 'vertical', fontSize: 11.5, fontFamily: 'ui-monospace,Menlo,Consolas,monospace' },
+                value: levelsDraft ?? JSON.stringify(aff?.levels?.length ? aff.levels : [{ min: -100, max: 0, name: '疏远' }, { min: 0, max: 60, name: '普通' }, { min: 60, max: 100, name: '亲近' }], null, 1),
+                onChange: (e) => setLevelsDraft(e.target.value),
+              }),
+              h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', marginTop: 4 } },
+                h('button', {
+                  type: 'button', className: 'roost-btn roost-primary', disabled: !saveCfg,
+                  onClick: () => {
+                    const r = checkLevels(levelsDraft ?? '')
+                    if (!r.ok) return toast('档位不合法：' + r.issue)
+                    saveAff({ levels: r.levels })
+                    setLevelsDraft(null)
+                  },
+                }, '保存档位'),
+                h('button', {
+                  type: 'button', className: 'roost-btn',
+                  onClick: () => setLevelsDraft(null),
+                }, '还原为已保存的'),
+                h('span', { className: 'roost-muted', style: { fontSize: 11 } },
+                  '默认九档下 62 分是「友善」；改档不迁移已有分数。')))),
         ),
       )
     }
@@ -23465,6 +25977,68 @@ export function createLegacyClient(require) {
       )
     }
 
+    /**
+     * 119：脚本停用行的时间后缀。
+     * 只在 `disabled === true` 且 `/status.scriptHealth[id].disabledAt > 0` 时追加本地时间
+     * （格式与面板其它时间一致 `toLocaleString('zh-CN')`）；缺 / 0 / 非法值返回空串。
+     */
+    function scriptDisabledAtSuffix(x, scriptHealth) {
+      if (!x || x.disabled !== true) return ''
+      const rec = scriptHealth && typeof scriptHealth === 'object'
+        ? scriptHealth[String(x.id ?? '')] : null
+      const at = Number(rec?.disabledAt) || 0
+      if (!(at > 0)) return ''
+      const d = new Date(at)
+      if (Number.isNaN(d.getTime())) return ''
+      return ` · ${d.toLocaleString('zh-CN')}`
+    }
+
+    /**
+     * U58（093）：后端 `serviceState` → 面板徽章的短文本 / 颜色 / title。
+     * `ok` 与无效输入返回 null（不画）；行上没有 `serviceState` 时由调用方回退旧字段。
+     * 文案与 092 §4.3 短文本一致；`title` 取服务端固定中文 `reason`（不含原始异常），
+     * 204：`hint` 非空时拼成 `reason · hint`（reason 空则只留 hint），总长 ≤160 码点；
+     * `hint` 空/非字符串时与旧输出逐字一致。
+     */
+    function serviceBadgeOf(st) {
+      if (!st || typeof st !== 'object') return null
+      const state = String(st.state || '')
+      const code = String(st.code || '')
+      const reason = String(st.reason || '')
+      const hint = typeof st.hint === 'string' ? st.hint.trim() : ''
+      let title = reason
+      if (hint) {
+        const joined = reason ? `${reason} · ${hint}` : hint
+        const cps = Array.from(joined)
+        title = cps.length > 160 ? cps.slice(0, 159).join('') + '…' : joined
+      }
+      if (state === 'ok') return null
+      if (state === 'broken') {
+        const text = code === 'manifest_changed' ? '故障（清单被改）'
+          : code === 'manifest_invalid' ? '故障（清单无效）'
+          : code === 'crash' ? '故障（崩溃）'
+          : code === 'hang' ? '故障（卡住）'
+          : '故障'
+        return { text, color: 'var(--bad)', title, cfgLink: false }
+      }
+      if (state === 'unconfigured') {
+        if (code === 'config_missing') {
+          const m = /缺\s*(\d+)\s*项/.exec(title)
+          return { text: m ? `没配 · 缺 ${m[1]} 项` : '没配', color: 'var(--warn)', title, cfgLink: true }
+        }
+        const text = code === 'requires_unmet' ? '没配（缺依赖）'
+          : code === 'token_missing' ? '没配（未授权）'
+          : '没配'
+        return { text, color: 'var(--warn)', title, cfgLink: true }
+      }
+      if (state === 'disabled') {
+        const text = code === 'disabled_revoked' ? '已停用（已撤回）' : '已停用'
+        return { text, color: 'var(--muted, #888)', title, cfgLink: false }
+      }
+      if (state === 'unknown') return { text: '未检测', color: 'var(--muted, #888)', title, cfgLink: false }
+      return null
+    }
+
     /** 设置页：扩展清单 + usage 预览编辑 + 两个凭据状态。 */
     function ExtSettingsBlock({ toast, part = 'all', reloadExtPages }) {
       /**
@@ -23505,11 +26079,41 @@ export function createLegacyClient(require) {
       /** 扩展索要敏感权限时先弹窗，绝不自动带 confirmScopes 重试 */
       const [scopeAsk, setScopeAsk] = useState(null)
       const [scopeBusy, setScopeBusy] = useState(false)
+      /** 151：批量更新的聚合确认框（L2 一次确认）与最近一次批量结果（L3 逐条入口/保留原结果） */
+      const [batchScopeAsk, setBatchScopeAsk] = useState(null)
+      const [batchBusy, setBatchBusy] = useState(false)
+      const [batchResult, setBatchResult] = useState(null)
       /** L3（核心接管）按 ext-tier 的 type-name 口径手打扩展 id */
       const [tierTyped, setTierTyped] = useState('')
       const [revokeAsk, setRevokeAsk] = useState(null)
+      /** U50 批 2：市场 / 已装行的「选择版本」弹窗目标（null = 关闭） */
+      const [versionFor, setVersionFor] = useState(null)
       const [market, setMarket] = useState(null)
       const [marketBusy, setMarketBusy] = useState('')
+      /** 053b：`/status` 的 scriptContext 观测（拿不到就不画） */
+      const [scriptCtx, setScriptCtx] = useState(null)
+      /** 054：`/status` 的 scriptHealth（停用 / 退避），段底健康行读它 */
+      const [scriptHealth, setScriptHealth] = useState(null)
+      useEffect(() => {
+        let dead = false
+        get('/status').then((r) => {
+          if (!dead && r?.ok !== false) {
+            setScriptCtx(r?.scriptContext || null)
+            setScriptHealth(r?.scriptHealth || null)
+          }
+        }).catch(() => {})
+        return () => { dead = true }
+      }, [market])
+      /** 054：段底健康行 —— 已停用 N 个（卡住 M / 崩溃 K）；退避中 X 个（全 0 不画） */
+      const scriptHealthLine = (() => {
+        const rows = scriptHealth && typeof scriptHealth === 'object' ? (Object.values(scriptHealth)) : []
+        const off = rows.filter((s) => s?.disabled === true)
+        const cooling = rows.filter((s) => s?.disabled !== true && Number(s?.nextWarmAt) > Date.now()).length
+        if (!off.length && !cooling) return ''
+        const hang = off.filter((s) => s?.reason === 'hang').length
+        const crash = off.filter((s) => s?.reason === 'crash').length
+        return `已停用 ${off.length} 个（卡住 ${hang} / 崩溃 ${crash}）；退避中 ${cooling} 个`
+      })()
       /** 5.6：搜索 / 分类 / 标签都在服务端筛，这里只存条件 */
       const [marketQuery, setMarketQuery] = useState('')
       const [marketCategory, setMarketCategory] = useState('')
@@ -23523,6 +26127,105 @@ export function createLegacyClient(require) {
       const [marketSrc, setMarketSrc] = useState('github')
       const [marketSrcUrl, setMarketSrcUrl] = useState('')
       const [marketSrcInfo, setMarketSrcInfo] = useState(null)
+      /** 042：严格模式开关正在保存（防连点；值本身只认后端回来的那份） */
+      const [strictBusy, setStrictBusy] = useState(false)
+      /**
+       * 045：历史消息出口的配置（`config.extensions.history`）。
+       *
+       * 单独从 `/config` 拉，不走 `extensions.get`：那份是「已装扩展」的清单，
+       * 加一个与扩展无关的配置块进去会让两边的形状都变味。这里只读一次，
+       * 保存后回读，保证界面上显示的就是磁盘上的。
+       */
+      const [hist, setHist] = useState(null)
+      const [histBusy, setHistBusy] = useState(false)
+      /**
+       * B2：开发者模式（`config.extensions.devMode`）。与 hist 同一次 `/config`
+       * 读取带回；为真时已装扩展行才显示「重载」按钮（默认关 = 生产不显示）。
+       */
+      const [devMode, setDevMode] = useState(false)
+      /**
+       * B3：开发者 · 源码安装卡片的状态（仅 devMode=true 时渲染）。
+       * 走 `extensions.dev.installSource`；tier/scope 二次确认复用下面的
+       * `scopeAsk` 弹窗（`kind:'source'`），绝不自动带 confirmScopes 重试。
+       */
+      const [srcRepo, setSrcRepo] = useState('')
+      const [srcRef, setSrcRef] = useState('')
+      const [srcSubdir, setSrcSubdir] = useState('')
+      const [srcBusy, setSrcBusy] = useState(false)
+      /**
+       * B4 ToolDebug：`config.extensions.toolDebug / toolDebugAllowRun`（同一次 `/config` 带回）。
+       * 卡片仅在 `devMode && toolDebug` 时显示；只读试跑另受 `toolDebugAllowRun` 控制。
+       */
+      const [toolDebug, setToolDebug] = useState(false)
+      const [toolDebugAllowRun, setToolDebugAllowRun] = useState(false)
+      const [tdRows, setTdRows] = useState([])
+      const [tdTotal, setTdTotal] = useState(0)
+      const [tdName, setTdName] = useState('')
+      const [tdSession, setTdSession] = useState('')
+      const [tdOk, setTdOk] = useState('')
+      const [tdBusy, setTdBusy] = useState('')
+      const [tdRunName, setTdRunName] = useState('roost_tools')
+      const [tdRunArgs, setTdRunArgs] = useState('{}')
+      const [tdRunOut, setTdRunOut] = useState(null)
+      const loadHist = async () => {
+        const r = await get('/config')
+        setHist(r.ok === false ? null : (r.config?.extensions?.history || null))
+        setDevMode(r.ok === false ? false : r.config?.extensions?.devMode === true)
+        setToolDebug(r.ok === false ? false : r.config?.extensions?.toolDebug === true)
+        setToolDebugAllowRun(r.ok === false ? false : r.config?.extensions?.toolDebugAllowRun === true)
+      }
+      /** B4：拉最近 ToolDebug 条目（过滤条件来自输入框，limit 固定 50） */
+      const loadToolTrace = async () => {
+        if (!devMode || !toolDebug) return
+        const arg = { limit: 50}
+        if (String(tdName || '').trim()) arg.name = String(tdName).trim()
+        if (String(tdSession || '').trim()) arg.sessionId = String(tdSession).trim()
+        if (tdOk === 'true') arg.ok = true
+        else if (tdOk === 'false') arg.ok = false
+        setTdBusy((b) => (b === 'clear' || b === 'run' ? b : 'trace'))
+        try {
+          const r = await EXT_POST('extensions.toolDebug.trace', arg)
+          if (r?.ok === false) { toast(r.message || r.reason || '读取失败'); return }
+          setTdRows(Array.isArray(r?.rows) ? r.rows : [])
+          setTdTotal(Number(r?.total) || 0)
+        } finally {
+          setTdBusy((b) => (b === 'trace' ? '' : b))
+        }
+      }
+      useEffect(() => {
+        if (devMode && toolDebug) loadToolTrace()
+      }, [devMode, toolDebug])
+      /**
+       * 写一项历史出口的配置。
+       *
+       * 走 `/config?mode=patch`（与设置页同一条保存路径，深合并不动兄弟键）。
+       * 数字项要挡 NaN：输入框清空时 `Number('')` 是 0，`maxLimit: 0` 会被
+       * 后端夹成 1 —— 用户看到的是「我什么都没输，上限变成 1 条了」。
+       */
+      const saveHist = async (patch) => {
+        const clean = { ...patch }
+        for (const k of ['maxLimit', 'retentionDays']) {
+          if (k in clean && (!Number.isFinite(clean[k]) || clean[k] < 0)) delete clean[k]
+        }
+        if (!Object.keys(clean).length) return
+        setHistBusy(true)
+        try {
+          const r = await post('/config?mode=patch', { extensions: { history: clean } })
+          if (r?.ok === false) { toast(r.error || r.message || '保存失败'); return }
+          await loadHist()
+        } finally { setHistBusy(false) }
+      }
+      const histCheck = (label, key, hint) => h('label', {
+        style: { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12 },
+        title: hint,
+      },
+        h('input', {
+          type: 'checkbox',
+          checked: hist?.[key] === true,
+          disabled: histBusy || !hist,
+          onChange: (e) => saveHist({ [key]: e.target.checked }),
+        }),
+        label)
       const progressTimer = useRef(null)
       const extSettingsAlive = useRef(true)
       const marketFilters = () => ({ q: marketQuery, category: marketCategory, tag: marketTag })
@@ -23589,6 +26292,24 @@ export function createLegacyClient(require) {
         const missing = Array.isArray(row?.configStatus?.missing) ? row.configStatus.missing : []
         return missing.length ? { id, missing } : null
       }
+      /**
+       * 042 严格模式开关：写进 `config.json` 的 `extensions.strictRequired`。
+       *
+       * 走 `/config?mode=patch`（与设置页同一条保存路径，深合并不动 marketSource
+       * 等兄弟键）；开关值只认 `extensions.get` 回来的那份，前端不自己存一份
+       * —— 否则和磁盘漂移之后，面板显示的和真正生效的会是两件事。
+       */
+      const toggleStrict = async (on) => {
+        setStrictBusy(true)
+        try {
+          const r = await post('/config?mode=patch', { extensions: { strictRequired: on } })
+          if (r?.ok === false) { toast(r.error || r.message || '保存失败'); return }
+          toast(on
+            ? '严格模式已开：缺必填不能启用 / 更新；已启用的扩展不受影响'
+            : '严格模式已关：必填缺失只提示，不拦启用')
+          await load()
+        } finally { setStrictBusy(false) }
+      }
       const marketAct = async (op, id, extra = {}) => {
         setMarketBusy(id)
         if (op === 'extensions.market.install') startProgress()
@@ -23610,10 +26331,28 @@ export function createLegacyClient(require) {
               op, id,
               /** 强制重装的 force 要跟着确认框走，否则第二次请求会被「已是最新版」短路 */
               extra,
+              /* 注：extra 同时保留 version，确认后重发仍装用户选的那个版本（087 §6.3 改坏点 ④） */
+              /**
+               * `kind === 'script'`（任务 032）：脚本的确认页文案与扩展不同——
+               * 脚本没有 scope 令牌，它要的是「进程内能力」，按钮写成
+               * 「我知道了，安装」比「授权并安装」更贴近实际发生的事。
+               */
+              kind: r.kind || '',
               scopes: r.scopes || [],
               tier: r.tier || '', tierLabel: r.tierLabel || '', tierColor: r.tierColor || '',
               confirm: r.confirm || '', risks: r.risks || [], message: r.message || '',
             })
+            return r
+          }
+          /**
+           * 042 严格模式：宿主在「启用 / 安装」那一刻就拒了（目录没落位、
+           * 令牌记录也没写）。这里必须**点名缺哪几项**并一步跳到设置——
+           * 只说一句「失败」，用户只会以为扩展坏了。
+           */
+          if (r?.reason === 'strict_required') {
+            const miss = Array.isArray(r.missing) ? r.missing : []
+            toast(`没启用：缺 ${miss.length} 项必填（${miss.join('、')}）。补齐后再点一次安装`)
+            await openCfg(id)
             return
           }
           toast(r.message || (r.ok ? '完成' : '失败'))
@@ -23626,7 +26365,8 @@ export function createLegacyClient(require) {
            */
           let fresh = null
           try { fresh = await load() } catch { /* 刷新失败不能吞掉安装结果 */ }
-          const gap = installGapOf(r, id, fresh)
+          /** B1：pin / follow 不是安装，不需要算「必填还差几项」（否则会误弹「已装好」并展开设置） */
+          const gap = op === 'extensions.market.install' ? installGapOf(r, id, fresh) : null
           if (reloadExtPages) await reloadExtPages()
           if (market) await loadMarket(true, marketFilters())
           if (gap) {
@@ -23634,11 +26374,101 @@ export function createLegacyClient(require) {
             /** 一步定位：直接展开这一行的设置区，不用再去找「设置」按钮 */
             await openCfg(gap.id)
           }
+          return r
         } finally {
           stopProgress()
           setTimeout(() => setMarketProgress(null), 3000)
           setMarketBusy('')
         }
+      }
+      /**
+       * B3 源码安装：`repo / ref / subdir` → `extensions.dev.installSource`。
+       * 返回 `needs_scope_confirm` / `needs_tier_confirm` 时复用同一个二次确认
+       * 弹窗（`kind:'source'`，`extra` 带 repo/ref/subdir 供确认后重发）；
+       * 成功 / 失败都 toast，成功后刷新已装清单与市场行。
+       */
+      const sourceInstallAct = async (extra = {}) => {
+        const repo = srcRepo.trim()
+        const ref = srcRef.trim()
+        const subdir = srcSubdir.trim()
+        setSrcBusy(true)
+        try {
+          const base = { repo, ref, ...(subdir ? { subdir} : {})}
+          const r = await EXT_POST('extensions.dev.installSource', { ...base, ...extra })
+          if (r?.reason === 'needs_scope_confirm' || r?.reason === 'needs_tier_confirm') {
+            setTierTyped('')
+            setScopeAsk({
+              op: 'extensions.dev.installSource',
+              id: r.id || `${repo}@${ref}`,
+              extra: { ...base, ...extra },
+              kind: 'source',
+              scopes: r.scopes || [],
+              tier: r.tier || '', tierLabel: r.tierLabel || '', tierColor: r.tierColor || '',
+              confirm: r.confirm || '', risks: r.risks || [], message: r.message || '',
+            })
+            return r
+          }
+          /** 批23 · 238（U-11）：与 marketAct 同一套严格模式分支——点名缺失项并展开设置 */
+          if (r?.reason === 'strict_required') {
+            const miss = Array.isArray(r.missing) ? r.missing : []
+            toast(`没启用：缺 ${miss.length} 项必填（${miss.join('、')}）。补齐后再点一次安装`)
+            await openCfg(r.id || `${repo}@${ref}`)
+            return r
+          }
+          toast(r?.message || (r?.ok ? '已从源码安装' : '源码安装失败'))
+          if (r?.ok) {
+            try { await load() } catch { /* 刷新失败不吞结果 */ }
+            if (reloadExtPages) await reloadExtPages()
+            if (market) await loadMarket(true, marketFilters())
+          }
+          return r
+        } finally {
+          setSrcBusy(false)
+        }
+      }
+      /**
+       * U50 批 2：从「选择版本」弹窗里发起指定版本安装。
+       *
+       * 透传 `version` 走既有 `marketAct`（敏感 scope 的确认框会把 extra 里的
+       * `version` 原样带回）；成功或转到权限确认弹窗就关闭版本弹窗，
+       * 其它失败保留弹窗与 toast，方便重试。
+       */
+      const doVersionInstall = async (version, extra = {}) => {
+        if (!versionFor) return
+        const r = await marketAct('extensions.market.install', versionFor.id, { version, ...extra })
+        if (r?.ok === true
+          || r?.reason === 'needs_scope_confirm'
+          || r?.reason === 'needs_tier_confirm') {
+          setVersionFor(null)
+        }
+      }
+      /**
+       * 已装行 → 市场行多版本数据（同一 ExtSettingsBlock 内已有 market 状态，不新增请求）。
+       * 找不到对应市场行 / 旧索引单版本 / 缺 installedVersion 时返回 null（静默隐藏按钮）。
+       */
+      const versionEntryForInstalled = (x) => {
+        if (x.foreign) return null
+        const mrow = Array.isArray(market?.rows)
+          ? market.rows.find((r) => r && r.id === x.id)
+          : null
+        if (!mrow || !Array.isArray(mrow.versions)) return null
+        const installedVersion = mrow.installedVersion || x.version || ''
+        if (mrow.versions.length <= 1 || !installedVersion) return null
+        return {
+          id: x.id, name: x.name || x.id, installed: true,
+          versions: mrow.versions, installedVersion,
+        }
+      }
+      /**
+       * B1 固定版本：已装行从同一份 market 行取 pin 字段（不额外发请求）。
+       * 旧后端没有 `pinned` 字段 / 手写目录 / 市场还没拉回来时返回 null（不画徽章与按钮）。
+       */
+      const pinRowForInstalled = (x) => {
+        if (x.foreign) return null
+        const mrow = Array.isArray(market?.rows)
+          ? market.rows.find((r) => r && r.id === x.id)
+          : null
+        return mrow && typeof mrow.pinned === 'boolean' ? mrow : null
       }
       const confirmScopeAct = async () => {
         const ask = scopeAsk
@@ -23675,6 +26505,47 @@ export function createLegacyClient(require) {
           setTierTyped('')
         }
       }
+      /**
+       * 脚本总开关（任务 032）。**默认开**（主人 2026-12-11 定）。
+       *
+       * 走 `/config?mode=patch` 而不是整份保存：这里只改一个键，整份提交
+       * 会把用户在别的页签里没保存的改动一起覆盖掉。
+       *
+       * 停用之后市场段不展示、已装脚本也不加载 —— 所以写完必须重新拉一次
+       * 市场（`scripts` 是服务端按当前开关算的），不能只改本地状态。
+       */
+      const toggleScripts = async (on) => {
+        setMarketBusy('scripts')
+        try {
+          const r = await post('/config?mode=patch', { scripts: { enabled: on === true } })
+          if (r?.ok === false) { toast(r.message || '改不了'); return }
+          toast(on === true ? '脚本已启用' : '脚本已停用（已装的不再加载）')
+          await loadMarket(true, marketFilters())
+        } finally { setMarketBusy('') }
+      }
+      /**
+       * 单个脚本切换执行形态（053b · S1）：写 `scripts.perScript[id].runtime`。
+       * 切到 worker 前要确认 —— worker 形态下 api.* 变异步，脚本必须 await。
+       */
+      const toggleScriptRuntime = async (id, next) => {
+        if (next === 'worker' && !window.confirm(
+          'worker 形态下脚本跑在独立线程：崩溃 / 死循环不再拖垮宿主，但 api.llm / api.memory / api.history 都是异步的，脚本必须 await。切过去？')) return
+        setMarketBusy(`rt:${id}`)
+        try {
+          const r = await post('/config?mode=patch', { scripts: { perScript: { [id]: { runtime: next } } } })
+          if (!r?.ok) throw new Error(r?.message || '切换失败')
+          await loadMarket(true, marketFilters())
+        } catch (e) { toast?.(String(e?.message ?? e), 'bad') } finally { setMarketBusy('') }
+      }
+      /** 054：重试已停用脚本 —— 清 disabled + 清计数 + 立刻预热 */
+      const retryScript = async (id) => {
+        setMarketBusy(`rt:${id}`)
+        try {
+          const r = await post('/scripts/retry', { id })
+          if (!r?.ok) throw new Error(r?.message || '重试失败')
+          await loadMarket(true, marketFilters())
+        } catch (e) { toast?.(String(e?.message ?? e), 'bad') } finally { setMarketBusy('') }
+      }
       const checkUpdates = async () => {
         setMarketBusy('updates')
         try {
@@ -23698,16 +26569,27 @@ export function createLegacyClient(require) {
         startProgress()
         try {
           const r = await EXT_POST('extensions.market.updateAll', {})
-          const rows = Array.isArray(r?.results) ? r.results : []
-          const bad = rows.filter((x) => !x.ok)
-          if (!rows.length) toast(r?.message || (r?.ok === false ? '全部更新失败' : '没有需要更新的扩展'))
-          else if (!bad.length) toast(`已更新 ${rows.length} 个扩展`)
+          const results = Array.isArray(r?.results) ? r.results : []
+          /** C-06/112：真正更新成功的行（pin/L3 skipped 行的 ok:true 只是「跳过」不算更新） */
+          const updated = results.filter((x) => x && x.ok === true && x.skipped === undefined)
+          setBatchResult(results.length ? { rows: results, message: r?.message || '' } : null)
+          const needConfirm = batchConfirmRowsOf(results)
+          const bad = results.filter((x) => !x.ok)
+          if (needConfirm.length) {
+            /**
+             * 151：需要权限确认的 L2 行弹一次聚合确认框——逐项展示扩展名、
+             * 所需 scope 与 risks；**绝不自动带 confirmScopes:true 重试**，
+             * 用户点确认才发那一次请求，取消/关闭不发任何请求。
+             */
+            setBatchScopeAsk({ rows: needConfirm })
+          } else if (!results.length) toast(r?.message || (r?.ok === false ? '全部更新失败' : '没有需要更新的扩展'))
+          else if (!bad.length) toast(`已更新 ${updated.length} 个扩展`)
           else {
             /** 只要有一条要单独确认权限，就把 id 点出来，别让人去猜 */
             const need = bad.filter((x) => x.reason === 'needs_scope_confirm' || x.reason === 'needs_tier_confirm')
             toast(need.length
-              ? `更新了 ${rows.length - bad.length} 个；${need.length} 个要单独确认权限：${need.map((x) => x.id).join('、')}`
-              : `更新了 ${rows.length - bad.length} 个；${bad.length} 个失败：${bad.map((x) => x.name || x.id).join('、')}`)
+              ? `更新了 ${updated.length} 个；${need.length} 个要单独确认权限：${need.map((x) => x.id).join('、')}`
+              : `更新了 ${updated.length} 个；${bad.length} 个失败：${bad.map((x) => x.name || x.id).join('、')}`)
           }
           await load()
           if (reloadExtPages) await reloadExtPages()
@@ -23716,6 +26598,32 @@ export function createLegacyClient(require) {
           stopProgress()
           setTimeout(() => setMarketProgress(null), 3000)
           setMarketBusy('')
+        }
+      }
+      /**
+       * 151：聚合确认后**只发一次**带 confirmScopes:true 的批量更新；不循环弹窗。
+       * L3 行仍由结果区的逐条「单独确认」入口走单条 type-name 流程。
+       */
+      const confirmBatchScopesAct = async () => {
+        const ask = batchScopeAsk
+        if (!ask || batchBusy) return
+        setBatchBusy(true)
+        setMarketBusy('updateAll')
+        startProgress()
+        try {
+          const r = await EXT_POST('extensions.market.updateAll', { confirmScopes: true })
+          const rows = Array.isArray(r?.results) ? r.results : []
+          setBatchResult(rows.length ? { rows, message: r?.message || '' } : null)
+          toast(r?.message || (rows.length ? `已更新 ${rows.filter((x) => x.ok).length} 个扩展` : '更新完成'))
+          setBatchScopeAsk(null)
+          await load()
+          if (reloadExtPages) await reloadExtPages()
+          if (market) await loadMarket(true, marketFilters())
+        } finally {
+          stopProgress()
+          setTimeout(() => setMarketProgress(null), 3000)
+          setMarketBusy('')
+          setBatchBusy(false)
         }
       }
       const revokeMarket = async (id) => {
@@ -23744,6 +26652,10 @@ export function createLegacyClient(require) {
       const [forkId, setForkId] = useState('')
       const [forkName, setForkName] = useState('')
       const [forkBusy, setForkBusy] = useState(false)
+      /** 074：正在重试预热的扩展 id -> true（防连点；按 id 独立） */
+      const [extRetrying, setExtRetrying] = useState({})
+      /** 204（G1-27 U58 残余）：broken 行「重试」的防连点标记，按行 key 独立 */
+      const [svcRetrying, setSvcRetrying] = useState({})
 
       const doFork = async () => {
         setForkBusy(true)
@@ -23795,6 +26707,40 @@ export function createLegacyClient(require) {
         /** 把清单原样交回去：装完要按 id 找那一行的 `configStatus`，不必再拉一次。 */
         return r
       }
+      /**
+       * 074：重试一个扩展的预热（U51）。
+       * 后端只清退避 + 异步重踢，立刻回 `waiting: true`；这里刷新一次清单并提示，
+       * 结果由下一次刷新（或再次点开页面）体现。按 id 记 busy 防连点。
+       */
+      const retryExtWarm = async (id) => {
+        setExtRetrying((m) => ({ ...m, [id]: true }))
+        try {
+          const r = await EXT_POST('extensions.retry', { id })
+          if (r?.ok === false) { toast(r.message || '重试失败'); return }
+          toast(`已重新触发「${id}」预热，稍后刷新查看结果`)
+          await load()
+        } finally {
+          setExtRetrying((m) => { const n = { ...m }; delete n[id]; return n })
+        }
+      }
+      /**
+       * 204（G1-27 U58 残余）：broken 行的「重试」——只重拉当前页已有列表数据，
+       * 复用现有函数（extensions.get / extensions.market.list；/status 随 market 刷新），
+       * 零新路由；点击期间按行禁用防连点，失败 toast。
+       */
+      const retryService = async (key) => {
+        if (svcRetrying[key]) return
+        setSvcRetrying((m) => ({ ...m, [key]: true }))
+        try {
+          const r = await load()
+          if (r?.ok === false) { toast(r.message || '刷新失败'); return }
+          if (showMarket) await loadMarket(true, marketFilters())
+        } catch (e) {
+          toast('刷新失败：' + (e?.message || e))
+        } finally {
+          setSvcRetrying((m) => { const n = { ...m }; delete n[key]; return n })
+        }
+      }
       /** 进扩展页就把市场拉出来，别让用户自己找「加载市场」按钮 */
       const loadSource = async () => {
         try {
@@ -23824,7 +26770,7 @@ export function createLegacyClient(require) {
           await loadMarket(true, marketFilters())
         } finally { setMarketBusy('') }
       }
-      useEffect(() => { load(); loadSource() }, [])
+      useEffect(() => { load(); loadSource(); loadHist() }, [])
       /** 5.6：筛选条件变了重查（250ms 防抖），别每敲一个字都打一次索引 */
       useEffect(() => {
         if (!showMarket) return undefined
@@ -24149,6 +27095,34 @@ export function createLegacyClient(require) {
           market && !market.ok
             ? h('div', { style: { color: 'var(--bad)', marginTop: 4 } }, market.message || '索引拉取失败')
             : null,
+          /**
+           * 151：最近一次批量更新的结果区（尤其 L3 行）——
+           * L3 不并入批量授权，这里给逐条「单独确认」入口（复用单条 type-name 流程）；
+           * 取消聚合确认后这里也保留原结果，不会让人以为「点了没反应」。
+           */
+          batchResult && (batchResult.rows || []).some((x) => x && (x.skipped === 'tier-confirm' || x.confirm === 'type-name' || x.ok !== true))
+            ? h('div', { style: { marginTop: 8 } },
+                h('div', { className: 'roost-note' }, batchResult.message || '上次批量更新结果'),
+                h('div', { className: 'roost-list', style: { marginTop: 4 } },
+                  (batchResult.rows || [])
+                    .filter((x) => x && (x.skipped === 'tier-confirm' || x.confirm === 'type-name' || x.ok !== true))
+                    .map((x) => {
+                      const isTier = x.skipped === 'tier-confirm' || x.confirm === 'type-name'
+                      const why = isTier
+                        ? 'L3 核心接管需逐条确认（输入扩展 id）'
+                        : (x.reason === 'needs_scope_confirm' ? '需要权限确认' : (x.reason === 'needs_tier_confirm' ? '需要确认等级' : (x.message || x.reason || '未更新')))
+                      return h('div', { key: `batch-${x.id}`, className: 'ext-row' },
+                        h('span', { className: 't' }, `${x.name || x.id} · ${x.id}`,
+                          h('span', { className: 'd' }, ` · ${why}`)),
+                        isTier
+                          ? h('button', {
+                              type: 'button', className: 'roost-btn', style: { marginTop: 6 },
+                              disabled: marketBusy === x.id || !!scopeAsk || !!revokeAsk || !!batchScopeAsk || batchBusy,
+                              onClick: () => marketAct('extensions.market.install', x.id),
+                            }, '单独确认')
+                          : null)
+                    })))
+            : null,
           (market?.rows || []).length
             ? h('div', { className: 'roost-list', style: { marginTop: 6 } },
                 market.rows.map((x) => h('div', { key: x.id, className: 'ext-row' },
@@ -24157,6 +27131,29 @@ export function createLegacyClient(require) {
                     h('span', { className: 'd' }, ` · ${x.category || '其它'} · ${x.transport}${x.author ? ` · ${x.author}` : ''}`),
                     x.revoked ? h('span', { className: 'd', style: { color: 'var(--bad)' } }, ' · 已撤回') : null,
                     x.updateAvailable ? h('span', { className: 'd', style: { color: 'var(--warn)' } }, ' · 有更新') : null,
+                    /** 151：运行时预检发现当前宿主装不上（未知 scope / minHost 不满足）时给出原因 */
+                    x.incompatible
+                      ? h('span', {
+                          className: 'd',
+                          style: { color: 'var(--warn)' },
+                          title: String(x.incompatible),
+                        }, ` · 不兼容：${x.incompatible}`)
+                      : null,
+                    /** B1：固定版本徽章（旧后端无 pinned 字段 → 不画） */
+                    x.pinned === true
+                      ? h('span', {
+                          className: 'd',
+                          style: { color: 'var(--accent, #3b82f6)' },
+                          title: `已固定 v${x.pinnedVersion || ''}，不自动跟随更新`,
+                        }, ' · 已固定')
+                      : null,
+                    x.pinDrift === true
+                      ? h('span', {
+                          className: 'd',
+                          style: { color: 'var(--warn)' },
+                          title: `已固定 v${x.pinnedVersion || ''}，当前装的是 v${x.installedVersion || ''}`,
+                        }, ' · 固定版本与已装不一致')
+                      : null,
                     /** 等级徽章：装之前就能看出这个扩展会碰到什么（ext-tier.js 现算，作者虚标不了） */
                     x.tierLabel
                       ? h('span', {
@@ -24245,6 +27242,37 @@ export function createLegacyClient(require) {
                         onClick: () => setRevokeAsk(x.id),
                       }, '停用')
                     : null,
+                  /**
+                   * B1 固定版本：市场行的「固定版本 / 跟随最新」。
+                   * 旧后端没有 `pinned` 布尔字段时不画；手写目录没有来源 sha，不能固定。
+                   */
+                  x.installed && !x.foreign && !x.revoked && typeof x.pinned === 'boolean'
+                    ? h('button', {
+                        type: 'button', className: 'roost-btn', style: { marginTop: 6, marginLeft: 6 },
+                        disabled: marketBusy === x.id || !!scopeAsk || !!revokeAsk,
+                        title: x.pinned
+                          ? `当前固定 v${x.pinnedVersion || ''}，点击改为跟随最新`
+                          : `固定当前已装版本${x.installedVersion ? ` v${x.installedVersion}` : ''}，不自动更新`,
+                        onClick: () => marketAct('extensions.market.pin', x.id,
+                          x.pinned ? { mode: 'follow' } : { mode: 'pin', ...(x.installedVersion ? { version: x.installedVersion } : {}) }),
+                      }, x.pinned ? '跟随最新' : '固定版本')
+                    : null,
+                  /**
+                   * U50 批 2：市场行「选择版本」。
+                   * 旧后端没有 versions / installedVersion 字段时整块隐藏，行为与之前一致。
+                   */
+                  !x.revoked && Array.isArray(x.versions) && x.versions.length > 0
+                    && (x.versions.length > 1 || (x.installed && !!x.installedVersion))
+                    ? h('button', {
+                        type: 'button', className: 'roost-btn', style: { marginTop: 6, marginLeft: 6 },
+                        disabled: marketBusy === x.id || !!scopeAsk || !!revokeAsk || !!versionFor,
+                        title: x.installedVersion ? `当前已装 v${x.installedVersion}` : '选择要安装的版本',
+                        onClick: () => setVersionFor({
+                          id: x.id, name: x.name || x.id, installed: !!x.installed,
+                          versions: x.versions, installedVersion: x.installedVersion || '',
+                        }),
+                      }, '选择版本')
+                    : null,
                 )),
               )
             : (market && market.ok === false
@@ -24260,9 +27288,357 @@ export function createLegacyClient(require) {
                   ? '当前筛选下没有条目，换个词或清掉筛选。'
                   : '市场里还没有扩展条目。') : null),
         ),
+        /**
+         * 脚本段（任务 032）：单文件 `index.mjs`，宿主 `import()` 进来直接调。
+         *
+         * 与上面扩展列表的关系是**并列**，不是子分类：脚本没有子进程、没有
+         * 令牌、没有受管块，运维方式完全不同（装完即生效、卸载只删目录）。
+         * 塞进扩展列表里会让「为什么这个没有『停用』按钮」变成一个反复要解释的问题。
+         *
+         * 权限一律摆在这一行上（`permLines` 是后端给的人话行），不用点开：
+         * 主人 2026-11-14 的要求是「装之前就能看出它会碰到什么」。
+         */
+        h('div', {
+          className: 'roost-diag-h',
+          style: { marginTop: 12, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
+        },
+          '脚本（单文件 · 进程内 / worker 可切）',
+          h('label', {
+            style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5, fontWeight: 400 },
+          },
+            h('input', {
+              type: 'checkbox',
+              checked: market?.scriptsEnabled !== false,
+              disabled: marketBusy === 'scripts',
+              onChange: (e) => toggleScripts(e.target.checked),
+            }),
+            market?.scriptsEnabled === false ? '已停用' : '已启用'),
+          h('span', { className: 'roost-faint' }, '默认开；关掉后市场不展示、已装的不加载'),
+        ),
+        market?.scriptsEnabled === false
+          ? null
+          : ((market?.scripts || []).length
+            ? h('div', { className: 'roost-list', style: { marginTop: 6 } },
+                market.scripts.map((x) => h('div', { key: `script-${x.id}`, className: 'ext-row' },
+                  h('span', { className: 't' },
+                    `${x.name || x.id} · ${x.id}`,
+                    x.version ? h('span', { className: 'd' }, ` · v${x.version}`) : null,
+                    h('span', { className: 'd' },
+                      ` · ${x.size ? `${Math.round((x.size / 1024) * 10) / 10} KB` : '大小未知'}`),
+                    h('span', { className: 'd' }, x.runtime === 'worker' ? ' · worker' : ' · 进程内'),
+                    x.revoked ? h('span', { className: 'd', style: { color: 'var(--bad)' } }, ' · 已撤回') : null,
+                    x.updateAvailable ? h('span', { className: 'd', style: { color: 'var(--warn)' } }, ' · 有更新') : null,
+                    x.installed ? h('span', { className: 'd' }, ' · 已装') : null,
+                    /** 条目不合规的原因（超 256KB / 未知权限 / 缺 sha256）直接摆出来 */
+                    x.label ? h('span', { className: 'd', style: { color: 'var(--bad)' } }, ` · ${x.label}`) : null,
+                    /** 054：监督层停用（崩溃 / 卡住）红徽章；093：有 serviceState 时按其分类渲染，无则回退旧文案 */
+                    (() => {
+                      const svc = x.serviceState
+                      const offSuffix = scriptDisabledAtSuffix(x, scriptHealth)
+                      if (svc && typeof svc === 'object') {
+                        const b = serviceBadgeOf(svc)
+                        if (!b) return null
+                        return h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 4 } },
+                          h('span', { className: 'd', style: { color: b.color }, title: b.title },
+                            ` · ${b.text}${svc.state === 'disabled' ? offSuffix : ''}`),
+                          /** 204：仅 broken 行给「重试」，复用当前页刷新（零新路由） */
+                          svc.state === 'broken'
+                            ? h('button', {
+                                type: 'button', className: 'roost-btn',
+                                style: { fontSize: 11, padding: '0 6px', lineHeight: '18px' },
+                                title: '重新拉取当前页列表数据',
+                                disabled: svcRetrying[`script:${x.id}`] === true,
+                                onClick: () => retryService(`script:${x.id}`),
+                              }, svcRetrying[`script:${x.id}`] ? '重试中…' : '重试')
+                            : null)
+                      }
+                      return x.disabled
+                        ? h('span', { className: 'd', style: { color: 'var(--bad)' } },
+                            ` · 已停用（${x.disabledReason === 'hang' ? '卡住' : '崩溃'}）${offSuffix}`)
+                        : null
+                    })(),
+                  ),
+                  x.description ? h('span', { className: 'd' }, x.description) : null,
+                  h('span', { className: 'd', style: { display: 'block', marginTop: 3 } },
+                    (x.permLines || []).length
+                      ? `权限：${x.permLines.map((p) => p.label).join('、')}`
+                      : '权限：无（拿不到文件 / 网络 / 模型 / 记忆）'),
+                  h('div', { style: { display: 'flex', gap: 6, marginTop: 6, flexWrap: 'wrap' } },
+                    x.revoked
+                      ? h('span', { className: 'd' }, '拒绝安装')
+                      : (!x.installable
+                        ? h('span', { className: 'd', style: { color: 'var(--bad)' } }, x.label || '条目不合规，拒绝安装')
+                        : h('button', {
+                            type: 'button', className: 'roost-btn',
+                            disabled: marketBusy === x.id || !!scopeAsk || !!revokeAsk,
+                            onClick: () => marketAct('extensions.market.install', x.id),
+                          }, x.installed ? (x.updateAvailable ? '更新' : '重装') : '安装')),
+                    x.installed
+                      ? h(ConfirmLink, {
+                          label: '卸载', confirmLabel: '确认卸载脚本',
+                          disabled: marketBusy === x.id || !!scopeAsk || !!revokeAsk,
+                          onConfirm: () => marketAct('extensions.market.remove', x.id),
+                        })
+                      : null,
+                    x.disabled
+                      ? h('button', {
+                          type: 'button', className: 'roost-btn',
+                          disabled: marketBusy === `rt:${x.id}`,
+                          onClick: () => retryScript(x.id),
+                        }, '重试')
+                      : h('button', {
+                          type: 'button',
+                          className: 'roost-btn',
+                          disabled: marketBusy === x.id || marketBusy === `rt:${x.id}`,
+                          onClick: () => toggleScriptRuntime(x.id, x.runtime === 'worker' ? 'inprocess' : 'worker'),
+                        }, x.runtime === 'worker' ? '切回进程内' : '切到 worker'),
+                  ),
+                )),
+              )
+            : h('div', { className: 'roost-empty' },
+                market
+                  ? '市场里还没有脚本条目。'
+                  : '刷新市场后这里会列出可安装的脚本。')),
+          scriptCtx
+            ? h('div', { className: 'roost-faint', style: { marginTop: 4 } },
+                `上下文预取：命中 ${scriptCtx.hit}/${scriptCtx.sent + scriptCtx.miss}（P50 ${scriptCtx.p50}ms / P95 ${scriptCtx.p95}ms）`)
+            : null,
+          scriptHealthLine
+            ? h('div', { className: 'roost-faint', style: { marginTop: 4 } }, scriptHealthLine)
+            : null,
+          h('div', { className: 'roost-faint', style: { marginTop: 4 } },
+            'worker 只隔离崩溃与死循环，不是文件系统沙盒：脚本仍能读进程可读的文件'),
         ] : []),
         ...(showInstalled ? [
         h('div', { className: 'roost-diag-h', style: { marginTop: 12 } }, '已装扩展'),
+        /**
+         * B3 开发者 · 源码安装（104 子方案 §Q1 / §4.3）：仅 `devMode=true` 显示。
+         * 公开 GitHub 仓库 tarball 直装（未验签、未审核）；tier/scope 二次确认走
+         * 既有 `scopeAsk` 弹窗，绝不跳过确认。
+         */
+        devMode
+          ? h('div', {
+              className: 'roost-item',
+              style: { marginTop: 6 },
+            },
+              h('div', { className: 'roost-diag-h' }, '开发者 · 源码安装'),
+              h('div', { className: 'roost-note' },
+                '从公开 GitHub 仓库 tarball 直装（未验签、未审核的代码，仅开发者模式可见）；仅限公开仓库，commit 解析失败会降级记录。'),
+              h('div', { style: { display: 'flex', gap: 6, marginTop: 6, flexWrap: 'wrap', alignItems: 'center' } },
+                h('input', {
+                  className: 'roost-input', value: srcRepo, spellCheck: false,
+                  placeholder: 'owner/repo', style: { width: 180 },
+                  onChange: (e) => setSrcRepo(e.target.value),
+                }),
+                h('input', {
+                  className: 'roost-input', value: srcRef, spellCheck: false,
+                  placeholder: 'ref（tag / 分支 / commit）', style: { width: 190 },
+                  onChange: (e) => setSrcRef(e.target.value),
+                }),
+                h('input', {
+                  className: 'roost-input', value: srcSubdir, spellCheck: false,
+                  placeholder: 'subdir（可选）', style: { width: 150 },
+                  onChange: (e) => setSrcSubdir(e.target.value),
+                }),
+                h('button', {
+                  type: 'button', className: 'roost-btn',
+                  disabled: srcBusy || !srcRepo.trim() || !srcRef.trim(),
+                  title: '拉取 GitHub tarball 并校验清单 / 二次确认权限后落位',
+                  onClick: () => sourceInstallAct(),
+                }, srcBusy ? '安装中…' : '源码安装'),
+              ),
+            )
+          : null,
+        /**
+         * 042 严格模式开关（默认关）。
+         *
+         * 放这里而不是设置页：它只管「已装扩展能不能启用」，跟这一页的列表
+         * 是同一件事。值来自后端（`extensions.get.strictRequired`），开关只
+         * 负责把选择写进 `config.json`；关 = 015 的只提示，开 = 缺必填不能启用。
+         */
+        h('div', {
+          className: 'roost-item',
+          style: { marginTop: 6, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' },
+        },
+          h('span', { className: 't' }, '必填缺失时禁止启用（严格模式）',
+            h('span', { className: 'd' }, ` · ${data?.strictRequired ? '已开启' : '已关闭'}`)),
+          h('label', {
+            style: {
+              marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 6,
+              fontSize: 11.5, fontWeight: 400,
+            },
+          },
+            h('input', {
+              type: 'checkbox',
+              checked: data?.strictRequired === true,
+              disabled: strictBusy || !data,
+              onChange: (e) => toggleStrict(e.target.checked),
+            }),
+            data?.strictRequired ? '已开启' : '已关闭'),
+        ),
+        h('div', { className: 'roost-note' },
+          '关 = 只提示（红点 + 「缺 N 项」）；开 = 缺必填不能启用 / 更新，拒绝时点名缺哪几项；不影响已启用的扩展。'),
+        /**
+         * 历史消息出口（045）：`config.extensions.history`。
+         *
+         * 放这一页而不是设置页：它只决定「已装扩展 / 脚本能不能翻聊天记录」，
+         * 和上面的清单是同一件事。值一律从 `/config` 读（`hist`），开关只负责
+         * 把选择写进 `config.json` —— 前端不自己存一份，否则磁盘与界面漂移后
+         * 显示的和真正生效的会是两件事。
+         */
+        h('div', { className: 'roost-diag-h', style: { marginTop: 12 } }, '历史消息出口'),
+        h('div', {
+          className: 'roost-item',
+          style: { marginTop: 6, display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' },
+        },
+          histCheck('允许扩展读历史（history:read）', 'enabled',
+            '关掉后 `/v1/history` 直接拒（reason: history_disabled）'),
+          histCheck('必须单独授 history:read', 'scopeRequired',
+            '关掉 = 只给了 memory:read 的扩展也能读'),
+          histCheck('允许列会话清单 / 查别的群（跨会话）', 'crossChat',
+            '打开后也只能查群，别人的私聊永远不开放'),
+          histCheck('允许脚本 api.history', 'allowScript',
+            '脚本还要在 permissions 里声明 history:read 才拿得到'),
+        ),
+        h('div', {
+          className: 'roost-item',
+          style: { marginTop: 6, display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' },
+        },
+          h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12 } },
+            '单次上限',
+            h('input', {
+              className: 'roost-input', type: 'number', min: 1, max: 2000, style: { width: 90 },
+              value: hist?.maxLimit ?? 500,
+              disabled: histBusy || !hist,
+              onChange: (e) => saveHist({ maxLimit: Number(e.target.value) }),
+            }), '条'),
+          h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12 } },
+            '保留期',
+            h('input', {
+              className: 'roost-input', type: 'number', min: 0, max: 3650, style: { width: 90 },
+              value: hist?.retentionDays ?? 0,
+              disabled: histBusy || !hist,
+              onChange: (e) => saveHist({ retentionDays: Number(e.target.value) }),
+            }), '天（0 = 不限）'),
+        ),
+        h('div', { className: 'roost-note' },
+          '默认只给「正文 + 发送人 + 时间」，附件只给类型与描述（不含图片字节、不含本地路径）；'
+          + '上限被夹时返回里带 clampedTo；from 早于保留期回 retention_expired。'),
+        /**
+         * B4 ToolDebug 卡片（104 子方案 §Q4）：仅 `devMode && toolDebug` 时显示。
+         * 最近条目列表 / 过滤 / 清空（只清内存）；只读白名单试跑另受
+         * `toolDebugAllowRun` 门控，并且走 ConfirmLink 二次确认。
+         */
+        ...(devMode && toolDebug ? [
+          h('div', { className: 'roost-diag-h', style: { marginTop: 12 } }, '工具调试（ToolDebug）'),
+          h('div', { className: 'roost-note' },
+            `最近 ${tdTotal} 条（内存环形 200 条，重启即清）；入参与结果已脱敏，超过 2048 字符截断。`),
+          h('div', {
+            className: 'roost-item',
+            style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginTop: 6 },
+          },
+            h('input', {
+              className: 'roost-input', placeholder: '工具名', value: tdName,
+              onChange: (e) => setTdName(e.target.value), style: { width: 140 },
+            }),
+            h('input', {
+              className: 'roost-input', placeholder: '会话 sessionId', value: tdSession,
+              onChange: (e) => setTdSession(e.target.value), style: { width: 160 },
+            }),
+            h('label', {
+              style: { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12 },
+            },
+              h('input', {
+                type: 'checkbox', checked: tdOk === 'false',
+                onChange: (e) => setTdOk(e.target.checked ? 'false' : ''),
+              }), '只看失败'),
+            h('button', {
+              type: 'button', className: 'roost-btn',
+              disabled: tdBusy === 'trace',
+              onClick: () => loadToolTrace(),
+            }, tdBusy === 'trace' ? '刷新中…' : '刷新'),
+            h(ConfirmLink, {
+              label: '清空', confirmLabel: '确认清空', danger: true,
+              disabled: tdBusy === 'clear',
+              onConfirm: async () => {
+                setTdBusy('clear')
+                try {
+                  const r = await EXT_POST('extensions.toolDebug.clear', {})
+                  if (r?.ok === false) { toast(r.message || r.reason || '清空失败'); return }
+                  toast(`已清空 ${r?.cleared ?? 0} 条`)
+                  await loadToolTrace()
+                } finally { setTdBusy('') }
+              },
+            }),
+          ),
+          (tdRows || []).length
+            ? h('div', { className: 'roost-list', style: { marginTop: 6 } },
+                tdRows.map((row, i) => h('div', { key: i, className: 'roost-item' },
+                  h('span', { className: 't' },
+                    `${row.name || '(未命名)'} · ${row.source || 'host'}/${row.phase || 'done'}`),
+                  h('span', { className: 'd' },
+                    ` · ${row.ms !== undefined ? `${row.ms}ms` : 'pre'}`
+                    + ` · ${row.ok === undefined ? '结果未知' : (row.ok ? '成功' : '失败')}`
+                    + `${row.truncated ? ' · 已截断' : ''}`
+                    + `${row.sessionId ? ` · 会话 ${row.sessionId}` : ''}`),
+                  row.error ? h('div', { className: 'd', style: { color: 'var(--bad)' } }, row.error) : null,
+                  h('div', { className: 'd', style: { wordBreak: 'break-all' } },
+                    `入参：${typeof row.args === 'string' ? row.args : JSON.stringify(row.args)}`),
+                  row.resultPreview
+                    ? h('div', { className: 'd', style: { wordBreak: 'break-all' } }, `结果：${row.resultPreview}`)
+                    : null,
+                )))
+            : h('div', { className: 'roost-empty' }, '还没有观测记录。'),
+          toolDebugAllowRun
+            ? h('div', { style: { marginTop: 8 } },
+                h('div', { className: 'roost-diag-h' }, '只读白名单试跑'),
+                h('div', {
+                  className: 'roost-item',
+                  style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' },
+                },
+                  h('input', {
+                    className: 'roost-input', value: tdRunName,
+                    onChange: (e) => setTdRunName(e.target.value),
+                    placeholder: '只读工具名', style: { width: 160 },
+                  }),
+                  h('input', {
+                    className: 'roost-input', value: tdRunArgs,
+                    onChange: (e) => setTdRunArgs(e.target.value),
+                    placeholder: '{"参数":…}', style: { flex: 1, minWidth: 160 },
+                  }),
+                  h(ConfirmLink, {
+                    label: '试跑', confirmLabel: '确认试跑（只读白名单）',
+                    disabled: tdBusy === 'run',
+                    onConfirm: async () => {
+                      let parsed = {}
+                      try {
+                        const t = String(tdRunArgs || '').trim()
+                        parsed = t ? JSON.parse(t) : {}
+                      } catch { toast('参数不是合法 JSON'); return }
+                      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+                        toast('参数必须是 JSON 对象'); return
+                      }
+                      setTdBusy('run')
+                      try {
+                        const r = await EXT_POST('extensions.toolDebug.run', {
+                          name: String(tdRunName || '').trim(), args: parsed, confirm: true,
+                        })
+                        setTdRunOut(r)
+                        if (r?.ok === false) { toast(r.message || r.reason || '试跑失败'); return }
+                        toast(`试跑完成（${r.ms ?? 0}ms）`)
+                        await loadToolTrace()
+                      } finally { setTdBusy('') }
+                    },
+                  }),
+                ),
+                tdRunOut
+                  ? h('div', { className: 'roost-note', style: { wordBreak: 'break-all' } },
+                      `试跑结果：${tdRunOut.resultPreview ?? tdRunOut.message ?? ''}`)
+                  : null,
+              )
+            : h('div', { className: 'roost-faint', style: { marginTop: 6 } },
+                '只读试跑未开启（config.extensions.toolDebugAllowRun）'),
+        ] : []),
         /**
          * 有目录、但清单不合格的扩展：`list()` 会静默跳过，面板就只剩一句
          * 「还没有东西」，用户根本不知道自己的扩展怎么了。把原因直接摆出来。
@@ -24273,6 +27649,32 @@ export function createLegacyClient(require) {
               + data.problems.map((x) => `${x.id}（${(x.errors || []).join('；')}）`).join('；')
               + '。修好它的 plugin.json 再刷新即可。')
           : null,
+        /**
+         * 074（U51）：预热 / 装载失败的扩展不能只剩 debug 日志。
+         * 后端 `extensions.get` 顶层带 `loadErrors`（按 id 字典序），这里逐条摆错因 +
+         * 「重试」按钮；重试走 `extensions.retry`，后端异步重踢预热。
+         */
+        (data?.loadErrors || []).length
+          ? h('div', { className: 'roost-note', style: { color: 'var(--bad)', marginTop: 4 } },
+              `⚠ ${data.loadErrors.length} 个扩展加载/预热失败：`,
+              h('div', { className: 'roost-list' },
+                data.loadErrors.map((x) => h('div', {
+                  key: x.id, className: 'roost-item',
+                  style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
+                },
+                  h('span', {
+                    className: 't',
+                    title: `阶段 ${x.phase || 'warm'} · ${new Date(Number(x.at) || 0).toLocaleString()}`,
+                  }, `${x.id}（${x.reason}）`),
+                  h('button', {
+                    type: 'button', className: 'roost-btn',
+                    disabled: extRetrying[x.id] === true,
+                    onClick: () => retryExtWarm(x.id),
+                  }, extRetrying[x.id] ? '重试中…' : '重试'),
+                )),
+              ),
+            )
+          : null,
         (data?.rows || []).length
           ? h('div', { className: 'roost-list' },
               data.rows.map((x) => h('div', { key: x.id, className: 'ext-row' },
@@ -24280,6 +27682,14 @@ export function createLegacyClient(require) {
                   `${x.name} · ${x.id}`,
                   h('span', { className: 'd' }, ` · ${x.bytes} 字节 / ${x.chars} 字（单条上限 ${x.cap} 字）`),
                   h('span', { className: 'd' }, x.foreign ? ' · 用户手写' : ' · 市场装'),
+                  /** B1：已装行的固定版本徽章（来自同一份市场行；旧后端 / 手写目录不画） */
+                  ((mr) => (mr && mr.pinned
+                    ? h('span', {
+                        className: 'd',
+                        style: { color: 'var(--accent, #3b82f6)' },
+                        title: `已固定 v${mr.pinnedVersion || ''}，不自动跟随更新`,
+                      }, ` · 已固定${mr.pinnedVersion ? ` v${mr.pinnedVersion}` : ''}${mr.pinDrift ? '（与当前版本不一致）' : ''}`)
+                    : null))(pinRowForInstalled(x)),
                   x.locallyModified ? h('span', { className: 'd', style: { color: 'var(--warn)' } }, ` · ${x.label}`) : null,
                   x.sha256Valid ? h('span', { className: 'd' }, ' · 校验和有效') : null,
                   /** 令牌实际拿到的 scope：清单写的和实际授的可能不一样，必须看得见。 */
@@ -24305,15 +27715,46 @@ export function createLegacyClient(require) {
                    * 直到调用时 401 / 缺 token 才暴露——那时用户只会怀疑「扩展坏了」。
                    * 这里把「缺哪几项」直接摆出来，点一下展开设置。
                    *
-                   * 只展示、不拦截：见上面 `installGapOf` 的注释与 handoff/015 §一。
+                   * 只展示、不拦截（默认）：见上面 `installGapOf` 的注释与 handoff/015 §一。
+                   * 042 之后「要不要拦」由上面那个严格模式开关决定，而红点点名的
+                   * 与拒绝时点名的是**同一份** `missing`。
                    */
-                  x.configStatus && x.configStatus.ok === false
-                    ? h('span', {
-                        className: 'roost-warn-dot',
-                        title: `缺 ${x.configStatus.missing.length} 项必填：${x.configStatus.missing.join('、')}（点击展开设置）`,
-                        onClick: () => openCfg(x.id),
-                      }, `配置不完整 · 缺 ${x.configStatus.missing.length} 项`)
-                    : null,
+                  /**
+                   * 093（U58-min）：行上有 `serviceState` 时按分类渲染徽章（ok 不画；
+                   * title 用服务端固定 reason，没配可点开设置）；没有该字段（旧后端）
+                   * 时严格回退原来的 `configStatus` 红点逻辑。
+                   */
+                  (() => {
+                    const svc = x.serviceState
+                    if (svc && typeof svc === 'object') {
+                      const b = serviceBadgeOf(svc)
+                      if (!b) return null
+                      return h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 4 } },
+                        h('span', {
+                          className: 'roost-warn-dot',
+                          style: { color: b.color, cursor: b.cfgLink ? 'pointer' : 'default' },
+                          title: b.title,
+                          onClick: b.cfgLink ? () => openCfg(x.id) : undefined,
+                        }, b.text),
+                        /** 204：仅 broken 行给「重试」，复用当前页刷新（零新路由） */
+                        svc.state === 'broken'
+                          ? h('button', {
+                              type: 'button', className: 'roost-btn',
+                              style: { fontSize: 11, padding: '0 6px', lineHeight: '18px' },
+                              title: '重新拉取当前页列表数据',
+                              disabled: svcRetrying[`ext:${x.id}`] === true,
+                              onClick: () => retryService(`ext:${x.id}`),
+                            }, svcRetrying[`ext:${x.id}`] ? '重试中…' : '重试')
+                          : null)
+                    }
+                    return x.configStatus && x.configStatus.ok === false
+                      ? h('span', {
+                          className: 'roost-warn-dot',
+                          title: `缺 ${x.configStatus.missing.length} 项必填：${x.configStatus.missing.join('、')}（点击展开设置）`,
+                          onClick: () => openCfg(x.id),
+                        }, `配置不完整 · 缺 ${x.configStatus.missing.length} 项`)
+                      : null
+                  })(),
                 ),
                 h('textarea', {
                   className: 'roost-input', rows: 2, style: { width: '100%', marginTop: 6 },
@@ -24376,6 +27817,35 @@ export function createLegacyClient(require) {
                     disabled: marketBusy === x.id || !!scopeAsk || !!revokeAsk,
                     onConfirm: () => marketAct('extensions.market.remove', x.id, x.foreign ? { force: true } : {}),
                   }),
+                  ((vf) => vf
+                    ? h('button', {
+                        type: 'button', className: 'roost-btn',
+                        disabled: marketBusy === x.id || !!scopeAsk || !!revokeAsk || !!versionFor,
+                        title: `当前已装 v${vf.installedVersion}`,
+                        onClick: () => setVersionFor(vf),
+                      }, '选择版本')
+                    : null)(versionEntryForInstalled(x)),
+                  /** B1 固定版本：已装行的「固定版本 / 跟随最新」 */
+                  ((mr) => (mr
+                    ? h('button', {
+                        type: 'button', className: 'roost-btn',
+                        disabled: marketBusy === x.id || !!scopeAsk || !!revokeAsk,
+                        title: mr.pinned
+                          ? `当前固定 v${mr.pinnedVersion || ''}，点击改为跟随最新`
+                          : '固定当前已装版本，不自动更新',
+                        onClick: () => marketAct('extensions.market.pin', x.id,
+                          mr.pinned ? { mode: 'follow' } : { mode: 'pin', ...(mr.installedVersion ? { version: mr.installedVersion } : {}) }),
+                      }, mr.pinned ? '跟随最新' : '固定版本')
+                    : null))(pinRowForInstalled(x)),
+                  /** B2 开发者模式：已装行的「重载」按钮（devMode 关时不显示） */
+                  devMode
+                    ? h('button', {
+                        type: 'button', className: 'roost-btn',
+                        disabled: marketBusy === x.id || !!scopeAsk || !!revokeAsk,
+                        title: '重新加载扩展入口（开发者模式）；MCP 扩展需在 DSH 侧重连',
+                        onClick: () => marketAct('extensions.dev.reload', x.id),
+                      }, '重载')
+                    : null,
                 ),
                 cfgFor === x.id && cfgData
                   ? h('div', {
@@ -24431,15 +27901,19 @@ export function createLegacyClient(require) {
         /** 两个 ask 互斥：万一都非空，只显示停用确认，避免两层遮罩叠着误点「授权并安装」 */
         scopeAsk && !revokeAsk
           ? h(ConfirmModal, {
-              title: scopeAsk.tierLabel
-                ? `扩展权限 · ${scopeAsk.tier} ${scopeAsk.tierLabel}`
-                : '扩展索要敏感权限',
-              /** 后端 installNotice() 的人话风险全文优先，英文 scope 只作附录 */
+              title: scopeAsk.kind === 'script'
+                ? `脚本权限确认 · ${scopeAsk.id}`
+                : (scopeAsk.kind === 'source'
+                  ? `源码安装确认 · ${scopeAsk.id}`
+                  : (scopeAsk.tierLabel
+                    ? `扩展权限 · ${scopeAsk.tier} ${scopeAsk.tierLabel}`
+                    : '扩展索要敏感权限')),
+              /** 后端 installNotice() / permNotice() 的人话风险全文优先，英文 scope 只作附录 */
               message: (scopeAsk.message
                 || `扩展「${scopeAsk.id}」索要：\n\n${scopesText(scopeAsk.scopes)}`)
                 + (scopeAsk.scopes?.length ? `\n\n申请的 scope：${scopesText(scopeAsk.scopes)}` : '')
                 + (scopeAsk.confirm === 'type-name'
-                  ? '' : '\n\n确认授权并安装？'),
+                  ? '' : (scopeAsk.kind === 'script' ? '\n\n确认安装？' : '\n\n确认授权并安装？')),
               /** L3 核心接管：必须手打扩展 id，不给「点一下就授权」 */
               extra: scopeAsk.confirm === 'type-name'
                 ? h('div', { style: { padding: '0 12px 12px' } },
@@ -24451,15 +27925,37 @@ export function createLegacyClient(require) {
                       onChange: (e) => setTierTyped(e.target.value),
                     }))
                 : null,
-              confirmText: scopeAsk.confirm === 'type-name' ? '我已确认，授权并安装' : '授权并安装',
+              /**
+               * 脚本（任务 032）：必须点一次明确的确认，不许「一路回车就装完」。
+               * 文案不用「授权」——脚本拿的不是令牌 scope，而是进程内的能力。
+               */
+              confirmText: scopeAsk.confirm === 'type-name'
+                ? '我已确认，授权并安装'
+                : (scopeAsk.kind === 'script' ? '我知道了，安装' : (scopeAsk.kind === 'source' ? '确认源码安装' : '授权并安装')),
               danger: true, busy: scopeBusy,
               onClose: () => {
                 if (scopeBusy) return
                 setScopeAsk(null)
                 setTierTyped('')
-                toast('已取消安装（未授权）')
+                toast(scopeAsk.kind === 'script' ? '已取消安装（未落位）' : '已取消安装（未授权）')
               },
               onConfirm: confirmScopeAct,
+            })
+          : null,
+        /** 151：批量更新 L2 聚合确认（展示要授什么 + 后果；取消/关闭不发任何请求） */
+        batchScopeAsk && !revokeAsk && !scopeAsk
+          ? h(ConfirmModal, {
+              title: `批量更新权限确认 · ${batchScopeAsk.rows.length} 个扩展`,
+              message: batchConfirmMessageOf(batchScopeAsk.rows),
+              confirmText: '授权并更新',
+              danger: true,
+              busy: batchBusy,
+              onClose: () => {
+                if (batchBusy) return
+                setBatchScopeAsk(null)
+                toast('已取消批量授权（未更新需要确认的扩展）')
+              },
+              onConfirm: confirmBatchScopesAct,
             })
           : null,
         revokeAsk
@@ -24509,6 +28005,108 @@ export function createLegacyClient(require) {
                   type: 'button', className: 'roost-btn', disabled: forkBusy,
                   onClick: () => setForkFor(''),
                 }, '取消')),
+            )
+          : null,
+        /**
+         * U50 批 2：VersionModal（「选择版本」弹窗，市场行 / 已装行共用）。
+         * 只读已有 market 行数据；安装沿用 marketAct（version 随 extra 透传，
+         * 跨 needs_scope_confirm 确认后仍装所选版本）。
+         */
+        versionFor
+          ? h('div', {
+              className: 'cap-modal',
+              onClick: () => { if (marketBusy !== versionFor.id) setVersionFor(null) },
+            },
+              h('div', {
+                className: 'cap-modal-b', style: { width: 'min(520px,100%)' },
+                onClick: (e) => e.stopPropagation(),
+              },
+                h('div', { className: 'cap-modal-h' },
+                  h('span', { className: 't' }, `选择版本 · ${versionFor.name}`),
+                  h('button', {
+                    type: 'button', className: 'roost-btn',
+                    disabled: marketBusy === versionFor.id,
+                    onClick: () => setVersionFor(null),
+                  }, '关闭'),
+                ),
+                h('div', { className: 'cap-modal-c' },
+                  ((vlist) => {
+                    const installedVer = versionFor.installedVersion || ''
+                    const instIdx = vlist.findIndex((v) => v.version === installedVer)
+                    return vlist.map((v, i) => {
+                      const isLatest = vlist[0]?.version === v.version
+                      const isCurrent = !!installedVer && v.version === installedVer
+                      const incompatible = v.compatible === false
+                      const revoked = v.revoked === true
+                      const downgrade = !!installedVer && instIdx >= 0 && i > instIdx
+                      const busy = marketBusy === versionFor.id
+                      const reason = revoked ? '已撤回' : (incompatible ? `不兼容：需宿主 ≥ ${v.minHost || ''}` : '')
+                      return h('div', {
+                        key: v.version,
+                        style: {
+                          padding: '8px 0',
+                          borderBottom: '1px solid var(--line-soft)',
+                        },
+                      },
+                        h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' } },
+                          h('strong', null, `v${v.version}`),
+                          isLatest ? h('span', { className: 'd' }, '最新') : null,
+                          isCurrent ? h('span', { className: 'd' }, '已装') : null,
+                          revoked ? h('span', { className: 'd', style: { color: 'var(--bad)' } }, '已撤回') : null,
+                          incompatible
+                            ? h('span', { className: 'd', style: { color: 'var(--bad)' } },
+                                v.minHost ? `不兼容：需宿主 ≥ ${v.minHost}` : '不兼容')
+                            : null,
+                          v.releasedAt ? h('span', { className: 'd' }, String(v.releasedAt)) : null,
+                        ),
+                        downgrade
+                          ? h('div', { className: 'roost-note', style: { color: 'var(--warn)' } },
+                              '降级：将替换当前目录、保留 config.json，可能缺新功能')
+                          : null,
+                        h('div', { style: { marginTop: 6 } },
+                          revoked || incompatible
+                            ? h('button', {
+                                type: 'button', className: 'roost-btn', disabled: true,
+                                title: reason || '不可安装',
+                              }, isCurrent ? '重装' : '安装此版本')
+                            : isCurrent
+                              ? h(ConfirmLink, {
+                                  label: '重装',
+                                  confirmLabel: '确认强制重装（覆盖当前版本）',
+                                  danger: false, disabled: busy,
+                                  onConfirm: () => doVersionInstall(v.version, { force: true }),
+                                })
+                              : downgrade
+                                ? h(ConfirmLink, {
+                                    label: '切换到此版本',
+                                    confirmLabel: '降级：将替换当前目录、保留 config.json，可能缺新功能',
+                                    disabled: busy,
+                                    onConfirm: () => doVersionInstall(v.version),
+                                  })
+                                : h('button', {
+                                    type: 'button', className: 'roost-btn',
+                                    disabled: busy,
+                                    onClick: () => doVersionInstall(v.version),
+                                  }, installedVer ? '切换到此版本' : '安装此版本'),
+                        ),
+                      )
+                    })
+                  })(Array.isArray(versionFor.versions) ? versionFor.versions : []),
+                ),
+                h('div', {
+                  className: 'cap-modal-s',
+                  style: {
+                    display: 'flex', justifyContent: 'flex-end',
+                    borderBottom: 0, borderTop: '1px solid var(--line-soft)',
+                  },
+                },
+                  h('button', {
+                    type: 'button', className: 'roost-btn',
+                    disabled: marketBusy === versionFor.id,
+                    onClick: () => setVersionFor(null),
+                  }, '关闭'),
+                ),
+              ),
             )
           : null,
       )
@@ -26288,6 +29886,444 @@ export function createLegacyClient(require) {
 
 
     /**
+     * U55 批 3：插件过滤页（自然语言生成 → 框架校验 → dry-run 样例 → 确认启用）。
+     *
+     * **确认前绝不发保存请求**：只有 `confirmSave` 会打 `PUT /panel/plugin-filters/save`；
+     * 生成只调 `POST /panel/plugin-filters/generate`，dry-run 只调 `POST /panel/plugin-filters/check`。
+     * 插件过滤不可用时停止提交。
+     */
+    function PluginFiltersTab({ toast }) {
+      const DEFAULT_SAMPLES = [
+        {
+          name: '群聊普通成员', kind: 'group', isDirect: false, chatId: 'g1', groupId: 'g1',
+          guildId: '', channelId: '', userId: 'u1', botId: 'main', isCommand: false,
+          command: '', level: 9999, isOwner: false, mentioned: false,
+        },
+        {
+          name: '私聊主人', kind: 'c2c', isDirect: true, chatId: 'u1', groupId: '',
+          guildId: '', channelId: '', userId: 'u1', botId: 'main', isCommand: false,
+          command: '', level: 0, isOwner: true, mentioned: false,
+        },
+        {
+          name: '群命令', kind: 'group', isDirect: false, chatId: 'g1', groupId: 'g1',
+          guildId: '', channelId: '', userId: 'u2', botId: 'main', isCommand: true,
+          command: 'help', level: 2, isOwner: false, mentioned: true,
+        },
+      ]
+      const SAMPLE_KEYS = [
+        'kind', 'isDirect', 'chatId', 'groupId', 'guildId', 'channelId',
+        'userId', 'botId', 'isCommand', 'command', 'level', 'isOwner', 'mentioned',
+      ]
+      const [plugins, setPlugins] = useState([])
+      const [loading, setLoading] = useState(true)
+      const [err, setErr] = useState('')
+      const [upgrade, setUpgrade] = useState('')
+      const [pluginId, setPluginId] = useState('')
+      const [description, setDescription] = useState('')
+      const [candidate, setCandidate] = useState(null)
+      const [generating, setGenerating] = useState(false)
+      const [genErr, setGenErr] = useState('')
+      const [genNotice, setGenNotice] = useState('')
+      const [saving, setSaving] = useState(false)
+      const [checking, setChecking] = useState(false)
+      const [checkResult, setCheckResult] = useState(null)
+      const [notice, setNotice] = useState('')
+      const [samples, setSamples] = useState(() => DEFAULT_SAMPLES.map((x) => ({ ...x })))
+      const abortRef = useRef(null)
+      const runSeq = useRef(0)
+
+      const badgeOf = (f) => {
+        if (f?.enabled && f?.valid === false) return { text: '无效', tone: 'bad' }
+        if (f?.enabled) return { text: '已启用', tone: 'ok' }
+        return { text: '无', tone: '' }
+      }
+
+      const loadPlugins = useCallback(async () => {
+        setLoading(true)
+        try {
+          const r = await get('/panel/plugin-filters/plugins')
+          if (!r || r.ok === false) {
+            if (r?.httpStatus === 426 || r?.error === 'framework_too_old') {
+              setUpgrade(r?.message || '请在机器人管理中手动配置插件过滤。')
+              setErr('')
+            } else {
+              setErr(r?.message || '读不到插件列表（接口没通）')
+            }
+            return
+          }
+          if (r.supported === false) {
+            setUpgrade(r.message || '请在机器人管理中手动配置插件过滤。')
+            return
+          }
+          setUpgrade('')
+          setErr('')
+          const list = Array.isArray(r.plugins) ? r.plugins : []
+          setPlugins(list)
+          setPluginId((cur) => (cur && list.some((p) => p.id === cur) ? cur : (list[0]?.id || '')))
+        } catch (e) {
+          setErr('读取插件列表失败：' + (e?.message || e))
+        } finally {
+          setLoading(false)
+        }
+      }, [])
+      useEffect(() => { loadPlugins() }, [loadPlugins])
+
+      const selected = plugins.find((p) => p.id === pluginId) || null
+      const filter = selected?.filter || null
+      const selectedBadge = badgeOf(filter)
+
+      const sendJson = (path, method, body, signal) => req(path, {
+        method,
+        headers: { 'content-type': 'application/json' },
+        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+        ...(signal ? { signal } : {}),
+      })
+
+      const failureText = (r, fallback) => {
+        if (r?.httpStatus === 426 || r?.error === 'framework_too_old') {
+          const msg = r?.message || '请在机器人管理中手动配置插件过滤。'
+          setUpgrade(msg)
+          return msg
+        }
+        return r?.message || r?.error || fallback
+      }
+
+      const runGenerate = async () => {
+        if (upgrade) { toast?.(upgrade); return }
+        const pid = String(pluginId || '').trim()
+        const desc = String(description || '').trim()
+        if (!pid) { setGenErr('先选一个插件'); toast?.('先选一个插件'); return }
+        if (!desc) { setGenErr('先用自然语言写下过滤需求'); toast?.('先用自然语言写下过滤需求'); return }
+        setGenErr('')
+        setGenNotice('')
+        setCandidate(null)
+        setCheckResult(null)
+        setGenerating(true)
+        const seq = ++runSeq.current
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null
+        abortRef.current = controller
+        try {
+          const r = await sendJson('/panel/plugin-filters/generate', 'POST', { pluginId: pid, description: desc }, controller?.signal)
+          if (seq !== runSeq.current) return
+          if (!r || r.ok === false) {
+            const msg = failureText(r, '生成失败')
+            setGenErr(msg)
+            if (r?.raw) {
+              setCandidate({
+                raw: r.raw, normalized: r.normalized || '', description: r.description || '',
+                valid: false, error: r.error || '', message: r.message || '',
+              })
+            }
+            toast?.(msg)
+            return
+          }
+          setCandidate({
+            raw: r.raw || '', normalized: r.normalized || '',
+            description: r.description || '', valid: true, error: '',
+          })
+          setGenNotice('生成完成：请核对候选表达式，确认无误后再点「确认启用」（确认前不会保存）')
+        } catch (e) {
+          if (seq !== runSeq.current) return
+          const msg = e?.name === 'AbortError' ? '已取消生成' : ('生成失败：' + (e?.message || e))
+          setGenErr(msg)
+          toast?.(msg)
+        } finally {
+          if (seq === runSeq.current) {
+            setGenerating(false)
+            abortRef.current = null
+          }
+        }
+      }
+
+      const cancelGenerate = () => {
+        runSeq.current += 1
+        try { abortRef.current?.abort?.() } catch {}
+        abortRef.current = null
+        setGenerating(false)
+        setGenNotice('已取消生成（未保存）')
+      }
+
+      const updateSample = (idx, key, value) => {
+        setSamples((rows) => rows.map((r, i) => (i === idx ? { ...r, [key]: value } : r)))
+      }
+      const addSample = () => {
+        if (samples.length >= 50) { toast?.('样例最多 50 条'); return }
+        setSamples((rows) => rows.concat([{
+          name: `样例 ${rows.length + 1}`, kind: 'group', isDirect: false, chatId: 'g1', groupId: 'g1',
+          guildId: '', channelId: '', userId: 'u1', botId: 'main', isCommand: false,
+          command: '', level: 9999, isOwner: false, mentioned: false,
+        }]))
+      }
+      const removeSample = (idx) => {
+        setSamples((rows) => (rows.length <= 1 ? rows : rows.filter((_, i) => i !== idx)))
+      }
+
+      const runCheck = async () => {
+        const expr = String(candidate?.normalized || '').trim()
+        if (!expr) { setGenErr('先有可校验的表达式'); return }
+        setChecking(true)
+        setCheckResult(null)
+        setGenErr('')
+        try {
+          const payloadSamples = samples.map((s) => {
+            const out = {}
+            for (const k of SAMPLE_KEYS) {
+              if (k === 'level') {
+                const n = Number(s[k])
+                out[k] = Number.isFinite(n) ? n : 9999
+              } else if (['isDirect', 'isCommand', 'isOwner', 'mentioned'].includes(k)) {
+                out[k] = s[k] === true
+              } else {
+                out[k] = String(s[k] ?? '')
+              }
+            }
+            return out
+          })
+          const r = await post('/panel/plugin-filters/check', { expression: expr, samples: payloadSamples })
+          if (!r || r.ok === false) {
+            const msg = failureText(r, '校验失败')
+            setGenErr(msg)
+            toast?.(msg)
+            return
+          }
+          setCheckResult(r)
+          if (r.valid === false) setGenNotice('表达式校验未通过：' + (r.message || r.error || '语法不合法'))
+        } catch (e) {
+          setGenErr('校验失败：' + (e?.message || e))
+        } finally {
+          setChecking(false)
+        }
+      }
+
+      const confirmSave = async () => {
+        if (upgrade) { toast?.(upgrade); return }
+        const pid = String(pluginId || '').trim()
+        const expr = String(candidate?.normalized || '').trim()
+        if (!pid || !expr || candidate?.valid !== true) {
+          setGenErr('没有可保存的合法候选表达式')
+          toast?.('没有可保存的合法候选表达式')
+          return
+        }
+        setSaving(true)
+        setGenErr('')
+        setNotice('')
+        try {
+          const r = await sendJson('/panel/plugin-filters/save', 'PUT', {
+            pluginId: pid,
+            prompt: String(description || '').trim(),
+            expression: expr,
+          })
+          if (!r || r.ok === false) {
+            const msg = failureText(r, '保存失败')
+            setGenErr(msg)
+            toast?.(msg)
+            return
+          }
+          const msg = '已启用该插件过滤器'
+          setNotice(msg)
+          toast?.(msg)
+          setCandidate(null)
+          setCheckResult(null)
+          await loadPlugins()
+        } catch (e) {
+          const msg = '保存失败：' + (e?.message || e)
+          setGenErr(msg)
+          toast?.(msg)
+        } finally {
+          setSaving(false)
+        }
+      }
+
+      const clearFilter = async () => {
+        if (upgrade) { toast?.(upgrade); return }
+        const pid = String(pluginId || '').trim()
+        if (!pid) { toast?.('先选一个插件'); return }
+        setSaving(true)
+        setGenErr('')
+        setNotice('')
+        try {
+          const r = await sendJson('/panel/plugin-filters', 'DELETE', { pluginId: pid })
+          if (!r || r.ok === false) {
+            const msg = failureText(r, '清空失败')
+            setGenErr(msg)
+            toast?.(msg)
+            return
+          }
+          const msg = r.removed ? '已清空该插件过滤器' : '该插件本来没有过滤器'
+          setNotice(msg)
+          toast?.(msg)
+          setCandidate(null)
+          setCheckResult(null)
+          await loadPlugins()
+        } catch (e) {
+          const msg = '清空失败：' + (e?.message || e)
+          setGenErr(msg)
+          toast?.(msg)
+        } finally {
+          setSaving(false)
+        }
+      }
+
+      const boolCell = (s, idx, key) => h('td', null, h('input', {
+        type: 'checkbox', checked: s[key] === true, disabled: saving || checking || Boolean(upgrade),
+        onChange: (e) => updateSample(idx, key, e.target.checked),
+      }))
+
+      return h('div', null,
+        h(Sec, {
+          n: '01', title: '插件过滤',
+          right: h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } },
+            h('button', {
+              type: 'button', className: 'roost-btn', disabled: loading,
+              onClick: () => loadPlugins(),
+            }, loading ? '读取中…' : '刷新')),
+        },
+          upgrade
+            ? h('div', { className: 'roost-note', style: { color: 'var(--bad)' } }, `当前不可用。${upgrade}`)
+            : null,
+          h('div', { className: 'roost-note' },
+            '用自然语言描述想让某个插件在什么情况下生效；生成只给候选，确认启用前不会保存，'
+            + '写回统一经框架 /api/plugin-filters/*。生成会调模型（最长约 15 秒），框架请求 15 秒，总预算约 30 秒。'),
+          err ? h('div', { className: 'roost-note', style: { color: 'var(--bad)' } }, err) : null,
+          h(AtRow, { label: '插件', hint: '只列出普通插件（ext:* 与 __core 不可过滤）；徽章：无 / 已启用 / 无效' },
+            h(Dropdown, {
+              value: pluginId, disabled: loading || Boolean(upgrade),
+              className: 'roost-input', style: { width: '100%' },
+              onChange: (e) => {
+                setPluginId(e.target.value)
+                setCandidate(null)
+                setCheckResult(null)
+                setGenErr('')
+                setNotice('')
+              },
+            }, plugins.length
+              ? plugins.map((p) => {
+                  const b = badgeOf(p.filter)
+                  return h('option', { key: p.id, value: p.id }, `${p.name || p.id}（${b.text}）`)
+                })
+              : h('option', { value: '' }, loading ? '读取中…' : '没有可过滤的插件'))),
+          selected ? h('div', { className: 'roost-note' },
+            h('span', null, '当前状态：'),
+            h(Pill, { tone: selectedBadge.tone }, selectedBadge.text),
+            filter?.expression ? h('code', { className: 'roost-mono', style: { marginLeft: 6 } }, filter.expression) : null,
+            filter?.error ? h('span', { style: { color: 'var(--bad)', marginLeft: 6 } }, `（${filter.error}）`) : null) : null,
+          h(AtRow, { label: '自然语言描述', hint: '例如：只让群 123 里的管理员和主人触发这个插件；不接收私聊' },
+            h('textarea', {
+              className: 'roost-input', rows: 3, value: description,
+              disabled: generating || saving || Boolean(upgrade),
+              placeholder: '用一句话说明这个插件在什么情况下才生效',
+              onChange: (e) => setDescription(e.target.value),
+            })),
+          h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 8 } },
+            h('button', {
+              type: 'button', className: 'roost-primary',
+              disabled: generating || saving || Boolean(upgrade),
+              onClick: runGenerate,
+            }, generating ? '生成中…' : '生成'),
+            generating ? h('button', { type: 'button', className: 'roost-btn', onClick: cancelGenerate }, '取消') : null,
+            candidate ? h('button', {
+              type: 'button', className: 'roost-btn',
+              disabled: generating || saving || Boolean(upgrade),
+              onClick: runGenerate,
+            }, '重新生成') : null,
+            h('span', { className: 'roost-faint' },
+              generating ? '正在生成（模型最长约 15 秒，可点取消）…' : '等待态可取消；超时会明确提示且不会保存。')),
+          genErr ? h('div', { className: 'roost-note', style: { color: 'var(--bad)' } }, genErr) : null,
+          genNotice ? h('div', { className: 'roost-note', style: { color: 'var(--warn, #b8860b)' } }, genNotice) : null,
+          notice ? h('div', { className: 'roost-note', style: { color: 'var(--ok)' } }, notice) : null,
+          candidate ? h('div', { className: 'roost-note', style: { marginTop: 8 } },
+            h('strong', null, '候选展示'),
+            candidate.raw ? h('div', { className: 'roost-mono' }, `模型原始输出：${candidate.raw}`) : null,
+            candidate.normalized ? h('div', { className: 'roost-mono' }, `归一化表达式：${candidate.normalized}`) : null,
+            candidate.description ? h('div', null, `中文解释：${candidate.description}`) : null,
+            candidate.valid === false
+              ? h('div', { style: { color: 'var(--bad)' } }, `未通过：${candidate.message || candidate.error || '表达式不合法'}`)
+              : null,
+            h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 } },
+              h('button', {
+                type: 'button', className: 'roost-primary',
+                disabled: !candidate.valid || saving || Boolean(upgrade),
+                onClick: confirmSave,
+              }, saving ? '保存中…' : '确认启用'),
+              h('button', {
+                type: 'button', className: 'roost-btn',
+                disabled: saving || Boolean(upgrade),
+                onClick: clearFilter,
+              }, '清空'),
+              h('button', {
+                type: 'button', className: 'roost-btn',
+                disabled: checking || !candidate.valid || Boolean(upgrade),
+                onClick: runCheck,
+              }, checking ? '试跑中…' : '试跑样例（dry-run）')))
+            : h('div', { style: { display: 'flex', gap: 8, marginTop: 8 } },
+              h('button', {
+                type: 'button', className: 'roost-btn',
+                disabled: saving || Boolean(upgrade) || !pluginId,
+                onClick: clearFilter,
+              }, '清空')),
+          h('div', { style: { marginTop: 12 } },
+            h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
+              h('strong', null, 'dry-run 样例表'),
+              h('span', { className: 'roost-faint' }, `默认 3 条，可增删（最多 50 条）；点「试跑样例（dry-run）」查看命中结果`),
+              h('button', {
+                type: 'button', className: 'roost-btn',
+                disabled: samples.length >= 50 || Boolean(upgrade),
+                onClick: addSample,
+              }, '添加样例')),
+            h('table', { className: 'roost-table', style: { width: '100%', marginTop: 6 } },
+              h('thead', null, h('tr', null,
+                ['说明', 'kind', 'isDirect', 'userId', 'groupId', 'isCommand', 'command', 'level', 'isOwner', 'mentioned', '']
+                  .map((t, i) => h('th', { key: i }, t)))),
+              h('tbody', null, samples.map((s, idx) => h('tr', { key: idx },
+                h('td', null, h('input', {
+                  className: 'roost-input', value: s.name || '',
+                  onChange: (e) => updateSample(idx, 'name', e.target.value),
+                })),
+                h('td', null, h(Dropdown, {
+                  className: 'roost-input', value: s.kind || 'group',
+                  onChange: (e) => updateSample(idx, 'kind', e.target.value),
+                }, ['group', 'c2c', 'guild', 'dm'].map((k) => h('option', { key: k, value: k }, k)))),
+                boolCell(s, idx, 'isDirect'),
+                h('td', null, h('input', {
+                  className: 'roost-input', value: s.userId || '',
+                  onChange: (e) => updateSample(idx, 'userId', e.target.value),
+                })),
+                h('td', null, h('input', {
+                  className: 'roost-input', value: s.groupId || '',
+                  onChange: (e) => updateSample(idx, 'groupId', e.target.value),
+                })),
+                boolCell(s, idx, 'isCommand'),
+                h('td', null, h('input', {
+                  className: 'roost-input', value: s.command || '',
+                  onChange: (e) => updateSample(idx, 'command', e.target.value),
+                })),
+                h('td', null, h('input', {
+                  className: 'roost-input', type: 'number', value: s.level,
+                  onChange: (e) => updateSample(idx, 'level', e.target.value),
+                })),
+                boolCell(s, idx, 'isOwner'),
+                boolCell(s, idx, 'mentioned'),
+                h('td', null, h('button', {
+                  type: 'button', className: 'roost-btn',
+                  disabled: samples.length <= 1,
+                  onClick: () => removeSample(idx),
+                }, '删除'))))))),
+          checkResult ? h('div', { className: 'roost-note', style: { marginTop: 8 } },
+            checkResult.valid === false
+              ? h('div', { style: { color: 'var(--bad)' } },
+                `dry-run 校验未通过：${checkResult.message || checkResult.error || '语法不合法'}`)
+              : h('div', null,
+                `dry-run 校验通过：${checkResult.description || '（无中文解释）'}`),
+            Array.isArray(checkResult.results)
+              ? h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 } },
+                checkResult.results.map((x) => h(Pill, {
+                  key: x.index, tone: x.pass ? 'ok' : '',
+                }, `样例 ${Number(x.index) + 1}：${x.pass ? '命中' : '不命中'}`)))
+              : null) : null),
+      )
+    }
+
+    /**
      * 梗库：全局词条（命中才注入）。
      *
      * 为什么不放在人格页：词条**不跟人设走**——换人格它还在，同一个梗也不用
@@ -26304,6 +30340,27 @@ export function createLegacyClient(require) {
       const [checkText, setCheckText] = useState('')
       const [check, setCheck] = useState(null)
       const [busy, setBusy] = useState('')
+      /** 204（G1-27 U47 B3）：只读「试查」——走 POST /memes/lookup，不写词条/不落盘 */
+      const [lookupQ, setLookupQ] = useState('')
+      const [lookupRows, setLookupRows] = useState(null)
+      const [lookupBusy, setLookupBusy] = useState(false)
+      const LOOKUP_VIA = {
+        exact: '字面（完全）', contains: '字面（包含）', initials: '首字母',
+        'initials-contains': '首字母（包含）', fuzzy: '模糊',
+      }
+      const runLookup = async () => {
+        const query = String(lookupQ || '').trim()
+        if (!query) { setLookupRows(null); return }
+        setLookupBusy(true)
+        try {
+          const r = await post('/memes/lookup', { query, limit: 3 })
+          if (r?.ok === false) { setLookupRows(null); toast(r.message || '试查失败'); return }
+          setLookupRows(Array.isArray(r?.rows) ? r.rows : [])
+        } catch (e) {
+          setLookupRows(null)
+          toast('试查失败：' + (e?.message || e))
+        } finally { setLookupBusy(false) }
+      }
 
       const load = async () => {
         try {
@@ -26491,6 +30548,45 @@ export function createLegacyClient(require) {
                     h('span', { className: 'd', style: { marginLeft: 8 } }, x.note),
                   ),
                 )))
+            : null,
+        ),
+        /**
+         * 204（G1-27 U47 B3）：只读「试查」——与 lookup_meme 同一评分口径，但走面板
+         * 只读路由 `/memes/lookup`：不改词条、不落盘、不调写接口、不占模型轮配额。
+         */
+        h(Sec, { n: '05', title: '试查（只读）' },
+          h('div', { className: 'roost-note' },
+            '查一下某句话会命中哪些词条：展示命中词条、命中方式与分数。'
+            + '**只读**：不改词条、不落盘、不调用写接口，也不占模型每轮的查询次数。'),
+          h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8, alignItems: 'center' } },
+            h('input', {
+              className: 'roost-input', style: { flex: '1 1 200px' },
+              placeholder: '输入一句话或拼音首字母（如 破防 / pf）',
+              value: lookupQ,
+              onChange: (e) => { setLookupQ(e.target.value); setLookupRows(null) },
+              onKeyDown: (e) => { if (e.key === 'Enter') runLookup() },
+            }),
+            h('button', {
+              type: 'button', className: 'roost-btn',
+              disabled: lookupBusy || !lookupQ.trim(),
+              onClick: runLookup,
+            }, lookupBusy ? '试查中…' : '试查'),
+            lookupRows !== null
+              ? h('span', { className: 'roost-faint' }, `命中 ${lookupRows.length} 条`)
+              : null,
+          ),
+          lookupRows !== null
+            ? (lookupRows.length
+                ? h('div', { className: 'roost-list', style: { marginTop: 8 } },
+                    lookupRows.map((x, i) => h('div', { key: i, className: 'ext-row' },
+                      h('span', { className: 't' },
+                        h('span', { className: 'roost-code' }, String(x?.key || '')),
+                        h('span', { className: 'd', style: { marginLeft: 8 } },
+                          `${LOOKUP_VIA[x?.via] || String(x?.via || '未知')} · ${Number(x?.score) || 0} 分`),
+                        x?.text ? h('div', { className: 'd', style: { marginTop: 2 } }, String(x.text)) : null,
+                      ),
+                    )))
+                : h('div', { className: 'roost-empty', style: { marginTop: 8 } }, '没有命中词条。'))
             : null,
         ),
       )
@@ -26691,15 +30787,552 @@ export function createLegacyClient(require) {
     }
 
     /**
-     * 关于：版本、仓库、许可、反馈群。
-     *
-     * 以前这些散在「更新」页和 README 里——用户想知道「我装的是哪个版本、
-     * 这个项目能不能商用」，得翻三处。单独一页成本极低。
+     * 放行占位的陈旧阈值（毫秒）：与 `ts-src/review.ts` 的 `RELEASING_STALE_MS` 同值（120000）。
+     * 后端 `release()` 对 `decision:'releasing'` 只在 `now - releasingAt < 120000` 时挡回，
+     * 超时可重新领取；面板据此把陈旧的「放行中…」放开成可点的「重新放行」。
      */
-    function AboutTab({ toast }) {
-      const [ver, setVer] = useState(null)
+    const RELEASING_STALE_MS = 120000
+    /**
+     * 判断一条日志的 `releasing` 占位是否已陈旧（236 U-01）。
+     * `releasingAt` 缺失/非法按陈旧处理（后端仍会再做一次 120s 校验兜底）。
+     */
+    function isReleasingStale(it, now = Date.now()) {
+      if (String(it?.decision ?? '') !== 'releasing') return false
+      const at = Number(it?.releasingAt)
+      if (!it?.releasingAt || !Number.isFinite(at)) return true
+      return now - at >= RELEASING_STALE_MS
+    }
+
+    /**
+     * 审核（052）：发送前审核的观测页 —— 状态卡 + 最近 50 条 + 放行 + 清空。
+     *
+     * 为什么只做「观测 + 放行 + 清空」，不做 inline 编辑器：这一层的日常动作只有
+     * 两个——「这半句被拦了，要不要发」和「这些正文副本别留了」。改文案应该回聊天里
+     * 让她重说；在面板上改一遍再发，等于绕过审核自己写话，那是另一种风险。
+     *
+     * 数据两路：状态卡读写 `config.review`（走既有 `config.patch`，不新造接口），
+     * 列表读 `GET /review/log?limit=50`（新的在前）。
+     */
+    function ReviewTab({ config, saveCfg, toast, log, reload, setTab }) {
+      const r = config?.review || {}
+      const sc = r.scopes || {}
+      const items = Array.isArray(log?.items) ? log.items : []
+      const [saving, setSaving] = useState(false)
+      const [err, setErr] = useState('')
+      const [askClear, setAskClear] = useState(false)
+      const [releasing, setReleasing] = useState('')
+      /** 批19：旧配置缺 review 键的升级告知（后端 reviewLegacy；「知道了」仅本次隐藏，刷新仍在） */
+      const [legacyAck, setLegacyAck] = useState(false)
+      const [reviewTouched, setReviewTouched] = useState(false)
+      /** 236：30s 重渲染一次，让超过 120s 的 releasing 行自动变为可「重新放行」（卸载清定时器） */
+      const [, setTick] = useState(0)
       useEffect(() => {
-        get('/update/check').then((r) => setVer(r && r.ok !== false ? r : null)).catch(() => setVer(null))
+        const timer = setInterval(() => setTick((n) => n + 1), 30000)
+        return () => clearInterval(timer)
+      }, [])
+      /**
+       * 数字框用「草稿 + 失焦落库」。
+       *
+       * 直接受控绑到 config 的话，删掉 `4000` 最后一个 `0` 的瞬间就把 400 存进去
+       * （服务端再夹到 1000），紧接着整页重渲染、光标被顶掉——数字框基本没法用。
+       */
+      const [draftTimeout, setDraftTimeout] = useState(String(r.timeoutMs ?? 4000))
+      const [draftChars, setDraftChars] = useState(String(r.maxInputChars ?? 2000))
+      const [draftModel, setDraftModel] = useState(String(r.model || ''))
+      const timeoutKey = String(r.timeoutMs ?? 4000)
+      const charsKey = String(r.maxInputChars ?? 2000)
+      const modelKey = String(r.model || '')
+      useEffect(() => { setDraftTimeout(timeoutKey) }, [timeoutKey])
+      useEffect(() => { setDraftChars(charsKey) }, [charsKey])
+      useEffect(() => { setDraftModel(modelKey) }, [modelKey])
+
+      /** 三档的差别就是「允许改到哪一步」，用一句话说清，别只给英文键名 */
+      const MODES = [
+        { id: 'proofread', label: '只改错字（proofread）' },
+        { id: 'tone', label: '改错字 + 调语气（tone，默认）' },
+        { id: 'rewrite', label: '允许改结构（rewrite）' },
+      ]
+      const MODE_HINT = {
+        proofread: '只修错别字与标点，不动语气和结构',
+        tone: '在错字之外把语气调成她平时的样子',
+        rewrite: '允许重排句子结构（日期、数字、链接、@ 仍会被本地守回原文）',
+      }
+      /**
+       * 四个场景。**键序是 label 在前**：`client-render.test.js` 的 A7 用源码正则
+       * `/[{] id: 'group', label: '群聊'/` 盯「旧的一级组「群聊」有没有被并掉」，
+       * 这里写成同样的字面形状会被它误当成那个一级组。换成 label 在前就绕开歧义。
+       */
+      const SCOPES = [
+        { label: '群聊', id: 'group' },
+        { label: '私聊', id: 'c2c' },
+        { label: '频道', id: 'guild' },
+        { label: '主动开口', id: 'proactive' },
+      ]
+      const SCENE_LABEL = { group: '群聊', c2c: '私聊', guild: '频道', proactive: '主动' }
+      /**
+       * 判定徽章的色调与含义。
+       *
+       * `blocked` 用 bad（红）：它是唯一「这句话没发出去」的状态，也是用户来这页
+       * 的原因；`skipped` / `fallback` 用 warn（黄）——没审、但话发出去了。
+       */
+      const DECISION_TONE = {
+        pass: 'ok', fixed: 'ok', released: 'ok',
+        blocked: 'bad', skipped: 'warn', fallback: 'warn', releasing: 'warn',
+        quota_exceeded: 'warn',
+      }
+      const DECISION_HINT = {
+        pass: '模型看过了，一个字没改',
+        fixed: '模型改过，发出的是审后那句',
+        blocked: '拦下没发（模型报错 / 超时）',
+        skipped: '跳过没审（太短 / 该场景关着 / 审核忙）',
+        fallback: '降级直发（连续失败后按 onRepeatedFailure 走）',
+        released: '被拦下后由主人在面板上放行',
+        releasing: '正在放行（等发送结果；超时后可重新放行）',
+        quota_exceeded: '今日审核额度用完，降级直发（原文未审）',
+      }
+
+      const patch = async (next, okText) => {
+        if (!saveCfg) { setErr('面板没接上保存接口，请刷新重试'); return false }
+        setSaving(true); setErr('')
+        try {
+          const res = await saveCfg({ review: next })
+          /**
+           * 409（配置在别处改过）与校验失败都在 `ok:false` 里，**必须显示出来**：
+           * 吞掉的表现是「显示开着、实际没开」（`client.ts:30823` 那条注释）。
+           */
+          if (res && res.ok === false) { setErr(res.error || res.message || '保存失败'); return false }
+          /** 保存过 review 后后端落盘已有 review 键，旧配置告知不再出现 */
+          setReviewTouched(true)
+          toast?.(okText || '已保存')
+          return true
+        } catch (e) {
+          setErr(String(e?.message || e))
+          return false
+        } finally {
+          setSaving(false)
+        }
+      }
+
+      /** 数字框：先夹到服务端同一区间，再落库；非法输入不提交、只提示 */
+      const commitNum = (key, lo, hi, raw, okText) => {
+        const n = Number(String(raw ?? '').trim())
+        if (!Number.isFinite(n)) { setErr('这里要填数字'); return }
+        const v = Math.max(lo, Math.min(hi, Math.round(n)))
+        patch({ [key]: v }, `${okText}：${v}`)
+      }
+
+      /** 审核模型：失焦提交；与服务端同口径 trim 并截到 80 字符 */
+      const commitModel = () => {
+        const v = String(draftModel ?? '').trim().slice(0, 80)
+        patch({ model: v }, v ? `审核模型已改为：${v}` : '审核模型已清空，跟随默认模型')
+      }
+
+      /** 放行：把被拦下的原文真发出去（后端只认 blocked，且幂等） */
+      const doRelease = async (id) => {
+        setReleasing(id); setErr('')
+        try {
+          const res = await post('/review/release', { id })
+          if (res && res.ok === false) setErr(res.message || res.reason || '放行失败')
+          else toast?.('已放行：原文已发出')
+          await reload?.()
+        } catch (e) {
+          setErr(String(e?.message || e))
+        } finally {
+          setReleasing('')
+        }
+      }
+
+      /** 清空：删的是本地正文副本，删了不可恢复，所以弹窗写清楚 */
+      const doClear = async () => {
+        setAskClear(false); setSaving(true); setErr('')
+        try {
+          const res = await post('/review/clear', {})
+          if (res && res.ok === false) setErr(res.message || '清空失败')
+          else toast?.(`已清空 ${Math.max(0, Number(res?.removed) || 0)} 条审核记录`)
+          await reload?.()
+        } catch (e) {
+          setErr(String(e?.message || e))
+        } finally {
+          setSaving(false)
+        }
+      }
+
+      /** 状态行：左边说清「现在是开是关」，右边负责改（与安全防护页同一种排法） */
+      const row = (label, on, hint, onToggle) => h('div', { className: 'roost-item' },
+        h('span', { className: 't' }, label,
+          h('span', { className: 'd' }, ' · ' + (on ? '已开启' : '已关闭'))),
+        h('div', {
+          style: {
+            marginLeft: 'auto', display: 'flex', alignItems: 'center',
+            gap: 10, flexWrap: 'wrap', justifyContent: 'flex-end',
+          },
+        },
+          h('span', { className: 'd', style: { textAlign: 'right' } }, hint),
+          onToggle ? h(Switch, { on, disabled: saving || !config, label, onToggle }) : null))
+
+      /** 一条记录：徽章 / 时间 / 场景 / 维度 / 耗时 / tokens / 原因 / before → after */
+      const rowOf = (it) => {
+        const id = String(it?.id ?? '')
+        const decision = String(it?.decision ?? '')
+        const stale = isReleasingStale(it)
+        const dims = Array.isArray(it?.dims) && it.dims.length ? it.dims.join('、') : '—'
+        const scene = SCENE_LABEL[String(it?.scene ?? '')] || String(it?.scene ?? '—')
+        return h('div', { key: id || undefined, className: 'roost-item', style: { display: 'block', padding: '8px 0' } },
+          h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
+            h('span', {
+              className: 'roost-pill ' + (DECISION_TONE[decision] || ''),
+              title: DECISION_HINT[decision] || '',
+            }, decision || '—'),
+            h('span', { className: 'd', title: it?.at ? new Date(Number(it.at)).toLocaleString() : '' },
+              `${ago(it?.at)} · ${scene} · ${Math.max(0, Number(it?.ms) || 0)} ms · 维度 ${dims}`),
+            /**
+             * `tokens` 现在恒 0（`review.ts` 还没记用量）。显示 0 就是报假数据，
+             * 统一显示 `—`，等真记上了再换回数字。
+             */
+            h('span', { className: 'd', title: '本版还没记 token 用量' }, 'tokens —'),
+            it?.degraded ? h('span', { className: 'roost-pill warn' }, '降级') : null,
+            decision === 'blocked' || decision === 'releasing'
+              ? h('button', {
+                  type: 'button', className: 'roost-btn', style: { marginLeft: 'auto' },
+                  disabled: !!releasing || saving || (decision === 'releasing' && !stale),
+                  title: decision === 'blocked'
+                    ? '把这条被拦下的原文直接发出去'
+                    : stale
+                      ? '上次放行超过 2 分钟没有结果，按陈旧占位重新放行（后端会再校验一次）'
+                      : '正在放行，等发送结果（超过 2 分钟后可重新放行）',
+                  onClick: () => { if (decision === 'blocked' || (decision === 'releasing' && stale)) doRelease(id) },
+                }, releasing === id
+                    ? '放行中…'
+                    : decision === 'releasing'
+                      ? (stale ? '重新放行' : '放行中…')
+                      : '放行')
+              : null,
+          ),
+          it?.reason ? h('div', { className: 'd', style: { marginTop: 4 } }, '原因：' + String(it.reason)) : null,
+          h('div', {
+            className: 'roost-mono',
+            style: { marginTop: 4, whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontSize: 11.5, lineHeight: 1.7, opacity: 0.92 },
+          },
+            String(it?.before ?? ''),
+            h('span', { style: { opacity: 0.55, margin: '0 6px' } }, '→'),
+            String(it?.after ?? '')),
+        )
+      }
+
+      return h('div', null,
+        config ? null : h('div', { className: 'roost-empty', style: { marginBottom: 8 } },
+          '配置还在读（开关和数字框暂时点不动）。一直这样的话点最下面「去配置全文核一遍」看看 /config 接口。'),
+        err ? h('div', { className: 'roost-empty', style: { color: 'var(--bad, #e5484d)', marginBottom: 8 } }, err) : null,
+
+        log?.reviewLegacy === true && !legacyAck && !reviewTouched
+          ? h('div', {
+              className: 'roost-note roost-warn-panel',
+              style: { marginBottom: 8, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' },
+            },
+              h('span', { style: { flex: '1 1 320px' } },
+                '检测到旧版配置：发送前审核现默认开启（每条外发多一次模型调用；tone / rewrite 档单次审核失败即拦下不发，连续 3 次失败后按「失败策略」继续拦下或降级直发；proofread 档失败走本地兜底照发）。可在本页关闭或改档位。'),
+              h('button', { type: 'button', className: 'roost-btn', onClick: () => setLegacyAck(true) }, '知道了'))
+          : null,
+        h(Sec, { n: '01', title: '总开关与档位' },
+          row('发送前把正文过一遍模型', r.enabled !== false,
+            '关掉等于这层审核不存在：错字、跑偏的语气都会直接发出去。',
+            (next) => patch({ enabled: next }, next ? '已开启' : '已关闭')),
+          h('div', { className: 'roost-item' },
+            h('span', { className: 't' }, '审核档位',
+              h('span', { className: 'd' }, ' · ' + (MODE_HINT[r.mode] || MODE_HINT.tone))),
+            h('div', { style: { marginLeft: 'auto', minWidth: 220 } },
+              h(Dropdown, {
+                className: 'roost-input',
+                style: { width: '100%', padding: '3px 8px', fontSize: 11.5 },
+                value: String(r.mode || 'tone'),
+                disabled: saving || !config,
+                onChange: (e) => patch({ mode: String(e.target.value) }, '档位已改'),
+              },
+                MODES.map((m) => h('option', { key: m.id, value: m.id }, m.label)),
+              ),
+            ),
+          ),
+          h('div', { className: 'roost-item' },
+            h('span', { className: 't' }, '连续 3 次失败之后',
+              h('span', { className: 'd' }, ' · ' + (r.onRepeatedFailure === 'passthrough' ? '降级直发' : '继续拦下'))),
+            h('div', { style: { marginLeft: 'auto', minWidth: 220 } },
+              h(Dropdown, {
+                className: 'roost-input',
+                style: { width: '100%', padding: '3px 8px', fontSize: 11.5 },
+                value: String(r.onRepeatedFailure || 'block'),
+                disabled: saving || !config,
+                onChange: (e) => patch({ onRepeatedFailure: String(e.target.value) }, '策略已改'),
+              },
+                h('option', { key: 'block', value: 'block' }, '继续拦下（block，默认）'),
+                h('option', { key: 'passthrough', value: 'passthrough' }, '降级直发（passthrough）'),
+              ),
+            ),
+          ),
+          h('div', { className: 'roost-note' },
+            '默认是「宁可不发，不发错话」：模型连错 3 次时继续拦下，等它恢复。'
+            + '改成降级直发之后，那种情况下正文会不经审核直接出去——只在你更怕「她哑巴」时才选它。'),
+        ),
+
+        h(Sec, { n: '02', title: '按场景开关' },
+          ...SCOPES.map((s) => row(s.label, sc[s.id] !== false,
+            s.id === 'proactive' ? '她主动开口的那条（主动搭话 / 收尾补一句）' : `发到${s.label}的正文`,
+            (next) => patch({ scopes: { [s.id]: next } }, `${s.label}审核${next ? '已开' : '已关'}`))),
+          h('div', { className: 'roost-note' },
+            '关掉某一档，那一档的外发文本完全不送审（也不留记录）。'
+            + '四个场景各管各的：群里怕说错、私聊想让她放松点，这是最常见的组合。'),
+        ),
+
+        h(Sec, { n: '03', title: '超时与长度' },
+          h('div', { className: 'roost-item' },
+            h('span', { className: 't' }, '单次审核超时（毫秒）',
+              h('span', { className: 'd' }, ' · 1000–30000，默认 4000')),
+            h('div', { style: { marginLeft: 'auto', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
+              h('input', {
+                className: 'roost-input', type: 'number', min: 1000, max: 30000, step: 500,
+                style: { width: 110 }, value: draftTimeout, disabled: saving || !config,
+                onChange: (e) => setDraftTimeout(e.target.value),
+                onBlur: () => commitNum('timeoutMs', 1000, 30000, draftTimeout, '超时已改为'),
+              }),
+              h('span', { className: 'd' }, '超时按失败算（tone / rewrite 档会拦下不发）'),
+            ),
+          ),
+          h('div', { className: 'roost-item' },
+            h('span', { className: 't' }, '超过多少字不送审',
+              h('span', { className: 'd' }, ' · 200–20000，默认 2000')),
+            h('div', { style: { marginLeft: 'auto', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
+              h('input', {
+                className: 'roost-input', type: 'number', min: 200, max: 20000, step: 100,
+                style: { width: 110 }, value: draftChars, disabled: saving || !config,
+                onChange: (e) => setDraftChars(e.target.value),
+                onBlur: () => commitNum('maxInputChars', 200, 20000, draftChars, '长度上限已改为'),
+              }),
+              h('span', { className: 'd' }, '截断审会误判，所以超了整条不审（记录里是 skipped）'),
+            ),
+          ),
+          /** 审核模型（063 U06 接线）：可编辑，失焦提交 `config.review.model` */
+          h('div', { className: 'roost-item' },
+            h('span', { className: 't' }, '审核用的模型',
+              h('span', { className: 'd' }, ' · 可填 provider/model')),
+            h('div', { style: { marginLeft: 'auto', display: 'flex', gap: 8, alignItems: 'center' } },
+              h('input', {
+                className: 'roost-input', type: 'text',
+                style: { width: 220 }, value: draftModel, disabled: saving || !config,
+                placeholder: '留空 = 跟随默认模型；可填 provider/model',
+                onChange: (e) => setDraftModel(e.target.value),
+                onBlur: commitModel,
+              }),
+            ),
+          ),
+          h('div', { className: 'roost-note' },
+            '留空 = 审核跟随默认模型；填了就用指定模型审（没写 provider 时用当前会话模型的 provider）。改完下一轮生效。'),
+        ),
+
+        h(Sec, {
+          n: '04',
+          title: '最近 50 条',
+          right: h('button', {
+            type: 'button', className: 'roost-btn',
+            disabled: saving || !items.length,
+            title: '删除全部审核正文副本（含私聊）',
+            onClick: () => setAskClear(true),
+          }, '清空日志'),
+        },
+          log && log.ok === false
+            ? h('div', { className: 'roost-empty', style: { color: 'var(--bad, #e5484d)' } },
+                '读不到审核日志：' + (log.message || '接口没回 ok，点下面「刷新」再试'))
+            : null,
+          !log
+            ? h('div', { className: 'roost-empty' }, '正在读审核日志…')
+            : (items.length
+                ? h('div', { className: 'roost-list' }, items.map(rowOf))
+                : h('div', { className: 'roost-empty' },
+                    '还没有记录。审核开着的时候，每条外发文本都会在这里留一条（含私聊正文的本地副本）。')),
+          h('div', { style: { display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap', alignItems: 'center' } },
+            h('button', {
+              type: 'button', className: 'roost-btn', disabled: saving,
+              onClick: () => reload?.(),
+            }, '刷新'),
+            h('span', { className: 'd' },
+              '新的在前；文件里只留最近 200 条（环形），这页显示 50 条。只有 blocked 的行能放行；放行中途中断超过 2 分钟的 releasing 行可「重新放行」。'),
+          ),
+        ),
+
+        h(Sec, { n: '05', title: '在哪儿看 / 怎么排查' },
+          h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } },
+            h('button', {
+              type: 'button', className: 'roost-btn',
+              onClick: () => { if (setTab) setTab('config') },
+            }, '去配置全文核一遍 ↗'),
+            h('button', {
+              type: 'button', className: 'roost-btn',
+              onClick: () => { if (setTab) setTab('logs') },
+            }, '去排障看日志 ↗'),
+          ),
+          h('div', { className: 'roost-note' },
+            '这一页的开关直接写服务端配置（深合并，只改被点的那一个键），改完立刻生效、不用重启；'
+            + '记录来自 data/review-log.json，只增到 200 条，清空就是把这个文件重置成空数组。'),
+        ),
+
+        askClear ? h(ConfirmModal, {
+          title: '清空审核日志？',
+          danger: true,
+          message: '这会删除全部审核正文副本——review-log.json 里每一条 before / after，'
+            + '包含私聊正文。删掉不可恢复。\n\n'
+            + '配置不受影响；之后新的外发文本仍会照常留档。',
+          confirmText: '确认清空',
+          busy: saving,
+          onClose: () => setAskClear(false),
+          onConfirm: doClear,
+        }) : null,
+      )
+    }
+
+    /**
+     * 订阅中心（065 · S3）：只读看板 —— 来源 / 功能 / 投递目标。
+     *
+     * 为什么只读：订阅的增删改都在聊天里完成，面板只负责「现在订阅了什么、
+     * 会发到哪儿」。数据两路：`GET /subscriptions/board` 给主体，
+     * `GET /subscriptions/targets` 只用来把 roomKey 补成会话名；
+     * targets 失败就按空映射降级，不阻塞主体显示。
+     */
+    function SubscriptionsTab() {
+      const [board, setBoard] = useState(null)
+      const [targets, setTargets] = useState({})
+      const [loading, setLoading] = useState(true)
+      const [error, setError] = useState('')
+
+      const load = useCallback(async () => {
+        setLoading(true)
+        setError('')
+        try {
+          const [b, t] = await Promise.all([
+            get('/subscriptions/board'),
+            get('/subscriptions/targets').catch(() => null),
+          ])
+          if (!b || b.ok === false) {
+            setBoard(null)
+            setError(String(b?.message || '读取订阅看板失败'))
+            return
+          }
+          const map = {}
+          if (t && t.ok !== false && Array.isArray(t.targets)) {
+            for (const it of t.targets) {
+              if (it && typeof it.roomKey === 'string' && typeof it.label === 'string' && it.label) {
+                map[it.roomKey] = it.label
+              }
+            }
+          }
+          setBoard(b)
+          setTargets(map)
+        } catch (e) {
+          setBoard(null)
+          setError(String(e?.message || e || '读取订阅看板失败'))
+        } finally {
+          setLoading(false)
+        }
+      }, [])
+
+      useEffect(() => { load() }, [load])
+
+      /** 目标显示名：targets 的 label 非空优先，否则退回 roomKey 尾部（JSON 数组最后一项）或原串 */
+      const targetLabel = (roomKey) => {
+        const key = String(roomKey ?? '')
+        const hit = targets[key]
+        if (hit) return hit
+        try {
+          const arr = JSON.parse(key)
+          if (Array.isArray(arr) && arr.length) return String(arr[arr.length - 1] ?? key)
+        } catch {}
+        const tail = key.split(/[:/]/).filter(Boolean).pop()
+        return tail || key
+      }
+
+      const summary = board?.summary || {}
+      const sources = Array.isArray(board?.sources) ? board.sources : []
+
+      const featureCard = (f, fi) => {
+        const mode = f?.mode === 'one' ? 'one' : 'all'
+        const list = Array.isArray(f?.targets) ? f.targets : []
+        return h('div', { key: String(f?.id ?? fi), className: 'roost-item', style: { display: 'block', padding: '8px 0' } },
+          h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
+            h('span', { className: 't' }, String(f?.name ?? f?.id ?? '')),
+            h('span', { className: 'roost-pill' }, mode === 'one' ? '随机选一' : '每次推送'),
+            f?.paused ? h('span', { className: 'roost-pill warn' }, '已暂停') : null,
+            h('span', { className: 'roost-pill' }, f?.source === 'plan' ? '定制' : '来源默认'),
+          ),
+          f?.description ? h('div', { className: 'd', style: { marginTop: 4 } }, String(f.description)) : null,
+          h('div', { className: 'd', style: { marginTop: 4 } },
+            '投递目标：',
+            list.length
+              ? list.map((k) => h('span', { key: String(k), className: 'roost-pill', style: { marginRight: 4 } }, targetLabel(k)))
+              : '—'),
+        )
+      }
+
+      const sourceCard = (s, si) => {
+        const name = String(s?.name ?? s?.id ?? '')
+        const hint = String(s?.emptyHint ?? '')
+        const features = Array.isArray(s?.features) ? s.features : []
+        return h('div', { key: String(s?.id ?? si), className: 'roost-item', style: { display: 'block', padding: '8px 0' } },
+          h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
+            h('span', { className: 't' }, name || String(s?.id ?? '')),
+            h('span', { className: 'roost-pill' }, `${features.length} 个功能`),
+          ),
+          hint ? h('div', { className: 'd', style: { marginTop: 4 } }, hint) : null,
+          features.length
+            ? h('div', { className: 'roost-list' }, features.map(featureCard))
+            : h('div', { className: 'roost-empty' }, hint || '还没有功能'),
+        )
+      }
+
+      return h('div', null,
+        h(Sec, {
+          n: '01',
+          title: '订阅看板',
+          right: h('button', {
+            type: 'button', className: 'roost-btn', disabled: loading,
+            onClick: () => load(),
+          }, loading ? '刷新中…' : '刷新'),
+        },
+          h('div', { className: 'roost-note' },
+            '只读看板：订阅的增删改在聊天里完成。这里只展示当前接入的来源、功能与投递目标。'),
+          error
+            ? h('div', { className: 'roost-empty', style: { color: 'var(--bad, #e5484d)' } },
+                '读不到订阅看板：' + error,
+                h('button', {
+                  type: 'button', className: 'roost-btn', style: { marginLeft: 8 },
+                  disabled: loading, onClick: () => load(),
+                }, '重试'))
+            : loading && !board
+              ? h('div', { className: 'roost-empty' }, '正在读订阅看板…')
+              : !board
+                ? h('div', { className: 'roost-empty' }, '还没有来源接入')
+                : h('div', null,
+                    h('div', { style: { display: 'flex', gap: 12, flexWrap: 'wrap', margin: '6px 0 10px' } },
+                      h('span', { className: 'roost-pill' }, `来源 ${Math.max(0, Number(summary.sources) || 0)}`),
+                      h('span', { className: 'roost-pill' }, `功能 ${Math.max(0, Number(summary.features) || 0)}`),
+                      h('span', { className: 'roost-pill' }, `播报 ${Math.max(0, Number(summary.reports) || 0)} 条`),
+                      h('span', { className: 'roost-pill' },
+                        '最近播报 ' + (summary.lastReportAt ? ago(summary.lastReportAt) : '—')),
+                    ),
+                    sources.length
+                      ? h('div', { className: 'roost-list' }, sources.map(sourceCard))
+                      : h('div', { className: 'roost-empty' }, '还没有来源接入')),
+        ),
+      )
+    }
+
+    function AboutTab({ toast }) {
+      const [release, setRelease] = useState('')
+      useEffect(() => {
+        let active = true
+        const desktop = globalThis.dshDesktop
+        if (typeof desktop?.productMetadata === 'function') {
+          Promise.resolve().then(() => desktop.productMetadata()).then(value => {
+            if (active && value?.kind === 'roost' && typeof value.productRelease === 'string') setRelease(value.productRelease)
+          }).catch(() => {})
+        }
+        return () => { active = false }
       }, [])
       const copy = (t) => {
         try { navigator.clipboard?.writeText(t) } catch {}
@@ -26710,32 +31343,15 @@ export function createLegacyClient(require) {
         h('span', null, v),
       )
       return h('div', null,
-        h(Sec, { n: '01', title: '版本' },
-          /**
-           * 字段名是 `own`（运行中版本）/ `installed`（磁盘上那份），
-           * 以前读的是 `current` / `version`——`updater.check()` 从来不返回
-           * 这两个名字，于是这块永远显示「没读到」，而「最新版本」是好的
-           * （那个字段确实叫 `latest`）。
-           */
-          row('当前版本', ver?.own || ver?.installed || '（没读到，稍后刷新）'),
-          ver?.installed && ver?.own && ver.installed !== ver.own
-            ? row('已装版本', `${ver.installed}（重启后生效）`)
-            : null,
-          ver?.latest ? row('最新版本', ver.latest + (ver.hasUpdate ? '（有新版，去「更新」页装）' : '（已是最新）')) : null,
+        h(Sec, { n: '01', title: 'Roost Desktop' },
+          row('桌面版', release || '暂未读取'),
+          row('版本更新', h('a', { href: 'https://github.com/roost-qq/Roost-Desktop/releases', target: '_blank', rel: 'noopener noreferrer' }, '查看新版与安装包 ↗')),
+          h('div', { className: 'roost-note' }, '下载安装新版桌面应用即可一并升级所有内置功能。'),
         ),
         h(Sec, { n: '02', title: '仓库与许可' },
-          row('GitHub', h('a', { href: 'https://github.com/roost-qq/dsh-roost', target: '_blank', rel: 'noreferrer' }, 'roost-qq/dsh-roost')),
-          row('Gitee', h('a', { href: 'https://gitee.com/tdcq9594/dsh-roost', target: '_blank', rel: 'noreferrer' }, 'tdcq9594/dsh-roost')),
-          /**
-           * 许可两层现在**都是 AGPL-3.0-only**（2026-11-26 四仓统一迁移）。
-           * 旧文案说「框架是另一套协议、禁止收费与商业使用」——那是早已作废的
-           * 自写协议 v2.0，和现行事实相反，已删。AGPL 不禁止商用、不禁止收费，
-           * 义务只是「改过的版本对外提供服务要公开源码」。
-           */
+          row('GitHub', h('a', { href: 'https://github.com/roost-qq/Roost-Desktop', target: '_blank', rel: 'noopener noreferrer' }, 'roost-qq/Roost-Desktop')),
           h('div', { className: 'roost-note' },
-            'dsh-roost 与框架本体 qq-bot-roost 均以 AGPL-3.0-only 发布（OSI 认可的开源许可）：'
-            + '可以免费使用、修改、再分发，也允许商业使用与收费；'
-            + '改过的版本只要对外提供服务，就必须一并公开源码。这一层是把它接进 DSH 的插件。'),
+            '内置的 dsh-roost 与 qq-bot-roost 采用 AGPL-3.0-only 许可。'),
         ),
         h(Sec, { n: '03', title: '交流反馈群' },
           h('div', { style: { display: 'flex', gap: 14, alignItems: 'flex-start', flexWrap: 'wrap' } },
@@ -27273,14 +31889,6 @@ export function createLegacyClient(require) {
       )
     }
 
-    function UpdateTab({ toast }) {
-      return h('div', null,
-        h(UpdatesBlock, { toast }),
-        h(ChangelogBlock, { toast }),
-        h(FeedbackCard, { toast }),
-      )
-    }
-
     /**
      * 扩展独立成一级分组（2026-11-12），下辖三页，和 aurabot 的「模块」组同构：
      *   已安装 ext / 市场 ext-market / 接口 ext-api
@@ -27620,6 +32228,18 @@ export function createLegacyClient(require) {
         if (!themeVars || !f || !f.contentWindow) return
         try { f.contentWindow.postMessage({ type: 'roost:theme', vars: themeVars }, '*') } catch { /* 页面已走 */ }
       }
+      /**
+       * D3：已挂载期间主题快照变化再发一次（首挂载由 iframe onLoad 负责）。
+       * 用序列化 key 而不是 themeVars 对象身份当依赖：父组件每次重渲染都会
+       * 重新构造对象，按身份比会每次都重发。
+       */
+      const themeKey = themeVars ? JSON.stringify(themeVars) : ''
+      const lastThemeKeyRef = useRef(themeKey)
+      useEffect(() => {
+        if (lastThemeKeyRef.current === themeKey) return
+        lastThemeKeyRef.current = themeKey
+        sendTheme()
+      }, [themeKey])
 
       /**
        * 沙箱页面的**唯一通道**。
@@ -28339,6 +32959,10 @@ export function createLegacyClient(require) {
       ['ext', '已安装'],
       ['ext-market', '市场'],
       ['ext-api', '接口'],
+      /** U56：聊天指令管理（别名 / 禁用触发名 / 冷却 / 权限覆盖），独立页签归「扩展」组 */
+      ['commands', '指令管理'],
+      /** U55 批 3：插件过滤器（自然语言生成 → 框架校验 → dry-run → 确认启用），归「扩展」组 */
+      ['plugin-filters', '插件过滤'],
       /* 群聊：策略在前、动手管人在后 */
       ['groupchat', '群聊策略'],
       ['groupadmin', '群管'],
@@ -28369,12 +32993,29 @@ export function createLegacyClient(require) {
       /** 5.7 模拟测试：假身份发一句，看每层怎么处理（绝不真发） */
       ['sim', '模拟测试'],
       ['logs', '排障'],
-      ['update', '更新'],
       ['config', '设置'],
       /* 2.3：备份从记忆页里长出一个正门，记忆页那块原地保留 */
       ['backup', '备份'],
       /** A6：安全防护同上，正式页签 */
       ['security', '安全防护'],
+      /**
+       * 审核（052）：发送前审核的观测页。
+       *
+       * 为什么紧跟「安全防护」：它守的是同一件事——**说出去的话**。安全防护管
+       * 「能不能执行这条命令」，审核管「这句话能不能发出去」，放在一起用户才
+       * 找得到；单开一个一级组只有一页，导航比内容还重。
+       */
+      ['review', '审核'],
+      /**
+       * 订阅（065 · S3）：订阅中心的只读看板（来源 / 功能 / 投递目标）。
+       * 增删改在聊天里由订阅工具完成，面板只看现状；归入「系统」组。
+       */
+      ['subscriptions', '订阅'],
+      /**
+       * 数据（031）：只读翻日记库。tab key 用 `db` 而不是 `data`——
+       * 记忆页内部已经有一个叫 `data` 的子页签，同名会让深链和状态互相串。
+       */
+      ['db', '数据'],
       ['about', '关于'],
     ]
     /**
@@ -28440,12 +33081,279 @@ export function createLegacyClient(require) {
       { id: 'magenta', label: '洋红', dark: '#e85a8a', light: '#be185d' },
     ])
     const accentOf = (id) => ACCENT_PRESETS.find((a) => a.id === id) || ACCENT_PRESETS[0]
+    /**
+     * 扩展页主题快照（D1/D2）：`accent='host'`（或预设色为空）时解析宿主实际强调色，
+     * 并附带一批宿主 `--dsw-alias-*` 令牌——沙箱 iframe 是 opaque origin，读不到
+     * 父文档 CSS 变量，只能由宿主读好后随 `roost:theme` 递过去。
+     *
+     * 读 CSS 一律带 `document` / `getComputedStyle` 守卫 + try/catch：Node 渲染夹具
+     * 没有真实 DOM，取不到时回退默认色（`#2563eb`，与宿主 `--accent` 兜底同源）或跳过。
+     */
+    const EXT_THEME_FALLBACK_ACCENT = '#2563eb'
+    const EXT_THEME_TOKENS = Object.freeze([
+      '--dsw-alias-label-primary',
+      '--dsw-alias-label-secondary',
+      '--dsw-alias-label-tertiary',
+      '--dsw-alias-bg-base',
+      '--dsw-alias-bg-l1',
+      '--dsw-alias-bg-layer-2',
+      '--dsw-alias-border-secondary',
+      '--dsw-alias-state-danger',
+      '--dsw-alias-state-success',
+      '--dsw-alias-button-primary-fill',
+      '--dsw-alias-fill-secondary',
+      '--dsw-alias-interactive-bg-hover',
+      '--dsw-alias-brand-primary',
+      '--dsw-alias-label-primary-foreground',
+      '--dsw-alias-markdown-code-block',
+    ])
+    function hostThemeVar(name) {
+      try {
+        if (typeof document === 'undefined' || !document) return ''
+        const root = document.documentElement
+        if (!root || typeof getComputedStyle !== 'function') return ''
+        const v = getComputedStyle(root).getPropertyValue(name)
+        return String(v == null ? '' : v).trim()
+      } catch { return '' }
+    }
+    function extThemeVarsOf(accent, cardFill) {
+      const preset = accent && typeof accent === 'object' ? accent : {}
+      const resolved = String(preset.dark || '').trim()
+        || hostThemeVar('--dsw-alias-brand-primary')
+        || EXT_THEME_FALLBACK_ACCENT
+      /** 宿主没有单独的浅色变体 token：跟随宿主时浅色强调色与主色同值（合法 CSS） */
+      const resolvedLight = String(preset.light || '').trim() || resolved
+      const vars = {
+        '--accent': resolved,
+        '--accent-light': resolvedLight,
+        '--card-fill': String(cardFill == null ? '' : cardFill).replace(/var\(--accent\)/g, resolved),
+      }
+      for (const name of EXT_THEME_TOKENS) {
+        const v = hostThemeVar(name)
+        if (v) vars[name] = v
+      }
+      return vars
+    }
     /** 页签中文名（查不到就退回 key，`TABS` 是唯一来源） */
     const tabLabel = (id) => (TABS.find(([x]) => x === id) || [])[1] || String(id)
 
     /** 个性化偏好的键。**只存这台浏览器**：纯显示层，不进 config（进 config 要同步
      *  `DEFAULTS` + `JSON_SECTIONS`，还会让 JSON 编辑器多一段给人手改坏）。 */
     const UI_PREF_KEY = 'roost.ui.v1'
+
+    /**
+     * U65 B2 页签重命名：只改导航显示名，不改 TABS.id / 路由 / 权限。
+     * 独立键 `roost.ui.labels.v1`，不动 `roost.ui.v1` 的 6 字段形状。
+     */
+    const UI_LABELS_KEY = 'roost.ui.labels.v1'
+    const TAB_LABEL_MAX = 12
+    const TAB_LABEL_MAX_ENTRIES = 64
+    const TAB_LABEL_MAX_BYTES = 2048
+    const TAB_LABEL_RESERVED = ['（已隐藏）', '（已固定）', '（固定）']
+    const TAB_LABEL_BAD_CHAR = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/
+
+    const hasOwn = (obj, key) => Boolean(obj) && typeof obj === 'object'
+      && Object.prototype.hasOwnProperty.call(obj, key)
+
+    /** 可改名范围：TABS 静态页 + 运行时 ext:<id>；context/setup 历史隐藏页不提供。 */
+    const isRenameableTabId = (id) => typeof id === 'string'
+      && (TABS.some(([x]) => x === id) || /^ext:[A-Za-z0-9_-]+$/.test(id))
+
+    const defaultStaticTabLabel = (id) => {
+      const hit = TABS.find(([x]) => x === id)
+      if (hit) return hit[1]
+      if (id === 'context') return '上下文'
+      if (id === 'setup') return '接入'
+      return ''
+    }
+
+    /** 校验显示名：≤12 Unicode 码点；trim；空/换行拒绝；控制符/bidi 拒绝；保留后缀拒绝。 */
+    function sanitizeTabLabel(raw) {
+      if (typeof raw !== 'string') return { ok: false, value: '', reason: 'empty' }
+      if (TAB_LABEL_BAD_CHAR.test(raw)) return { ok: false, value: '', reason: 'bad-char' }
+      const trimmed = raw.trim()
+      if (!trimmed) return { ok: false, value: '', reason: 'empty' }
+      const collapsed = trimmed.replace(/\s+/g, ' ')
+      if (TAB_LABEL_RESERVED.some((word) => collapsed.includes(word))) {
+        return { ok: false, value: '', reason: 'reserved' }
+      }
+      if ([...collapsed].length > TAB_LABEL_MAX) return { ok: false, value: '', reason: 'too-long' }
+      return { ok: true, value: collapsed, reason: '' }
+    }
+
+    const jsonByteLength = (value) => {
+      const text = typeof value === 'string' ? value : JSON.stringify(value)
+      try { return new TextEncoder().encode(text).length } catch { return text.length * 3 }
+    }
+
+    function normalizeTabLabels(rawMap) {
+      const out = {}
+      if (!rawMap || typeof rawMap !== 'object' || Array.isArray(rawMap)) return out
+      let count = 0
+      for (const key of Object.keys(rawMap)) {
+        if (count >= TAB_LABEL_MAX_ENTRIES) break
+        if (!isRenameableTabId(key)) continue
+        const res = sanitizeTabLabel(rawMap[key])
+        if (!res.ok) continue
+        const def = defaultStaticTabLabel(key)
+        if (def && res.value === def) continue
+        const probe = { ...out, [key]: res.value }
+        if (jsonByteLength(JSON.stringify({ v: 1, labels: probe })) > TAB_LABEL_MAX_BYTES) continue
+        out[key] = res.value
+        count += 1
+      }
+      return out
+    }
+
+    /**
+     * U65 B3 页签固定（固定到组顶）：独立键、集合语义，不写 `roost.ui.v1`
+     * （后者的 6 字段整对象被 `appearance-preview.test.js` 锁死；旧版本回退时
+     * 也不会被旧代码的 `writeUiPref` 抹掉）。
+     *
+     * 只允许静态 `TABS` 页与运行时扩展页 `ext:<id>`；`context`/`setup` 历史隐藏页
+     * 不参与固定（它们不在分组导航里）。固定块内顺序仍由既有 `orderTabs`
+     * （`uiPref.order` + 组声明序）决定，pinned 只决定「谁进固定块」，不做第二套
+     * 顺序源。坏 JSON / 错版本 / 非数组一律回落空；落盘前校验 ≤64 条且序列化
+     * ≤2048 字节（UTF-8）。
+     */
+    const PINS_KEY = 'roost.ui.pins.v1'
+    const PINS_MAX = 64
+    const PINS_MAX_BYTES = 2048
+    const PINNABLE_EXT_RE = /^ext:[A-Za-z0-9_-]+$/
+    const isPinnableTabId = (id) => typeof id === 'string'
+      && (TABS.some(([x]) => x === id) || PINNABLE_EXT_RE.test(id))
+
+    function utf8ByteLength(s) {
+      let n = 0
+      for (const ch of String(s ?? '')) {
+        const cp = ch.codePointAt(0)
+        n += cp <= 0x7f ? 1 : cp <= 0x7ff ? 2 : cp <= 0xffff ? 3 : 4
+      }
+      return n
+    }
+
+    function normalizePinnedIds(list) {
+      const out = []
+      const seen = new Set()
+      if (!Array.isArray(list)) return out
+      for (const id of list) {
+        if (out.length >= PINS_MAX) break
+        if (typeof id !== 'string' || !isPinnableTabId(id) || seen.has(id)) continue
+        const next = out.concat([id])
+        if (utf8ByteLength(JSON.stringify({ v: 1, pinned: next })) > PINS_MAX_BYTES) break
+        seen.add(id)
+        out.push(id)
+      }
+      return out
+    }
+
+    function readTabLabels() {
+      let raw = null
+      try { raw = JSON.parse(localStorage.getItem(UI_LABELS_KEY) || 'null') } catch { return {} }
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw) || raw.v !== 1) return {}
+      if (!raw.labels || typeof raw.labels !== 'object' || Array.isArray(raw.labels)) return {}
+      return normalizeTabLabels(raw.labels)
+    }
+
+    function writeTabLabels(labels) {
+      const normalized = normalizeTabLabels(labels)
+      try {
+        if (!Object.keys(normalized).length) {
+          if (typeof localStorage.removeItem === 'function') localStorage.removeItem(UI_LABELS_KEY)
+          else localStorage.setItem(UI_LABELS_KEY, JSON.stringify({ v: 1, labels: {} }))
+          return true
+        }
+        const text = JSON.stringify({ v: 1, labels: normalized })
+        if (jsonByteLength(text) > TAB_LABEL_MAX_BYTES) return false
+        localStorage.setItem(UI_LABELS_KEY, text)
+        return true
+      } catch { return false }
+    }
+
+    function setTabLabel(labels, id, value, defaultLabel) {
+      const key = String(id == null ? '' : id)
+      const base = labels && typeof labels === 'object' && !Array.isArray(labels) ? labels : {}
+      if (!isRenameableTabId(key)) return base
+      const cur = hasOwn(base, key) ? base[key] : undefined
+      const def = defaultLabel === undefined ? defaultStaticTabLabel(key) : String(defaultLabel)
+      if (value === undefined || value === null || (typeof value === 'string' && !value.trim())) {
+        if (cur === undefined) return base
+        const next = { ...base }
+        delete next[key]
+        return next
+      }
+      if (typeof value !== 'string') return base
+      const res = sanitizeTabLabel(value)
+      if (!res.ok) return base
+      if (def && res.value === def) {
+        if (cur === undefined) return base
+        const next = { ...base }
+        delete next[key]
+        return next
+      }
+      if (cur === res.value) return base
+      return { ...base, [key]: res.value }
+    }
+
+    function tabDisplayName(id, defaultLabel, labels) {
+      const key = String(id == null ? '' : id)
+      const fallback = String(defaultLabel == null ? key : defaultLabel)
+      if (!isRenameableTabId(key)) return fallback
+      if (!labels || typeof labels !== 'object' || Array.isArray(labels)) return fallback
+      if (!hasOwn(labels, key)) return fallback
+      const res = sanitizeTabLabel(labels[key])
+      return res.ok ? res.value : fallback
+    }
+
+    function hasCustomTabLabel(id, defaultLabel, labels) {
+      const key = String(id == null ? '' : id)
+      if (!labels || typeof labels !== 'object' || Array.isArray(labels)) return false
+      if (!hasOwn(labels, key)) return false
+      const res = sanitizeTabLabel(labels[key])
+      return res.ok && res.value !== String(defaultLabel == null ? '' : defaultLabel)
+    }
+
+    /** 读固定清单：坏入口/坏版本/超长原文 fail-safe 回空；结果保证 ≤64 且 ≤2048 字节 */
+    function readTabPins() {
+      const empty = { pinned: [] }
+      let text = null
+      try { text = localStorage.getItem(PINS_KEY) } catch { return empty }
+      if (!text || utf8ByteLength(text) > PINS_MAX_BYTES) return empty
+      let raw = null
+      try { raw = JSON.parse(text) } catch { return empty }
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw) || raw.v !== 1) return empty
+      return { pinned: normalizePinnedIds(raw.pinned) }
+    }
+
+    /** 写固定清单（仅显式用户动作调用）：失败返回 false，不抛；写盘内容始终过上限 */
+    function writeTabPins(pins) {
+      const raw = Array.isArray(pins) ? pins : (pins && Array.isArray(pins.pinned) ? pins.pinned : [])
+      const text = JSON.stringify({ v: 1, pinned: normalizePinnedIds(raw) })
+      if (utf8ByteLength(text) > PINS_MAX_BYTES) return false
+      try { localStorage.setItem(PINS_KEY, text); return true } catch { return false }
+    }
+
+    /** 切换固定（纯函数，返回新数组）：集合语义去重保留首次；非法 id / 满额不动 */
+    function togglePin(pins, id) {
+      const raw = Array.isArray(pins) ? pins : (pins && Array.isArray(pins.pinned) ? pins.pinned : [])
+      const cur = normalizePinnedIds(raw)
+      if (typeof id !== 'string' || !isPinnableTabId(id)) return cur
+      if (cur.includes(id)) return cur.filter((x) => x !== id)
+      return normalizePinnedIds(cur.concat([id]))
+    }
+
+    /** 稳定分区（纯函数，不改入参）：固定成员在前、其余在后，各自保持 ids 原相对顺序 */
+    function applyPinnedOrder(ids, pinnedSet) {
+      const list = Array.isArray(ids) ? ids.slice() : []
+      const set = pinnedSet instanceof Set
+        ? pinnedSet
+        : new Set(Array.isArray(pinnedSet) ? pinnedSet : [])
+      if (!set.size) return list
+      const head = []
+      const tail = []
+      for (const id of list) (set.has(id) ? head : tail).push(id)
+      return head.concat(tail)
+    }
 
     /**
      * 读偏好：**逐字段校验，坏字段丢字段**。
@@ -28467,6 +33375,101 @@ export function createLegacyClient(require) {
       const n = Number(v?.alpha)
       const alpha = Number.isFinite(n) ? Math.max(0, Math.min(100, Math.round(n))) : 50
       return { color, alpha }
+    }
+
+    /**
+     * U65-2 外观预览：根节点自管的 3 个变量与 2 个类（`applyPreviewToRoot` 只碰这些）。
+     * `appearanceVarsOf` 的输出与改造前 RoostPage 的 rootStyle/rootClass 逐字节一致。
+     */
+    const APPEARANCE_VAR_KEYS = Object.freeze(['--roost-accent', '--roost-accent-light', '--roost-card-fill'])
+    const APPEARANCE_CLASS_KEYS = Object.freeze(['no-anim', 'card-transparent'])
+
+    /**
+     * 卡片底色公式（唯一一份）：透明度越高越透明，CSS 拼的是不透明度。
+     * 跟随主题时强调色以默认 50% 不透明度时的 4% 为基准按比例缩放；
+     * 全透明直接给 transparent，避免浮点残留。颜色已由 readCardBg 限定为 hex。
+     */
+    function cardFillOf(cardBg) {
+      const cardPref = readCardBg(cardBg)
+      const opacity = 100 - cardPref.alpha
+      const fill = cardPref.alpha === 100
+        ? 'transparent'
+        : cardPref.color
+          ? `color-mix(in srgb, ${cardPref.color} ${opacity}%, transparent)`
+          : `color-mix(in srgb,var(--accent) ${Math.round(8 * opacity) / 100}%,color-mix(in srgb,var(--dsw-alias-bg-l1, color-mix(in srgb,currentColor 5%,transparent)) ${opacity}%,transparent))`
+      return { cardPref, fill }
+    }
+
+    /** 预览卡/根节点共用的外观变量与类增量；不传 enabled 项，默认全空 */
+    function appearanceVarsOf(pref, opts = null) {
+      const p = pref && typeof pref === 'object' ? pref : {}
+      const accent = accentOf(p.accent)
+      const { cardPref, fill: cardFill } = cardFillOf(p.cardBg)
+      const style = {}
+      if (accent.dark) {
+        style['--roost-accent'] = accent.dark
+        style['--roost-accent-light'] = accent.light
+      }
+      /** 默认值（跟随主题 + 50%）不注入，让顶部 CSS 的 --card-fill 独自兜底 */
+      if (cardPref.color || cardPref.alpha !== 50) style['--roost-card-fill'] = cardFill
+      const classes = []
+      if (p.anim === false) classes.push('no-anim')
+      if (cardPref.alpha === 100) classes.push('card-transparent')
+      const base = opts && opts.baseStyle && typeof opts.baseStyle === 'object' ? opts.baseStyle : null
+      return { style: base ? { ...base, ...style } : style, classes }
+    }
+
+    /**
+     * 直接向根节点增删自己管理的 3 个变量与 2 个类：
+     * 不动宿主令牌/其他内联样式；无 DOM / rootEl 为空时静默跳过不抛。
+     */
+    function applyPreviewToRoot(rootEl, vars, classes) {
+      if (!rootEl) return
+      try {
+        const style = rootEl.style
+        if (style) {
+          const set = (k, v) => {
+            if (typeof style.setProperty === 'function') style.setProperty(k, v)
+            else style[k] = v
+          }
+          const del = (k) => {
+            if (typeof style.removeProperty === 'function') style.removeProperty(k)
+            else if (typeof style.setProperty === 'function') style.setProperty(k, '')
+            else { try { delete style[k] } catch { style[k] = '' } }
+          }
+          const next = vars && typeof vars === 'object' ? vars : {}
+          for (const k of APPEARANCE_VAR_KEYS) {
+            if (Object.prototype.hasOwnProperty.call(next, k) && next[k] != null && next[k] !== '') set(k, String(next[k]))
+            else del(k)
+          }
+        }
+        const want = new Set(
+          (Array.isArray(classes) ? classes : []).filter((c) => APPEARANCE_CLASS_KEYS.includes(c)),
+        )
+        const cl = rootEl.classList
+        if (cl && typeof cl.add === 'function' && typeof cl.remove === 'function') {
+          const add = APPEARANCE_CLASS_KEYS.filter((c) => want.has(c))
+          const remove = APPEARANCE_CLASS_KEYS.filter((c) => !want.has(c))
+          if (add.length) cl.add(...add)
+          if (remove.length) cl.remove(...remove)
+        } else if (typeof rootEl.className === 'string' || rootEl.className == null) {
+          const cur = String(rootEl.className || '').split(/\s+/).filter(Boolean)
+          const out = cur.filter((c) => !APPEARANCE_CLASS_KEYS.includes(c))
+          for (const c of APPEARANCE_CLASS_KEYS) if (want.has(c)) out.push(c)
+          rootEl.className = out.join(' ')
+        }
+      } catch { /* 无 DOM / 假 React 测试环境静默跳过 */ }
+    }
+
+    /** 卡片背景局部合并：与 readCardBg 同口径（hex 白名单、alpha 取整夹 0–100） */
+    function mergeCardBg(base, patch) {
+      const cur = readCardBg(base)
+      const p = patch && typeof patch === 'object' ? patch : {}
+      const has = (k) => Object.prototype.hasOwnProperty.call(p, k)
+      return readCardBg({
+        color: has('color') ? p.color : cur.color,
+        alpha: has('alpha') ? p.alpha : cur.alpha,
+      })
     }
 
     /** 扩展自带页面是否跟随面板主题：默认关，存量页面样式一个不动 */
@@ -28500,6 +33503,11 @@ export function createLegacyClient(require) {
     function writeUiPref(p) {
       try { localStorage.setItem(UI_PREF_KEY, JSON.stringify(p)) } catch { /* 存不了就只活这一页 */ }
     }
+
+    /** 恢复默认用的全新 6 字段对象（与 readUiPref 的 empty 同形状，不改持久化口径） */
+    const defaultUiPrefs = () => ({
+      hidden: [], order: {}, accent: 'host', anim: true, cardBg: { color: '', alpha: 50 }, extTheme: false,
+    })
 
     /**
      * 要隐藏哪些页。**返回"要藏的"集合**，名字按语义取（旧方案曾叫
@@ -28537,6 +33545,346 @@ export function createLegacyClient(require) {
         if (pa !== pb) return pa - pb
         return g.tabs.indexOf(a) - g.tabs.indexOf(b)
       })
+    }
+
+    /**
+     * 组内上移 / 下移一位：以「当前可见顺序」为基准重写这一组的 order，隐藏页接在后面。
+     *
+     * 个性化页的 ↑↓ 与导航右键菜单共用这一份（单一实现，防两处规则漂移）：
+     * 到边界（首位上移 / 末位下移 / 不在本组）**不动并返回原引用**，
+     * 便于调用方与测试直接判 `=== prefs`。
+     *
+     * U65 B3：第 6 参 `pinnedSet` 可选——不传/null 时逐字等价旧实现；
+     * 传入时显示序 = `applyPinnedOrder(可见序)`，固定块与非固定块各自为连续段，
+     * 只能与同段相邻项交换（未固定不能越过固定块，固定不能换进非固定区），
+     * 到段边界同样返回原引用。写回的 order 结构仍是「可见新序 + 其余接后」。
+     */
+    function moveTabInGroup(prefs, group, groupIds, id, dir, pinnedSet = null) {
+      if (!prefs || !group || !Array.isArray(groupIds)) return prefs
+      const step = dir < 0 ? -1 : dir > 0 ? 1 : 0
+      if (!step) return prefs
+      const h = new Set(prefs.hidden || [])
+      const vis = orderTabs(group, groupIds.filter((x) => !h.has(x)), prefs)
+      const pins = pinnedSet instanceof Set
+        ? pinnedSet
+        : (Array.isArray(pinnedSet) ? new Set(pinnedSet) : null)
+      const shown = pins ? applyPinnedOrder(vis, pins) : vis
+      const i = shown.indexOf(id)
+      const j = i + step
+      if (i < 0 || j < 0 || j >= shown.length) return prefs
+      if (pins && pins.has(id) !== pins.has(shown[j])) return prefs
+      const next = shown.slice()
+      next.splice(i, 1)
+      next.splice(j, 0, id)
+      const rest = groupIds.filter((x) => !next.includes(x))
+      return { ...prefs, order: { ...(prefs.order || {}), [group.id]: next.concat(rest) } }
+    }
+
+    /**
+     * 导航右键菜单的项模型（纯函数，组件只按 id 分派动作）。
+     *
+     * - 可见当前页：refresh / up / down / copylink / opentab / rename / pin|unpin / hide / personalize；
+     * - 可见非当前页：不含 refresh（「仅当前页」）；
+     * - 隐藏页当前标记：unhide（若在 hidden）+ copylink / opentab + personalize（不提供刷新/固定/改名）；
+     * - 保护页（PROTECTED_TABS）：hide 保留但 disabled，reason 说明「恢复入口，不能隐藏」；
+     * - 单页组不出现 up/down，也未固定时不出现 pin；已固定恒可 unpin；
+     * - `pinned`（数组或 Set，可选）参与 up/down 的禁用边界——固定块与非固定块
+     *   各自连续，跨块方向 disabled 并写明原因；
+     * - context/setup 等不在分组里的历史页：copylink / opentab + 去个性化管理（不给改名/固定）。
+     *
+     * copylink / opentab 由 `buildPanelLink(tabId, loc)` 决定可用性：不可链接
+     * （扩展页、未知/空 tab、缺 loc、opaque origin）仍显示但 disabled 带 reason；
+     * rename 仅对可改名页（静态 TABS 与 ext:<id>，不含 context/setup）出现。
+     * 一级分组菜单见 `groupMenuItemsOf`。
+     */
+    function navMenuItemsOf({ tabId, groupId, prefs, groupTabs, activeTab, loc, pinned = null} = {}) {
+      const id = String(tabId || '')
+      const linkItemsOf = () => {
+        const built = buildPanelLink(id, loc)
+        const code = built.ok ? '' : built.reason
+        const reason = built.ok ? '' : linkReasonText(code)
+        return [
+          {
+            id: 'copylink', label: '复制链接', disabled: !built.ok, reason, code,
+            hint: '只复制页面链接，不带当前子页签/筛选',
+          },
+          {
+            id: 'opentab', label: '在新标签页打开', disabled: !built.ok, reason, code,
+            hint: '尽力而为：DSH 侧栏槽位可能不承载新窗口；失败可改用「复制链接」',
+          },
+        ]
+      }
+      const hiddenList = Array.isArray(prefs?.hidden) ? prefs.hidden : []
+      const isHidden = hiddenList.includes(id)
+      if (isHidden) {
+        return [
+          { id: 'unhide', label: '恢复显示', disabled: false, reason: '' },
+          ...linkItemsOf(),
+          { id: 'personalize', label: '去个性化管理', disabled: false, reason: '' },
+        ]
+      }
+      const vis = (Array.isArray(groupTabs) ? groupTabs : [])
+        .map((x) => (Array.isArray(x) ? x[0] : (x && typeof x === 'object' ? x.id : x)))
+        .filter((x) => typeof x === 'string')
+      const pinSet = pinned instanceof Set
+        ? pinned
+        : new Set(Array.isArray(pinned) ? pinned : [])
+      const isPinned = pinSet.has(id)
+      const shown = applyPinnedOrder(vis, pinSet)
+      const idx = shown.indexOf(id)
+      if (idx < 0) {
+        return [
+          ...linkItemsOf(),
+          { id: 'personalize', label: '去个性化管理', disabled: false, reason: '' },
+        ]
+      }
+      const items = []
+      if (activeTab === id) items.push({ id: 'refresh', label: '刷新此页', disabled: false, reason: '' })
+      if (vis.length > 1) {
+        const prevPinned = idx > 0 && pinSet.has(shown[idx - 1])
+        const nextPinned = idx < shown.length - 1 && pinSet.has(shown[idx + 1])
+        const upBlocked = idx <= 0 || (!isPinned && prevPinned)
+        const upReason = idx <= 0
+          ? (isPinned ? '固定区内已在最前' : '已在组内可见首位')
+          : (!isPinned && prevPinned ? '上面是固定页签' : '')
+        const downBlocked = idx >= shown.length - 1 || (isPinned && !nextPinned)
+        const downReason = idx >= shown.length - 1
+          ? (isPinned ? '固定区内已在最后' : '已在组内可见末位')
+          : (isPinned && !nextPinned ? '下面是未固定页签' : '')
+        items.push({ id: 'up', label: '上移', disabled: upBlocked, reason: upReason })
+        items.push({ id: 'down', label: '下移', disabled: downBlocked, reason: downReason })
+      }
+      items.push(...linkItemsOf())
+      if (isRenameableTabId(id)) {
+        items.push({ id: 'rename', label: '重命名…', disabled: false, reason: '' })
+      }
+      if (isPinned) {
+        items.push({ id: 'unpin', label: '取消固定', disabled: false, reason: '' })
+      } else if (vis.length > 1) {
+        items.push({ id: 'pin', label: '固定到组顶', disabled: false, reason: '' })
+      }
+      const prot = PROTECTED_TABS.includes(id)
+      items.push({
+        id: 'hide', label: '隐藏此页', disabled: prot,
+        reason: prot ? '恢复入口，不能隐藏' : '',
+      })
+      items.push({ id: 'personalize', label: '去个性化管理', disabled: false, reason: '' })
+      return items
+    }
+
+    /**
+     * 一级分组右键菜单项模型（U65 B3，纯函数）：全部复用既有 `uiPref.order` /
+     * `uiPref.hidden` 字段，零新持久化键。
+     *
+     * - `manage`「去个性化管理本组」：总可用；
+     * - `resetOrder`「重置本组顺序」：仅当 `order[groupId]` 非空时可用，动作只删该组键；
+     * - `hideGroup`「隐藏本组页签」：`hideable` = 组内当前可见非保护页；
+     *   为空则禁用；若全部可见页都可隐藏（隐藏后本组将从导航消失）`willVanish=true`
+     *   ——组件先走 `ConfirmModal` 确认。保护页（PROTECTED_TABS）永不纳入。
+     * - `pinned` 仅为签名对齐保留：整组隐藏保留固定成员关系（隐藏优先），
+     *   不改变本菜单可用性。
+     */
+    function groupMenuItemsOf({ group, prefs, groupTabs, pinned = null} = {}) {
+      void pinned
+      const g = group && typeof group === 'object' ? group : {}
+      const tabs = (Array.isArray(groupTabs) ? groupTabs : [])
+        .map((x) => (Array.isArray(x) ? x[0] : (x && typeof x === 'object' ? x.id : x)))
+        .filter((x) => typeof x === 'string')
+      const order = prefs && prefs.order && Array.isArray(prefs.order[g.id]) ? prefs.order[g.id] : []
+      const hideable = tabs.filter((id) => !PROTECTED_TABS.includes(id))
+      const count = hideable.length
+      return [
+        { id: 'manage', label: '去个性化管理本组', disabled: false, reason: '' },
+        {
+          id: 'resetOrder', label: '重置本组顺序', disabled: order.length === 0,
+          reason: order.length === 0 ? '本组尚未自定义顺序' : '',
+        },
+        {
+          id: 'hideGroup', label: '隐藏本组页签', disabled: count === 0,
+          reason: count === 0 ? '本组没有可隐藏的页签' : '',
+          count, willVanish: count > 0 && count === tabs.length,
+        },
+      ]
+    }
+
+    /**
+     * 右键菜单视口定位（纯函数）：point（鼠标 clientX/clientY）或 rect（键盘触发的
+     * getBoundingClientRect）→ `{ left, top }`。靠右先翻到锚点左侧/右对齐，靠下翻到
+     * 锚点上方，最后统一夹进视口内边距 8px；窄容器里也不会溢出到屏幕外。
+     */
+    function menuPos(anchor, menuH, menuW, viewport) {
+      const M = 8
+      const vw = Math.max(0, Number(viewport?.width) || 0)
+      const vh = Math.max(0, Number(viewport?.height) || 0)
+      const mw = Math.max(0, Number(menuW) || 0)
+      const mh = Math.max(0, Number(menuH) || 0)
+      const a = anchor && typeof anchor === 'object' ? anchor : {}
+      const isRect = typeof a.left === 'number' || typeof a.bottom === 'number'
+        || typeof a.right === 'number' || typeof a.top === 'number'
+      let x = isRect ? (Number(a.left) || 0) : (Number(a.x) || 0)
+      let y = isRect ? ((Number(a.bottom) || 0) + 2) : (Number(a.y) || 0)
+      if (vw > 0) {
+        if (x + mw > vw - M) {
+          x = isRect ? ((Number(a.right) || 0) - mw) : (x - mw)
+        }
+        x = Math.max(M, Math.min(x, Math.max(M, vw - mw - M)))
+      }
+      if (vh > 0) {
+        if (y + mh > vh - M) {
+          y = isRect ? ((Number(a.top) || 0) - 2 - mh) : (y - mh)
+        }
+        y = Math.max(M, Math.min(y, Math.max(M, vh - mh - M)))
+      }
+      return { left: Math.round(x), top: Math.round(y) }
+    }
+
+    /**
+     * U65 B1：页签链接动作（复制链接 / 在新标签页打开）——纯函数，导出给单测。
+     *
+     * 设计约束（208 §1.2/§1.3）：
+     *   · 只生成页面级深链：`origin + pathname + ?tab=<canonical>`，**丢掉原地址
+     *     的全部 search 与 hash**（原始 URL 可能带 token/session/code/rkey/openid 等）；
+     *   · 可链接白名单：KNOWN_TABS（含 context 等正式/隐藏页）但 setup 归一到 connect，
+     *     老频道 key（LEGACY_CH_TABS）归一到 ch-api；扩展页 `ext:<id>` 拒绝；
+     *   · 复制优先 navigator.clipboard，失败降级离屏 textarea + execCommand('copy')，
+     *     再失败给明确 toast，不抛；
+     *   · 新标签页打开只走 `win.open(url, '_blank', 'noopener,noreferrer')`，不改地址栏、
+     *     不写 roost.tab、不改当前 tab；失败由调用方降级复制。
+     */
+    const LINK_REASON_TEXT = {
+      'ext-not-linkable': '扩展页没有可独立打开的页面链接（ext-not-linkable）',
+      'unknown-tab': '未知页签，无法生成页面链接（unknown-tab）',
+      'empty-tab': '缺少页签标识（empty-tab）',
+      'no-location': '当前环境读不到页面地址（no-location）',
+      'opaque-origin': '当前页面不是 http(s) 地址，无法生成可复制链接（opaque-origin）',
+    }
+    function linkReasonText(reason) {
+      return LINK_REASON_TEXT[reason] || `无法生成页面链接（${reason || 'unknown'}）`
+    }
+    /**
+     * 归一化可链接页签：`{ ok:true, tab }` 或 `{ ok:false, reason }`。
+     * `setup` 是整页/弹窗入口，链接指向同一份内容的 `connect`；老频道四 key → `ch-api`。
+     */
+    function normalizeLinkTab(tabId)      {
+      if (typeof tabId !== 'string' || !tabId.trim()) return { ok: false, reason: 'empty-tab' }
+      const raw = tabId.trim()
+      if (raw.startsWith('ext:')) return { ok: false, reason: 'ext-not-linkable' }
+      if (raw === 'setup') return { ok: true, tab: 'connect' }
+      const canonical = Object.prototype.hasOwnProperty.call(LEGACY_CH_TABS, raw)
+        ? 'ch-api'
+        : raw
+      if (KNOWN_TABS.includes(canonical)) return { ok: true, tab: canonical }
+      return { ok: false, reason: 'unknown-tab' }
+    }
+    /**
+     * 构造页面级深链：严格 `${origin}${pathname || '/'}?tab=${encodeURIComponent(tab)}`。
+     * 原地址的查询串与 hash 一个字节都不进结果；opaque origin（`'null'`）拒绝。
+     */
+    function buildPanelLink(tabId, loc)      {
+      const norm = normalizeLinkTab(tabId)
+      if (!norm.ok) return norm
+      if (!loc || typeof loc !== 'object') return { ok: false, reason: 'no-location' }
+      const rawOrigin = typeof loc.origin === 'string' ? loc.origin.trim() : ''
+      if (!rawOrigin) return { ok: false, reason: 'no-location' }
+      if (rawOrigin === 'null') return { ok: false, reason: 'opaque-origin' }
+      if (!/^https?:\/\/[^/?#\s]+$/i.test(rawOrigin)) return { ok: false, reason: 'opaque-origin' }
+      const rawPath = typeof loc.pathname === 'string' && loc.pathname ? loc.pathname : '/'
+      /** pathname 正常不带 ?/#；即便测试/异常值带了，也绝不借道注入查询或 hash */
+      const pathOnly = rawPath.split(/[?#]/)[0] || '/'
+      const pathname = pathOnly.startsWith('/') ? pathOnly : '/' + pathOnly
+      return { ok: true, url: `${rawOrigin}${pathname}?tab=${encodeURIComponent(norm.tab)}` }
+    }
+    /**
+     * 把页面深链写入剪贴板：clipboard API → 离屏 textarea + execCommand('copy') 降级。
+     * env 可注入 `{ navigator, document, toast }`（Node 单测）；不读剪贴板，不抛异常。
+     */
+    async function copyPanelLink(url, env = {})               {
+      const toast = env && typeof env.toast === 'function' ? env.toast : null
+      const hasOwn = (k) => env && Object.prototype.hasOwnProperty.call(env, k)
+      const nav = hasOwn('navigator') ? env.navigator : (typeof navigator !== 'undefined' ? navigator : null)
+      const doc = hasOwn('document') ? env.document : (typeof document !== 'undefined' ? document : null)
+      const text = String(url == null ? '' : url)
+      let ok = false
+      let method = 'none'
+      try {
+        const clip = nav && nav.clipboard
+        if (clip && typeof clip.writeText === 'function') {
+          await clip.writeText(text)
+          ok = true
+          method = 'clipboard'
+        }
+      } catch { /* 降级到旧式 textarea 复制 */ }
+      if (!ok && doc && typeof doc.createElement === 'function') {
+        let ta = null
+        try {
+          ta = doc.createElement('textarea')
+          if (ta) {
+            ta.value = text
+            if (typeof ta.setAttribute === 'function') ta.setAttribute('readonly', 'readonly')
+            if (ta.style) {
+              ta.style.position = 'fixed'
+              ta.style.left = '-9999px'
+              ta.style.top = '0'
+              ta.style.opacity = '0'
+            }
+            const parent = doc.body || doc.documentElement || null
+            if (parent && typeof parent.appendChild === 'function') parent.appendChild(ta)
+            if (typeof ta.select === 'function') ta.select()
+            if (typeof doc.execCommand === 'function' && doc.execCommand('copy')) {
+              ok = true
+              method = 'exec'
+            }
+          }
+        } catch { /* 两级都失败：走明确失败提示 */ } finally {
+          try {
+            if (ta) {
+              if (ta.parentNode && typeof ta.parentNode.removeChild === 'function') ta.parentNode.removeChild(ta)
+              else if (typeof ta.remove === 'function') ta.remove()
+            }
+          } catch { /* 清理失败不影响结果 */ }
+        }
+      }
+      if (toast) {
+        try {
+          toast(ok ? '链接已复制' : '复制失败：请手动复制页面地址并加上 ?tab=…')
+        } catch { /* toast 回调异常不外抛 */ }
+      }
+      return ok ? { ok: true, method } : { ok: false, method: 'none' }
+    }
+    /**
+     * 尝试在新标签页打开：只调用 `win.open(url, '_blank', 'noopener,noreferrer')`。
+     * 返回值 `popup = result === null` 仅作提示依据（带 noopener 时浏览器可能恒为 null）。
+     */
+    function openPanelLink(url, win, env = {})      {
+      const toast = env && typeof env.toast === 'function' ? env.toast : null
+      let result = null
+      let ok = false
+      try {
+        if (win && typeof win.open === 'function') {
+          result = win.open(String(url), '_blank', 'noopener,noreferrer')
+          ok = true
+        }
+      } catch { ok = false }
+      if (!ok) return { ok: false }
+      if (toast) {
+        try {
+          toast('已请求在新标签页打开；若没弹出，请允许弹窗或改用「复制链接」')
+        } catch { /* toast 回调异常不外抛 */ }
+      }
+      return { ok: true, popup: result === null }
+    }
+    /** 取当前页面地址的最小副本（供菜单可用性 / 动作复用）；读不到返回 null */
+    function panelLocation() {
+      try {
+        const w = typeof window !== 'undefined' ? window : null
+        const l = (w && w.location) ? w.location : (typeof location !== 'undefined' ? location : null)
+        if (!l) return null
+        return { origin: String(l.origin || ''), pathname: String(l.pathname || '') }
+      } catch { return null }
+    }
+    /** 取注入的 window 供 openPanelLink 调用（Node 测试可换桩） */
+    function panelWindow()      {
+      try { return typeof window !== 'undefined' ? window : null } catch { return null }
     }
 
 
@@ -28590,11 +33938,10 @@ export function createLegacyClient(require) {
       account: '账号迁移 迁移 换号 绑定 旧 openid',
       sim: '模拟 模拟测试 试跑 演练 dry run 会不会回 为什么没回',
       logs: '日志 排障 报错 排查',
-      update: '更新 版本 升级 changelog',
       config: '配置 设置 json 高级',
       backup: '备份 恢复 导出 迁移',
       about: '关于 版本 许可 鸣谢',
-      connect: '接入 安装 直连 凭证 二维码 组件版本 首次设置',
+      connect: '接入 直连 凭证 二维码 首次设置',
       security: '安全 防护 危险命令 确认 ssrf 白名单 内网 出站',
       context: '上下文 提示词',
       /** 隐藏页只在深链/老 localStorage 里出现，别名别和正式「接入」页撞词 */
@@ -28865,8 +34212,8 @@ export function createLegacyClient(require) {
       { id: 'channel', label: '群与频道', icon: 'M4 6.5h16M4 12h10M4 17.5h7M17.5 15.5l3 2-3 2',
         tabs: ['groupchat', 'groupadmin', 'ch-home', 'ch-policy', 'ch-api', 'ch-diag'] },
       { id: 'power', label: '能力', icon: 'M12 3.2 4.8 6v5.6c0 4.4 3 7.7 7.2 9.2 4.2-1.5 7.2-4.8 7.2-9.2V6L12 3.2zM8.8 12l2.2 2.2 4.2-4.4', tabs: ['caps', 'model', 'deps'] },
-      { id: 'mods', label: '扩展', icon: 'M4 9.5 5.5 4h13L20 9.5M4 9.5a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0M5.5 12.5V20h13v-7.5M10 20v-4.5h4V20', tabs: ['ext', 'ext-market', 'ext-api'] },
-      { id: 'system', label: '系统', icon: 'M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1M15 5v4M9 10v4M17 15v4', tabs: ['connect', 'bot-self', 'chats', 'account', 'sim', 'logs', 'update', 'config', 'backup', 'security', 'about'] },
+      { id: 'mods', label: '扩展', icon: 'M4 9.5 5.5 4h13L20 9.5M4 9.5a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0M5.5 12.5V20h13v-7.5M10 20v-4.5h4V20', tabs: ['ext', 'ext-market', 'ext-api', 'commands', 'plugin-filters'] },
+      { id: 'system', label: '系统', icon: 'M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1M15 5v4M9 10v4M17 15v4', tabs: ['connect', 'bot-self', 'chats', 'account', 'sim', 'logs', 'config', 'backup', 'security', 'review', 'subscriptions', 'db', 'about'] },
     ]
     /**
      * 合并前的一级组 id（2026-11-16 群聊并入「群与频道」）。
@@ -28884,7 +34231,7 @@ export function createLegacyClient(require) {
      * A1：系统组页最多，混了「接入与身份 / 诊断 / 运维 / 关于」四类。
      * 不拆组、不删页、不改 key，只在二级页签上给段首留一道分隔与悬浮说明。
      */
-    const SYSTEM_SEG = { sim: '诊断', update: '运维', security: '安全', about: '关于' }
+    const SYSTEM_SEG = { sim: '诊断', config: '运维', security: '安全', about: '关于' }
     /**
      * 当前页属于哪一组；隐藏页不属于任何组，返回 null。
      *
@@ -28968,12 +34315,42 @@ export function createLegacyClient(require) {
      * 所有状态都在 `RoostPage`（`uiPref` / `setPrefs`），本组件只负责画和改——
      * 放自己 state 里会出现「本页变了、导航和颜色没变」。
      */
-    function PersonalizeTab({ uiPref, setPrefs, toast, extPages = [] }) {
-      const [editGroup, setEditGroup] = useState('self')
+    function PersonalizeTab({ uiPref, setPrefs, toast, extPages = [], initialGroup = 'self', rootRef = null, tabLabels = {}, onRename = null, pinned = [], onTogglePin = null }) {
+      const [editGroup, setEditGroup] = useState(() => (
+        NAV_GROUPS.some((x) => x.id === initialGroup) ? initialGroup : 'self'
+      ))
+      /** 去个性化管理：再次进入时同步到目标页所在组（不让 tabHint 变了还停在旧组） */
+      useEffect(() => {
+        if (initialGroup && NAV_GROUPS.some((x) => x.id === initialGroup)) setEditGroup(initialGroup)
+      }, [initialGroup])
+      /**
+       * 外观草稿（U65-2）：`null`=未改动；只活在本组件里，不写盘也不让 RoostPage 重渲染。
+       * 控件值读 `draft ?? uiPref`；预览直接写 `.roost-root` 的变量/类。
+       */
       const [draft, setDraft] = useState(null)
+      /** 导出/导入 JSON 的文本草稿（原 `draft` 改名，语义不变） */
+      const [jsonDraft, setJsonDraft] = useState(null)
+      const eff = draft ?? uiPref
+      const dirty = draft !== null
+      const committedRef = useRef(uiPref)
+      committedRef.current = uiPref
+      /** 把根节点同步成给定偏好的外观（取消/卸载恢复已提交值，不是简单删键） */
+      const restoreRoot = (pref) => {
+        const v = appearanceVarsOf(pref)
+        applyPreviewToRoot(rootRef && rootRef.current, v.style, v.classes)
+      }
+      /** 外部（父级 setPrefs / 恢复默认 / 导入）改动 uiPref 后丢弃草稿并还原根节点 */
+      useEffect(() => {
+        setDraft(null)
+        restoreRoot(uiPref)
+      }, [uiPref])
+      /** 切页/卸载：还原已提交外观，避免未应用变量泄漏到其他页 */
+      useEffect(() => () => { restoreRoot(committedRef.current) }, [])
       const g = NAV_GROUPS.find((x) => x.id === editGroup) || NAV_GROUPS[1]
       const hidden = new Set(uiPref.hidden || [])
-      const cardBg = readCardBg(uiPref.cardBg)
+      /** U65 B3：固定到组顶（独立 pins 键）；与导航共用同一 applyPinnedOrder 分区 */
+      const pinSet = new Set(Array.isArray(pinned) ? pinned : [])
+      const cardBg = readCardBg(eff.cardBg)
       /**
        * 当前的扩展页：按 `nav.group` 归到所属分组，和静态页一起排/一起藏。
        * 只认这一刻真实存在的扩展——偏好里卸载后残留的 `ext:*` 不会出现在列表里。
@@ -28981,33 +34358,59 @@ export function createLegacyClient(require) {
       const groupExt = (Array.isArray(extPages) ? extPages : [])
         .filter((p) => p && p.id && (navGroupOf(`ext:${p.id}`, extPages)?.id || '') === g.id)
         .map((p) => [`ext:${p.id}`, String(p.nav?.label || p.name || p.id)])
-      /** tab key → 显示名：扩展页用它自己声明的 label，不显示 `ext:xxx` 裸 key */
+      /** tab key → 显示名：扩展页用它自己声明的 label，不显示 `ext:xxx` 裸 key；自定义名优先 */
       const labelOf = (id) => {
         const hit = groupExt.find(([x]) => x === id)
-        return hit ? hit[1] : tabLabel(id)
+        return tabDisplayName(id, hit ? hit[1] : tabLabel(id), tabLabels)
       }
       /** 本组全部页签：静态声明 + 扩展页；扩展页接在后面 */
       const groupIds = g.tabs.concat(groupExt.map(([id]) => id))
 
-      /** 每次改动都清掉 04 的草稿：否则先编辑过 textarea、再动 01/02/03，
+      /** 每次改动都清掉 04 的 JSON 草稿：否则先编辑过 textarea、再动 01/02/03，
        *  下面那段 JSON 会停在改之前的样子，用户以为没生效 */
-      const patch = (next) => { setDraft(null); setPrefs((prev) => ({ ...prev, ...next })) }
+      const clearJsonDraft = () => { setJsonDraft(null) }
 
-      /** 上下移：以「当前可见顺序」为基准重写这一组的 order，隐藏页接在后面 */
-      const move = (id, dir) => {
+      /**
+       * 外观改动（U65-2）：只更新本地草稿 + 直接写根节点预览，
+       * 不调用 setPrefs、不写 localStorage、不触发 RoostPage 重渲染。
+       */
+      const patchAppearance = (next) => {
+        const base = draft ?? uiPref
+        const merged = { ...base, ...next }
+        if (next && Object.prototype.hasOwnProperty.call(next, 'cardBg')) {
+          merged.cardBg = mergeCardBg(base.cardBg, next.cardBg)
+        }
+        setJsonDraft(null)
+        setDraft(merged)
+        const v = appearanceVarsOf(merged)
+        applyPreviewToRoot(rootRef && rootRef.current, v.style, v.classes)
+      }
+
+      /** 应用：把完整草稿一次提交给 RoostPage（写盘由父级 uiPref effect 做一次） */
+      const applyDraft = () => {
+        if (draft === null) return
+        const next = draft
+        setJsonDraft(null)
+        setPrefs(next)
         setDraft(null)
-        setPrefs((prev) => {
-          const h = new Set(prev.hidden || [])
-          const vis = orderTabs(g, groupIds.filter((x) => !h.has(x)), prev)
-          const i = vis.indexOf(id)
-          const j = i + dir
-          if (i < 0 || j < 0 || j >= vis.length) return prev
-          const next = vis.slice()
-          next.splice(i, 1)
-          next.splice(j, 0, id)
-          const rest = groupIds.filter((x) => !next.includes(x))
-          return { ...prev, order: { ...(prev.order || {}), [g.id]: next.concat(rest) } }
-        })
+        restoreRoot(next)
+        toast('已应用')
+      }
+
+      /** 取消：丢弃草稿并把根节点恢复为**已提交** uiPref 的外观（不写盘） */
+      const cancelDraft = () => {
+        if (draft === null) return
+        setDraft(null)
+        restoreRoot(uiPref)
+      }
+
+      /** 上下移：以「当前可见顺序」为基准重写这一组的 order，隐藏页接在后面。
+       *  U65 B3：固定分隔段共用 moveTabInGroup 第 6 参（固定只与固定换，非固定不能越过固定） */
+      const move = (id, dir) => {
+        clearJsonDraft()
+        setDraft(null)
+        restoreRoot(uiPref)
+        setPrefs((prev) => moveTabInGroup(prev, g, groupIds, id, dir, pinSet))
       }
 
       const toggleHidden = (id) => {
@@ -29016,7 +34419,9 @@ export function createLegacyClient(require) {
           return
         }
         const wasHidden = hidden.has(id)
+        clearJsonDraft()
         setDraft(null)
+        restoreRoot(uiPref)
         setPrefs((prev) => {
           const cur = prev.hidden || []
           return { ...prev, hidden: wasHidden ? cur.filter((x) => x !== id) : [...cur, id] }
@@ -29028,15 +34433,18 @@ export function createLegacyClient(require) {
       }
 
       const resetAll = () => {
+        const defs = defaultUiPrefs()
+        setJsonDraft(null)
         setDraft(null)
-        setPrefs({ hidden: [], order: {}, accent: 'host', anim: true, cardBg: { color: '', alpha: 50 }, extTheme: false })
-        toast('已恢复默认（只重置这一页的五项）')
+        setPrefs(defs)
+        restoreRoot(defs)
+        toast('已恢复默认（只重置这一页的五项；外观改动已重置）')
       }
 
       /** 导入：**逐字段校验，坏字段丢字段**，不整份拒绝 */
       const importJson = () => {
         let raw = null
-        const text = draft === null ? JSON.stringify(uiPref) : draft
+        const text = jsonDraft === null ? JSON.stringify(uiPref) : jsonDraft
         try { raw = JSON.parse(text) } catch (e) { toast('这段不是合法 JSON：' + e.message); return }
         if (!raw || typeof raw !== 'object' || Array.isArray(raw)) { toast('要一段对象 JSON'); return }
         const next = {
@@ -29056,14 +34464,64 @@ export function createLegacyClient(require) {
         }
         setPrefs(next)
         setDraft(null)
+        setJsonDraft(null)
+        restoreRoot(next)
         toast('已导入（坏字段会被丢掉，不会整份失败）')
       }
 
-      /* 组内列表：先按用户顺序排，再渲染每一行 */
-      const ids = orderTabs(g, groupIds, uiPref)
-      const visibleIds = orderTabs(g, groupIds.filter((x) => !hidden.has(x)), uiPref)
+      /* 组内列表：先按用户顺序排；固定块在可见区最前（所见即所得，隐藏行接后） */
+      const baseIds = orderTabs(g, groupIds, uiPref)
+      const visibleIds = applyPinnedOrder(orderTabs(g, groupIds.filter((x) => !hidden.has(x)), uiPref), pinSet)
+      const ids = applyPinnedOrder(baseIds.filter((x) => !hidden.has(x)), pinSet)
+        .concat(baseIds.filter((x) => hidden.has(x)))
+      /** 样例卡自身 inline style 与根节点同源（都来自 appearanceVarsOf） */
+      const preview = appearanceVarsOf(eff)
 
       return h('div', null,
+        /**
+         * 外观实时预览（U65-2）：常驻状态条 + 应用/取消。
+         * 「预览中（未应用）」只在有草稿时高亮；未改动时两个按钮禁用。
+         */
+        h('div', {
+          className: 'roost-appearance-bar' + (dirty ? ' is-dirty' : ''),
+          role: 'status', 'aria-live': 'polite',
+        },
+          h('span', { className: 'roost-appearance-state' },
+            dirty ? '预览中（未应用）' : '当前外观已生效'),
+          h('span', { className: 'roost-appearance-tip' },
+            '强调色、卡片背景与动效会先即时预览；点「应用」才保存，取消恢复已应用外观；切页会丢弃未应用草稿。'),
+          h('div', { className: 'roost-appearance-actions' },
+            h('button', {
+              type: 'button', className: 'roost-btn roost-btn-primary',
+              disabled: !dirty, onClick: applyDraft,
+            }, '应用'),
+            h('button', {
+              type: 'button', className: 'roost-btn',
+              disabled: !dirty, onClick: cancelDraft,
+            }, '取消')),
+        ),
+        /** 小号样例卡：样式颜色全走令牌/变量，纯装饰不抢读屏 */
+        h('div', {
+          className: 'roost-appearance-preview',
+          'aria-hidden': 'true',
+          style: preview.style,
+        },
+          h('div', { className: 'roost-ap-head' },
+            h('span', { className: 'roost-ap-title' }, '外观预览样例'),
+            h('span', null, '强调色 · 卡片底 · 动效')),
+          h('div', { className: 'roost-ap-card' },
+            h('div', { className: 'roost-ap-row' },
+              h('span', { className: 'roost-ap-label' }, '分节标题'),
+              h('span', { className: 'roost-ap-pill' }, '药丸标签')),
+            h('p', { className: 'roost-ap-text' },
+              '这是一段说明文字：强调色会落在主按钮、药丸、开关与焦点环上，卡片底展示当前颜色与透明度。'),
+            h('div', { className: 'roost-ap-actions' },
+              h('span', { className: 'roost-ap-btn roost-ap-primary' }, '主操作'),
+              h('span', { className: 'roost-ap-btn' }, '次操作')),
+            h('div', { className: 'roost-ap-row' },
+              h('span', { className: 'roost-ap-label' }, '开关'),
+              h('span', { className: 'roost-ap-switch', 'data-on': eff.anim !== false ? '1' : '0' }))),
+        ),
         /* 01 菜单顺序与显示 */
         h(Sec, { n: '01', title: '菜单顺序与显示' },
           h('div', { className: 'roost-note' },
@@ -29079,6 +34537,12 @@ export function createLegacyClient(require) {
             const prot = PROTECTED_TABS.includes(id)
             const vi = visibleIds.indexOf(id)
             const isExt = id.startsWith('ext:')
+            const isPinned = pinSet.has(id)
+            /** 与 navMenuItemsOf 同分段边界：固定块内只与固定换；非固定不能越过固定块 */
+            const prevPinned = vi > 0 && pinSet.has(visibleIds[vi - 1])
+            const nextPinned = vi >= 0 && vi < visibleIds.length - 1 && pinSet.has(visibleIds[vi + 1])
+            const upDisabled = vi <= 0 || (!isPinned && prevPinned)
+            const downDisabled = vi < 0 || vi >= visibleIds.length - 1 || (isPinned && !nextPinned)
             const name = labelOf(id)
             return h(GRow, {
               key: id,
@@ -29087,15 +34551,33 @@ export function createLegacyClient(require) {
                 ? '本页自己：藏了就再也进不来，所以锁着'
                 : (id === 'express' ? '含「听语音」唯一入口，关语音也不藏' : ''),
             },
+              h('span', { className: 'roost-pf-pin' },
+                h('button', {
+                  type: 'button',
+                  'aria-pressed': isPinned ? 'true' : 'false',
+                  'aria-label': `${isPinned ? '取消固定' : '固定到组顶'}：${name}`,
+                  title: isPinned ? '已固定到组顶（点击取消；只改显示顺序）' : '固定到组顶（只改显示顺序）',
+                  disabled: !isPinned && visibleIds.length <= 1,
+                  onClick: () => { if (typeof onTogglePin === 'function') onTogglePin(id) },
+                }, isPinned ? '取消固定' : '固定')),
               h('span', { className: 'roost-pf-order' },
                 h('button', {
                   type: 'button', title: '上移', 'aria-label': `把${name}上移`,
-                  disabled: vi <= 0, onClick: () => move(id, -1),
+                  disabled: upDisabled, onClick: () => move(id, -1),
                 }, '↑'),
                 h('button', {
                   type: 'button', title: '下移', 'aria-label': `把${name}下移`,
-                  disabled: vi < 0 || vi >= visibleIds.length - 1, onClick: () => move(id, 1),
-                }, '↓')),
+                  disabled: downDisabled, onClick: () => move(id, 1),
+                }, '↓'),
+                h('button', {
+                  type: 'button', title: '改名', 'aria-label': `给${name}改名`,
+                  disabled: typeof onRename !== 'function',
+                  onClick: (e) => {
+                    if (typeof onRename === 'function') {
+                      onRename(id, e && e.currentTarget ? e.currentTarget : null)
+                    }
+                  },
+                }, '改名')),
               h(Switch, {
                 on: !hidden.has(id), label: `${name}显示`, disabled: prot,
                 title: prot ? '受保护，不能隐藏' : (hidden.has(id) ? '已隐藏' : '显示中'),
@@ -29113,14 +34595,14 @@ export function createLegacyClient(require) {
             ACCENT_PRESETS.map((a) => h('button', {
               key: a.id, type: 'button',
               className: 'roost-swatch' + (a.id === 'host' ? ' host' : ''),
-              'data-on': uiPref.accent === a.id ? '1' : '0',
-              'aria-pressed': uiPref.accent === a.id ? 'true' : 'false',
+              'data-on': eff.accent === a.id ? '1' : '0',
+              'aria-pressed': eff.accent === a.id ? 'true' : 'false',
               title: a.label, 'aria-label': a.label,
-              onClick: () => patch({ accent: a.id }),
+              onClick: () => patchAppearance({ accent: a.id }),
             }, h('span', { style: a.dark ? { background: a.dark } : null })))),
           h('div', { className: 'roost-note' },
-            '当前：' + accentOf(uiPref.accent).label
-            + (uiPref.accent === 'host' ? '（跟随 DSH 主题）' : `（${accentOf(uiPref.accent).dark}）`)),
+            '当前：' + accentOf(eff.accent).label
+            + (eff.accent === 'host' ? '（跟随 DSH 主题）' : `（${accentOf(eff.accent).dark}）`)),
         ),
 
         /* 03 卡片背景 */
@@ -29129,17 +34611,17 @@ export function createLegacyClient(require) {
             '调整 Roost 面板的卡片颜色和透明度，改动会立即生效。'),
           h(GRow, {
             label: '背景颜色',
-            hint: '只改卡片底，不动文字与主题；选完立刻生效',
+            hint: '只改卡片底，不动文字与主题；即时预览，点「应用」后保存',
           },
             h('input', {
               type: 'color', className: 'roost-pf-color',
               value: /^#[0-9a-f]{6}$/i.test(cardBg.color) ? cardBg.color : '#ffffff',
               'aria-label': '卡片背景颜色',
-              onChange: (e) => patch({ cardBg: { ...cardBg, color: e.target.value } }),
+              onChange: (e) => patchAppearance({ cardBg: { color: e.target.value } }),
             }),
             h('button', {
               type: 'button', className: 'roost-btn',
-              onClick: () => patch({ cardBg: { ...cardBg, color: '' } }),
+              onClick: () => patchAppearance({ cardBg: { color: '' } }),
             }, '跟随主题')),
           h(GRow, {
             label: '透明度',
@@ -29148,17 +34630,17 @@ export function createLegacyClient(require) {
             h('input', {
               type: 'range', min: 0, max: 100, step: 5, className: 'roost-pf-alpha',
               value: cardBg.alpha, 'aria-label': '卡片背景透明度',
-              onChange: (e) => patch({ cardBg: { ...cardBg, alpha: Number(e.target.value) } }),
+              onChange: (e) => patchAppearance({ cardBg: { alpha: Number(e.target.value) } }),
             }),
             h('span', { className: 'roost-g-unit' }, `${cardBg.alpha}%`)),
           h(GRow, {
             label: '扩展页面跟随主题',
-            hint: '支持主题的扩展会使用这里的强调色和卡片背景',
+            hint: '支持主题的扩展会在应用后使用这里的强调色和卡片背景',
           },
             h(Switch, {
-              on: uiPref.extTheme === true, label: '扩展页面跟随主题',
-              title: uiPref.extTheme === true ? '已跟随' : '关闭（扩展用自己原来的样式）',
-              onToggle: () => patch({ extTheme: uiPref.extTheme !== true }),
+              on: eff.extTheme === true, label: '扩展页面跟随主题',
+              title: eff.extTheme === true ? '已跟随（应用后生效）' : '关闭（扩展用自己原来的样式）',
+              onToggle: () => patchAppearance({ extTheme: eff.extTheme !== true }),
             })),
         ),
 
@@ -29169,8 +34651,8 @@ export function createLegacyClient(require) {
             hint: '控制页面切换、状态指示和按钮动画',
           },
             h(Switch, {
-              on: uiPref.anim !== false, label: '界面动画',
-              onToggle: (v) => patch({ anim: v }),
+              on: eff.anim !== false, label: '界面动画',
+              onToggle: (v) => patchAppearance({ anim: v }),
             })),
         ),
 
@@ -29181,8 +34663,8 @@ export function createLegacyClient(require) {
           h('textarea', {
             className: 'roost-g-area',
             style: { minHeight: 96, fontFamily: 'ui-monospace,Menlo,Consolas,monospace', fontSize: 11.5 },
-            value: draft === null ? JSON.stringify(uiPref, null, 2) : draft,
-            onChange: (e) => setDraft(e.target.value),
+            value: jsonDraft === null ? JSON.stringify(uiPref, null, 2) : jsonDraft,
+            onChange: (e) => setJsonDraft(e.target.value),
             spellCheck: false, 'aria-label': '偏好 JSON',
           }),
           h('div', { style: { display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' } },
@@ -29191,7 +34673,7 @@ export function createLegacyClient(require) {
               type: 'button', className: 'roost-btn',
               onClick: () => {
                 const text = JSON.stringify(uiPref, null, 2)
-                setDraft(null)
+                setJsonDraft(null)
                 /** `typeof` 而不是 `navigator?.`：无 navigator 的环境里后者会抛 */
                 try {
                   if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
@@ -29265,6 +34747,8 @@ export function createLegacyClient(require) {
        * ——这类设置页最常见的假成功。
        */
       const [uiPref, setUiPref] = useState(readUiPref)
+      /** U65 B2：页签自定义显示名（独立键 `roost.ui.labels.v1`，仅用户动作才写盘） */
+      const [tabLabels, setTabLabels] = useState(readTabLabels)
       /**
        * 必须支持函数式更新：快速连点 ↑↓ 时两次 `setPrefs` 会落在同一批里，
        * 用 `{...uiPref, ...}` 的快照写法会让第二次覆盖第一次（改动静默丢失）。
@@ -29315,8 +34799,43 @@ export function createLegacyClient(require) {
       /** 查找弹窗（5.1）：q 是关键词，filter 是「全部 / 设置项 / 配置段 / 页面」 */
       const [palette, setPalette] = useState({ open: false, q: '', idx: 0, filter: 'all' })
       const memoryLocked = useRef(false)
+      /**
+       * 二级页签右键菜单（U65-1）：null = 关闭。
+       * `{ tabId, x, y, anchor, rect }`；anchor 是触发元素，Escape 关闭时把焦点还回去，
+       * rect 只在键盘触发（getBoundingClientRect）时有值。
+       */
+      const [ctxMenu, setCtxMenu] = useState(null)
+      /** U65 B2 重命名弹窗：`{ tabId, anchor, defaultLabel }`；关闭后焦点还给 anchor */
+      const [renameTarget, setRenameTarget] = useState(null)
+      const [renameDraft, setRenameDraft] = useState('')
+      const [renameError, setRenameError] = useState('')
+      const renameInputRef = useRef(null)
+      /** 打开弹窗时聚焦并全选输入框；关闭后由 closeRenameDialog 归还焦点 */
+      useEffect(() => {
+        if (!renameTarget) return
+        const el = renameInputRef.current
+        try {
+          if (el && typeof el.focus === 'function') el.focus()
+          if (el && typeof el.select === 'function') el.select()
+        } catch { /* 焦点失败不影响弹窗 */ }
+      }, [renameTarget])
+      /** 「刷新此页」计数：只改正文容器 key，强制当前页重新挂载（不改 tab） */
+      const [refreshSeq, setRefreshSeq] = useState(0)
+      /** U65 B3 固定到组顶：独立键 `roost.ui.pins.v1`；读失败按空，显式切换时才写盘 */
+      const [pinned, setPinned] = useState(() => readTabPins().pinned)
+      /** U65 B3 一级分组「隐藏本组」的确认：整组将消失时先弹 ConfirmModal，null=无 */
+      const [groupConfirm, setGroupConfirm] = useState(null)
+      const pinSet = new Set(pinned)
+      const ctxMenuRef = useRef(null)
+      const ctxItemRefs = useRef({})
+      const ctxFocusedRef = useRef('')
+      const scrollBodyRef = useRef(null)
+      /** 根节点 ref：个性化页外观预览直接改它的 3 个变量/2 个类（不触发整页重渲染） */
+      const rootRef = useRef(null)
       const setTab = useCallback((id) => {
         if (memoryLocked.current && id !== 'memory') return
+        /** 切页时右键菜单自动关闭，避免菜单悬在已经换了的页上 */
+        setCtxMenu(null)
         if (id === 'setup') { setPageModal(id); return }
         /** 老频道 key 一律归一到 ch-api：state 与 localStorage 只存正式页签 */
         const next = LEGACY_CH_TABS[id] ? 'ch-api' : id
@@ -29391,10 +34910,26 @@ export function createLegacyClient(require) {
        */
       const hiddenIds = hiddenTabIds(featOn, installedRows, installedReady, uiPref)
 
-      /** 静态页 + 扩展页，**已扣掉隐藏页**。只用于渲染导航，不改 `TABS` 本身 */
+      /** 默认显示名（TABS / 扩展页声明 / 隐藏页映射）；自定义名走 tabDisplayName */
+      const defaultTabName = (id) => {
+        const key = String(id ?? '')
+        if (key === 'context') return '上下文'
+        if (key === 'setup') return '接入'
+        if (key.startsWith('ext:')) {
+          const hit = (Array.isArray(extPages) ? extPages : [])
+            .find((p) => p && `ext:${p.id}` === key)
+          if (hit) return String(hit.nav?.label || hit.name || hit.id)
+        }
+        return tabLabel(key)
+      }
+      const tabDisplay = (id, fallback = undefined) => tabDisplayName(id, fallback ?? defaultTabName(id), tabLabels)
+
+      /** 静态页 + 扩展页 + 已扣掉隐藏页 + 自定义显示名。只用于渲染导航，不改 `TABS` 本身 */
       const dynamicTabs = (extPages.length
         ? TABS.concat(extPages.map((p) => [`ext:${p.id}`, p.nav.label]))
-        : TABS).filter(([id]) => !hiddenIds.has(id))
+        : TABS)
+        .filter(([id]) => !hiddenIds.has(id))
+        .map(([id, label]) => [id, tabDisplay(id, label)])
 
       /**
        * 某个一级分组里的页面，**按 `NAV_GROUPS[x].tabs` 声明的顺序**排，
@@ -29417,7 +34952,7 @@ export function createLegacyClient(require) {
           .filter(([id]) => id.startsWith('ext:') && (navGroupOf(id, extPages)?.id || '') === g.id)
           .map(([id]) => id)
         const ids = g.tabs.filter((id) => dynamicTabs.some(([tid]) => tid === id)).concat(extIds)
-        return orderTabs(g, ids, uiPref)
+        return applyPinnedOrder(orderTabs(g, ids, uiPref), pinSet)
           .map((id) => dynamicTabs.find(([tid]) => tid === id))
           .filter(Boolean)
       }
@@ -29441,7 +34976,7 @@ export function createLegacyClient(require) {
           .map((id) => [id, ({ context: '上下文', setup: '接入向导' })[id] || id])
         const off = TABS
           .filter(([id]) => hiddenIds.has(id) && !seen.has(id))
-          .map(([id, label]) => [id, label + '（已隐藏）'])
+          .map(([id, label]) => [id, tabDisplay(id, label) + '（已隐藏）'])
         return ordered.concat(ext, hidden, off)
       }
 
@@ -29479,7 +35014,7 @@ export function createLegacyClient(require) {
         if (g.id === 'home' && list.includes('overview')) { setTab('overview'); return }
         const want = navLast[g.id]
         setTab(list.includes(want) ? want : (list[0] || ''))
-      }, [navLast, setTab, extPages, dynamicTabs, tabsOfGroup, uiPref])
+      }, [navLast, setTab, extPages, dynamicTabs, tabsOfGroup, uiPref, pinned])
       /** 日志统一拉一次：概览显示最近 6 条，排障页显示全量，别两处各起一个轮询 */
       const [logs, setLogs] = useState(null)
       /** 5.2：自动刷新开关（存 localStorage，刷新页面也记得） */
@@ -29553,6 +35088,14 @@ export function createLegacyClient(require) {
        * 「代码里还有这行」的测试拦不住「请求发出去了但没人渲染」。
        */
       const [decisions, setDecisions] = useState(null)
+      /**
+       * 审核页（052）：`GET /review/log?limit=50` 的原始响应。
+       *
+       * 放在这里而不是 `ReviewTab` 内部：与 `decisions` 同一个理由——组件内 effect
+       * 在夹具里测不到，只能靠源码正则兜底。失败时也 setState（`ok:false` + message），
+       * 页面据此显示「读不到」，**不吞**。
+       */
+      const [reviewLog, setReviewLog] = useState(null)
       /** 能力页：策略 + 本次观察到的变化 */
       const [caps, setCaps] = useState(null)
       /** 能力页：四个档位的试算结果（服务端 resolvePolicy 算的，前端只渲染） */
@@ -29689,6 +35232,17 @@ export function createLegacyClient(require) {
         } catch { if (request === decisionRequest.current) setDecisions([]) }
       }, [decisionTarget])
 
+      /**
+       * 审核页（052）：最近 50 条观测记录。
+       *
+       * 失败也 setState（`ok:false` + message）：页面据此显示「读不到审核日志」。
+       * 反过来（静默 setNull）就会变成「列表永远空着，看着像从来没审过」。
+       */
+      const loadReview = useCallback(async () => {
+        const r = await get('/review/log?limit=50')
+        setReviewLog(r && r.ok !== false ? r : { ok: false, items: [], message: r?.message || '' })
+      }, [])
+
       /** 首屏 + 切页时按需拉，不一次性全打一遍 */
       useEffect(() => {
         loadStatus()
@@ -29799,6 +35353,16 @@ export function createLegacyClient(require) {
         if (tab === 'security' && !config) once('config', loadConfig)
         /** 04 节承接 `leakGuard` 开关（2026-11-26 从权限页搬来） */
         if (tab === 'security') once('caps', loadCaps)
+        /**
+         * 审核页（052）整页读写 `config.review`，列表读 `/review/log`。
+         *
+         * 与安全防护页同一处、同一个道理：漏了 config 那一拉，开关与数字框全是灰的
+         * （`!config` 那道闸），页面看起来像坏了。
+         */
+        if (tab === 'review') {
+          if (!config) once('config', loadConfig)
+          once('review', loadReview)
+        }
         /** 扩展页末尾承接 `bridge` / `extensions` 两个开关（2026-11-26 从权限页搬来） */
         if (tab === 'ext') once('caps', loadCaps)
         if (tab === 'awake') {
@@ -29958,7 +35522,7 @@ export function createLegacyClient(require) {
           on: featOn || {},
           labelOfTab: (id) => {
             const hit = tabs.find(([x]) => x === id)
-            return hit ? hit[1] : tabLabel(id)
+            return hit ? hit[1] : tabDisplay(id)
           },
           groupOfTab: (id) => (navGroupOf(id, extPages)?.label || ''),
         })
@@ -30177,56 +35741,521 @@ export function createLegacyClient(require) {
       /** 组内页面：按分组声明顺序（见 `tabsOfGroup`），扩展页接在后面 */
       const groupTabs = tabsOfGroup(curGroup)
 
+      /** 页签显示名（固定/分组菜单 toast 用；扩展页取自己声明的 label） */
+      const tabNameOf = (id) => {
+        const extHit = (Array.isArray(extPages) ? extPages : []).find((p) => p && `ext:${p.id}` === id)
+        if (extHit) return String(extHit.nav?.label || extHit.name || extHit.id)
+        return tabLabel(id)
+      }
+      /**
+       * 固定/取消固定：写独立键 `roost.ui.pins.v1`，只在用户动作时写盘；
+       * 写入失败仍保留本页内存生效但明确提示「重开后会丢」，不假装保存成功。
+       */
+      const togglePinTab = (id) => {
+        if (typeof id !== 'string' || !isPinnableTabId(id)) return
+        const wasPinned = pinned.includes(id)
+        const next = togglePin(pinned, id)
+        setPinned(next)
+        const saved = writeTabPins(next)
+        const name = tabNameOf(id)
+        const verb = wasPinned ? '已取消固定' : '已固定到组顶'
+        toast(saved
+          ? `「${name}」${verb}`
+          : `「${name}」${verb}（浏览器不让保存，重开后会丢）`)
+      }
+      /** 整组隐藏：只把可见非保护页追加进既有 `uiPref.hidden`（去重，不碰保护页） */
+      const hideGroupTabs = (ids) => {
+        const list = (Array.isArray(ids) ? ids : [])
+          .filter((x) => typeof x === 'string' && !PROTECTED_TABS.includes(x))
+        if (!list.length) return 0
+        setPrefs((prev) => {
+          const cur = Array.isArray(prev.hidden) ? prev.hidden : []
+          const add = list.filter((x) => !cur.includes(x))
+          if (!add.length) return prev
+          return { ...prev, hidden: cur.concat(add) }
+        })
+        return list.length
+      }
+
+      /* ---------------- 导航右键菜单（U65-1 二级页签 + U65 B3 固定 / 一级分组）----------------
+         仅桌面 + 键盘；触屏（COARSE_POINTER）直接忽略、不 preventDefault。
+         二级页签项由 `navMenuItemsOf` 生成：刷新 / 排序 / 固定或取消固定 / 隐藏恢复 / 去个性化；
+         一级分组项由 `groupMenuItemsOf` 生成：管理本组 / 重置本组顺序 / 隐藏本组页签
+         （保护页永不纳入；整组将消失时先走 ConfirmModal 确认）。
+         菜单统一挂根节点层，`kind` 区分 aria-label「页签操作」/「分组操作」。 */
+      const ctxIsGroup = Boolean(ctxMenu && ctxMenu.kind === 'group')
+      const ctxGroup = ctxMenu
+        ? (ctxIsGroup
+            ? (NAV_GROUPS.find((g) => g.id === ctxMenu.groupId) || null)
+            : (navGroupOf(ctxMenu.tabId, extPages) || null))
+        : null
+      const ctxGroupTabs = ctxGroup ? tabsOfGroup(ctxGroup) : []
+      const ctxLoc = panelLocation()
+      const ctxItems = ctxMenu
+        ? (ctxIsGroup
+            ? groupMenuItemsOf({ group: ctxGroup, prefs: uiPref, groupTabs: ctxGroupTabs, pinned })
+            : navMenuItemsOf({
+                tabId: ctxMenu.tabId, groupId: ctxGroup ? ctxGroup.id : null,
+                prefs: uiPref, groupTabs: ctxGroupTabs, activeTab, loc: ctxLoc, pinned,
+              }))
+        : []
+      const ctxViewport = (() => {
+        const m = viewportMetrics()
+        return { width: m.width, height: m.height }
+      })()
+      const ctxPos = ctxMenu
+        ? menuPos(ctxMenu.rect || { x: ctxMenu.x, y: ctxMenu.y }, ctxItems.length * 34 + 10, 184, ctxViewport)
+        : null
+
+      const ctxLabelOf = (id) => {
+        const hit = ctxGroupTabs.find(([tid]) => tid === id)
+        if (hit) return hit[1]
+        const extHit = (Array.isArray(extPages) ? extPages : []).find((p) => p && `ext:${p.id}` === id)
+        if (extHit) return tabDisplay(id, String(extHit.nav?.label || extHit.name || extHit.id))
+        return tabDisplay(id)
+      }
+      const focusElementIfPossible = (el) => {
+        if (!el || el.isConnected === false || typeof el.focus !== 'function') return
+        try { el.focus() } catch { /* 触发元素已不在文档里就忽略 */ }
+      }
+      const closeRenameDialog = (restoreFocus = true) => {
+        const anchor = renameTarget && renameTarget.anchor ? renameTarget.anchor : null
+        setRenameTarget(null)
+        setRenameError('')
+        setRenameDraft('')
+        if (restoreFocus) focusElementIfPossible(anchor)
+      }
+      const openRenameDialog = (id, anchor) => {
+        const key = String(id == null ? '' : id)
+        if (!isRenameableTabId(key)) return
+        const def = defaultTabName(key)
+        setCtxMenu(null)
+        setRenameError('')
+        setRenameDraft(tabDisplayName(key, def, tabLabels))
+        setRenameTarget({ tabId: key, anchor: anchor || null, defaultLabel: def })
+      }
+      const renameErrorText = (reason, raw) => {
+        if (reason === 'empty') return '页签名不能为空'
+        if (reason === 'too-long') {
+          const n = [...String(raw || '').trim().replace(/\s+/g, ' ')].length
+          return `最多 12 个字（当前 ${n} 个）`
+        }
+        if (reason === 'bad-char') return '不能包含控制字符或双向控制字符'
+        if (reason === 'reserved') return '不能包含系统保留后缀（已隐藏/已固定/固定）'
+        return '这个名称不能用'
+      }
+      const applyRename = (rawValue) => {
+        if (!renameTarget) return
+        const id = renameTarget.tabId
+        const def = defaultTabName(id)
+        const value = typeof rawValue === 'string' ? rawValue : ''
+        const isReset = !value.trim()
+        let clean = ''
+        if (!isReset) {
+          const res = sanitizeTabLabel(value)
+          if (!res.ok) {
+            setRenameError(renameErrorText(res.reason, value))
+            return
+          }
+          clean = res.value
+        }
+        const targetValue = isReset ? def : clean
+        const g = navGroupOf(id, extPages)
+        if (g && targetValue) {
+          const extIds = (Array.isArray(extPages) ? extPages : [])
+            .filter((p) => p && p.id && (navGroupOf(`ext:${p.id}`, extPages)?.id || '') === g.id)
+            .map((p) => `ext:${p.id}`)
+          const groupIds = g.tabs.concat(extIds)
+          for (const other of groupIds) {
+            if (other === id) continue
+            if (tabDisplayName(other, defaultTabName(other), tabLabels) === targetValue) {
+              setRenameError('本组已有同名页签')
+              return
+            }
+          }
+        }
+        const next = setTabLabel(tabLabels, id, isReset ? '' : clean, def)
+        const persisted = writeTabLabels(next)
+        setTabLabels(next)
+        if (!persisted) toast('显示名已更新（本机保存不可用，仅本次生效）')
+        else if (isReset || clean === def) toast(`已恢复默认名「${def}」`)
+        else toast(`已将页签改名为「${clean}」`)
+        closeRenameDialog(true)
+      }
+      const onRenameDialogKeyDown = (e) => {
+        if (!e || !renameTarget) return
+        if (e.key === 'Escape') {
+          if (typeof e.preventDefault === 'function') e.preventDefault()
+          closeRenameDialog(true)
+          return
+        }
+        if (e.key === 'Enter') {
+          const tag = e.target && e.target.tagName ? String(e.target.tagName).toUpperCase() : ''
+          if (tag === 'BUTTON') return
+          if (typeof e.preventDefault === 'function') e.preventDefault()
+          applyRename(renameDraft)
+        }
+      }
+      const closeCtxMenu = (opts) => {
+        const menu = ctxMenu
+        setCtxMenu(null)
+        if (!opts || !opts.restoreFocus || !menu) return
+        const a = menu.anchor
+        if (a && a.isConnected !== false && typeof a.focus === 'function') {
+          try { a.focus() } catch { /* 触发页签已不在文档里就忽略 */ }
+        }
+      }
+      const onNavCtxMenu = (e, id) => {
+        if (COARSE_POINTER) return
+        if (e && typeof e.preventDefault === 'function') e.preventDefault()
+        if (e && typeof e.stopPropagation === 'function') e.stopPropagation()
+        const x = e && Number.isFinite(Number(e.clientX)) ? Number(e.clientX) : 0
+        const y = e && Number.isFinite(Number(e.clientY)) ? Number(e.clientY) : 0
+        const anchor = (e && (e.currentTarget || e.target)) || null
+        ctxFocusedRef.current = ''
+        setCtxMenu({ kind: 'tab', tabId: String(id), x, y, anchor, rect: null })
+      }
+      const onNavMenuKey = (e, id) => {
+        if (!e) return
+        const key = e.key
+        if (!(key === 'ContextMenu' || (e.shiftKey && key === 'F10'))) return
+        if (COARSE_POINTER) return
+        if (typeof e.preventDefault === 'function') e.preventDefault()
+        const anchor = e.currentTarget || e.target || null
+        let rect = null
+        try {
+          rect = anchor && typeof anchor.getBoundingClientRect === 'function'
+            ? anchor.getBoundingClientRect() : null
+        } catch { rect = null }
+        const x = rect && Number.isFinite(Number(rect.left)) ? Number(rect.left) : 0
+        const y = rect && Number.isFinite(Number(rect.bottom)) ? Number(rect.bottom) : 0
+        ctxFocusedRef.current = ''
+        setCtxMenu({ kind: 'tab', tabId: String(id), x, y, anchor, rect: rect || null })
+      }
+      /** 一级分组右键/键盘菜单：形状与页签菜单相同，仅 kind/groupId 不同 */
+      const onGroupCtxMenu = (e, groupId) => {
+        if (COARSE_POINTER) return
+        if (e && typeof e.preventDefault === 'function') e.preventDefault()
+        if (e && typeof e.stopPropagation === 'function') e.stopPropagation()
+        const x = e && Number.isFinite(Number(e.clientX)) ? Number(e.clientX) : 0
+        const y = e && Number.isFinite(Number(e.clientY)) ? Number(e.clientY) : 0
+        const anchor = (e && (e.currentTarget || e.target)) || null
+        ctxFocusedRef.current = ''
+        setCtxMenu({ kind: 'group', groupId: String(groupId), x, y, anchor, rect: null })
+      }
+      const onGroupMenuKey = (e, groupId) => {
+        if (!e) return
+        const key = e.key
+        if (!(key === 'ContextMenu' || (e.shiftKey && key === 'F10'))) return
+        if (COARSE_POINTER) return
+        if (typeof e.preventDefault === 'function') e.preventDefault()
+        const anchor = e.currentTarget || e.target || null
+        let rect = null
+        try {
+          rect = anchor && typeof anchor.getBoundingClientRect === 'function'
+            ? anchor.getBoundingClientRect() : null
+        } catch { rect = null }
+        const x = rect && Number.isFinite(Number(rect.left)) ? Number(rect.left) : 0
+        const y = rect && Number.isFinite(Number(rect.bottom)) ? Number(rect.bottom) : 0
+        ctxFocusedRef.current = ''
+        setCtxMenu({ kind: 'group', groupId: String(groupId), x, y, anchor, rect: rect || null })
+      }
+      /** 一级分组菜单动作（U65 B3）：只复用既有 order / hidden / goTab 能力 */
+      const runGroupMenuAction = (item) => {
+        if (!ctxMenu || !item || item.disabled) return
+        const g = ctxGroup
+        if (!g) return
+        const id = item.id
+        if (id === 'manage') {
+          closeCtxMenu({ restoreFocus: false })
+          goTab('personalize', g.id)
+          return
+        }
+        if (id === 'resetOrder') {
+          setPrefs((prev) => {
+            const cur = prev && prev.order && Array.isArray(prev.order[g.id]) ? prev.order[g.id] : []
+            if (!cur.length) return prev
+            const order = { ...(prev.order || {}) }
+            delete order[g.id]
+            return { ...prev, order }
+          })
+          toast('已重置本组顺序')
+          closeCtxMenu({ restoreFocus: true })
+          return
+        }
+        if (id === 'hideGroup') {
+          const all = ctxGroupTabs.map(([tid]) => tid).filter((x) => typeof x === 'string')
+          const hideable = all.filter((tid) => !PROTECTED_TABS.includes(tid))
+          if (!hideable.length) { closeCtxMenu({ restoreFocus: true }); return }
+          if (hideable.length === all.length) {
+            /** 整组将无可见页（会从导航消失）：先确认，取消零改动 */
+            closeCtxMenu({ restoreFocus: false })
+            setGroupConfirm({ groupId: g.id, count: hideable.length })
+            return
+          }
+          hideGroupTabs(hideable)
+          toast(`已隐藏本组 ${hideable.length} 个页签（保护页保留）；可在个性化页恢复`)
+          closeCtxMenu({ restoreFocus: true })
+          return
+        }
+      }
+      const runCtxMenuAction = async (item) => {
+        if (!ctxMenu || !item || item.disabled) return
+        if (ctxMenu.kind === 'group') { runGroupMenuAction(item); return }
+        const menu = ctxMenu
+        const id = item.id
+        const name = ctxLabelOf(menu.tabId)
+        if (id === 'refresh') {
+          setRefreshSeq((n) => n + 1)
+          closeCtxMenu({ restoreFocus: true })
+          return
+        }
+        if (id === 'up' || id === 'down') {
+          const g = ctxGroup
+          if (!g) return
+          const extIds = (Array.isArray(extPages) ? extPages : [])
+            .filter((p) => p && p.id && (navGroupOf(`ext:${p.id}`, extPages)?.id || '') === g.id)
+            .map((p) => `ext:${p.id}`)
+          const groupIds = g.tabs.concat(extIds)
+          setPrefs((prev) => moveTabInGroup(prev, g, groupIds, menu.tabId, id === 'up' ? -1 : 1, pinSet))
+          closeCtxMenu({ restoreFocus: true })
+          return
+        }
+        if (id === 'pin' || id === 'unpin') {
+          togglePinTab(menu.tabId)
+          closeCtxMenu({ restoreFocus: true })
+          return
+        }
+        if (id === 'rename') {
+          if (!isRenameableTabId(menu.tabId)) return
+          openRenameDialog(menu.tabId, menu.anchor || null)
+          return
+        }
+        if (id === 'hide') {
+          if (PROTECTED_TABS.includes(menu.tabId)) return
+          setPrefs((prev) => {
+            const cur = Array.isArray(prev.hidden) ? prev.hidden : []
+            if (cur.includes(menu.tabId)) return prev
+            return { ...prev, hidden: [...cur, menu.tabId] }
+          })
+          toast(`「${name}」已从导航隐藏，Alt+K 还能找到`)
+          closeCtxMenu({ restoreFocus: true })
+          return
+        }
+        if (id === 'unhide') {
+          setPrefs((prev) => {
+            const cur = Array.isArray(prev.hidden) ? prev.hidden : []
+            return { ...prev, hidden: cur.filter((x) => x !== menu.tabId) }
+          })
+          toast(`「${name}」回到导航`)
+          closeCtxMenu({ restoreFocus: true })
+          return
+        }
+        if (id === 'copylink' || id === 'opentab') {
+          /** 动作时按当前 location 重新拼一次（菜单打开期间地址可能变）；仍只来自白名单 */
+          const built = buildPanelLink(menu.tabId, panelLocation())
+          if (!built.ok) {
+            toast(linkReasonText(built.reason))
+            closeCtxMenu({ restoreFocus: true })
+            return
+          }
+          if (id === 'copylink') {
+            try {
+              await copyPanelLink(built.url, { toast })
+            } finally {
+              closeCtxMenu({ restoreFocus: true })
+            }
+            return
+          }
+          const opened = openPanelLink(built.url, panelWindow(), { toast })
+          if (!opened.ok) await copyPanelLink(built.url, { toast })
+          closeCtxMenu({ restoreFocus: true })
+          return
+        }
+        if (id === 'personalize') {
+          const gid = ctxGroup ? ctxGroup.id : null
+          closeCtxMenu({ restoreFocus: false })
+          goTab('personalize', gid || undefined)
+        }
+      }
+      const onCtxMenuKeyDown = (e) => {
+        if (!e || !ctxMenu) return
+        const key = e.key
+        if (key === 'Escape') {
+          if (typeof e.preventDefault === 'function') e.preventDefault()
+          closeCtxMenu({ restoreFocus: true })
+          return
+        }
+        if (key === 'Tab') { closeCtxMenu({ restoreFocus: false }); return }
+        if (key !== 'ArrowDown' && key !== 'ArrowUp' && key !== 'Home' && key !== 'End') return
+        const enabled = ctxItems.filter((x) => !x.disabled)
+        if (!enabled.length) return
+        if (typeof e.preventDefault === 'function') e.preventDefault()
+        const curEl = typeof document !== 'undefined' ? document.activeElement : null
+        let cur = enabled.findIndex((x) => ctxItemRefs.current[x.id] && ctxItemRefs.current[x.id] === curEl)
+        if (cur < 0) cur = enabled.findIndex((x) => x.id === ctxFocusedRef.current)
+        let next = 0
+        if (key === 'Home') next = 0
+        else if (key === 'End') next = enabled.length - 1
+        else if (key === 'ArrowDown') next = cur < 0 ? 0 : (cur + 1) % enabled.length
+        else next = cur < 0 ? enabled.length - 1 : (cur - 1 + enabled.length) % enabled.length
+        ctxFocusedRef.current = enabled[next].id
+        const el = ctxItemRefs.current[enabled[next].id]
+        if (el && typeof el.focus === 'function') {
+          try { el.focus() } catch {}
+        }
+      }
+      /** 仅在菜单打开时挂全局监听；关闭（ctxMenu=null）立即清理，避免常驻监听/循环 */
+      useEffect(() => {
+        if (!ctxMenu) return
+        const menuEl = ctxMenuRef.current
+        if (menuEl && Number(menuEl.offsetHeight) > 0 && ctxPos) {
+          const p = menuPos(
+            ctxMenu.rect || { x: ctxMenu.x, y: ctxMenu.y },
+            Number(menuEl.offsetHeight), 184, ctxViewport,
+          )
+          if (menuEl.style) { menuEl.style.left = `${p.left}px`; menuEl.style.top = `${p.top}px` }
+        }
+        const first = ctxItems.find((x) => !x.disabled)
+        if (first) {
+          ctxFocusedRef.current = first.id
+          const el = ctxItemRefs.current[first.id]
+          if (el && typeof el.focus === 'function') {
+            try { el.focus() } catch {}
+          }
+        }
+        const onPointerDown = (ev) => {
+          const cur = ctxMenuRef.current
+          const t = ev && ev.target
+          if (cur && t && (t === cur || (typeof cur.contains === 'function' && cur.contains(t)))) return
+          setCtxMenu(null)
+        }
+        const onDismiss = () => setCtxMenu(null)
+        const doc = typeof document !== 'undefined' ? document : null
+        if (doc && typeof doc.addEventListener === 'function') {
+          doc.addEventListener('pointerdown', onPointerDown, true)
+        }
+        const win = typeof window !== 'undefined' ? window : null
+        if (win && typeof win.addEventListener === 'function') {
+          win.addEventListener('blur', onDismiss)
+          win.addEventListener('resize', onDismiss)
+        }
+        const scroller = scrollBodyRef.current
+        if (scroller && typeof scroller.addEventListener === 'function') {
+          scroller.addEventListener('scroll', onDismiss, { passive: true })
+        }
+        return () => {
+          if (doc && typeof doc.removeEventListener === 'function') {
+            doc.removeEventListener('pointerdown', onPointerDown, true)
+          }
+          if (win && typeof win.removeEventListener === 'function') {
+            win.removeEventListener('blur', onDismiss)
+            win.removeEventListener('resize', onDismiss)
+          }
+          if (scroller && typeof scroller.removeEventListener === 'function') {
+            scroller.removeEventListener('scroll', onDismiss)
+          }
+        }
+      }, [ctxMenu])
+
       /**
        * 根节点的外观：强调色 + 关动效 + 卡片底。
        *
        * 写在 `.roost-root` 的 inline style 上——CSS 里的 `--accent` 与
        * `--roost-card-fill` 读的就是这几个变量（见顶部 CSS）。
+       * 变量/类与个性化页实时预览共用 `appearanceVarsOf`（输出与旧值逐字节一致）。
        */
       const accent = accentOf(uiPref.accent)
-      const cardPref = readCardBg(uiPref.cardBg)
-      /** 偏好存的是「透明度」（越高越透明），CSS 拼色要的是「不透明度」 */
-      const opacity = 100 - cardPref.alpha
-      /**
-       * 颜色已在 readCardBg 里限定为 hex，这里只拼进 color-mix，不留注入口。
-       * 跟随主题时强调色以默认 50% 不透明度时的 4% 为基准按比例缩放：
-       * 不缩放则拉到透明仍留一层色，缩错基准又和默认值对不上。
-       * 全透明直接给 transparent，不走 color-mix，避免任何浮点残留。
-       */
-      const cardFill = cardPref.alpha === 100
-        ? 'transparent'
-        : cardPref.color
-          ? `color-mix(in srgb, ${cardPref.color} ${opacity}%, transparent)`
-          : `color-mix(in srgb,var(--accent) ${Math.round(8 * opacity) / 100}%,color-mix(in srgb,var(--dsw-alias-bg-l1, color-mix(in srgb,currentColor 5%,transparent)) ${opacity}%,transparent))`
-      /** 默认值（跟随主题 + 50%）不注入，让顶部 CSS 的 --card-fill 独自兜底 */
-      const rootStyle = {
-        ...(accent.dark ? { '--roost-accent': accent.dark, '--roost-accent-light': accent.light } : {}),
-        ...((cardPref.color || cardPref.alpha !== 50) ? { '--roost-card-fill': cardFill } : {}),
-      }
+      const appearance = appearanceVarsOf(uiPref)
+      const rootStyle = appearance.style
+      /** 扩展页主题快照还要原始 cardFill 串（与旧口径同源，单一公式在 cardFillOf） */
+      const cardFill = cardFillOf(uiPref.cardBg).fill
       const finalStyle = Object.keys(rootStyle).length ? rootStyle : undefined
       /** 全透明时连描边和投影也撤掉，否则只剩一圈边框，看着像没透明 */
-      const rootClass = 'roost-root'
-        + (uiPref.anim === false ? ' no-anim' : '')
-        + (cardPref.alpha === 100 ? ' card-transparent' : '')
+      const rootClass = ['roost-root', ...appearance.classes].join(' ')
 
-      /**
-       * 首次接入向导：新装 / 升级后 `needed=true`，整棵面板树都不挂，
-       * 只留全屏向导（照 aurabot `showWizard ? h(Wizard) : null` 的做法）。
-       * 这样老配置在没重新接入前不会给人一种「一切正常」的错觉。
-       * 跳过后后端仍返回 needed=false，但概览页会把未接入状态一直显示着。
-       */
-      if (!embedded && st?.wizard?.needed) {
-        return h('div', { className: rootClass, style: finalStyle },
-          h(SetupWizard, {
-            st,
-            toast,
-            onDone: loadStatus,
-            reload: loadStatus,
-          }),
-        )
-      }
+        /**
+         * 重命名弹窗（U65 B2）：菜单 rename 与个性化页「改名」按钮共用。
+         * 遮罩 z-index 100 高于右键菜单（90）；点击遮罩 / Esc 取消；Enter 保存。
+         */
+      const renameDialogView = renameTarget
+          ? (() => {
+              const def = renameTarget.defaultLabel || defaultTabName(renameTarget.tabId)
+              const hasCustom = hasCustomTabLabel(renameTarget.tabId, def, tabLabels)
+              const count = [...renameDraft].length
+              return h('div', {
+                className: 'cap-modal',
+                style: { zIndex: 100 },
+                onClick: () => closeRenameDialog(true),
+              },
+                h('div', {
+                  className: 'cap-modal-b',
+                  role: 'dialog',
+                  'aria-modal': 'true',
+                  'aria-labelledby': 'roost-rename-title',
+                  style: { width: 'min(420px,100%)' },
+                  onClick: (e) => { if (e && typeof e.stopPropagation === 'function') e.stopPropagation() },
+                  onKeyDown: onRenameDialogKeyDown,
+                },
+                  h('div', { className: 'cap-modal-h' },
+                    h('span', { className: 't', id: 'roost-rename-title' }, '重命名页签')),
+                  h('div', { className: 'cap-modal-c' },
+                    h('div', { className: 'roost-note', style: { marginBottom: 8 } },
+                      '仅改导航显示名，不改路由与功能；留空/恢复默认'),
+                    h('input', {
+                      ref: renameInputRef,
+                      className: 'roost-input',
+                      autoFocus: true,
+                      value: renameDraft,
+                      'aria-label': '页签显示名',
+                      placeholder: '留空保存 = 恢复默认',
+                      onFocus: (e) => {
+                        try {
+                          if (e && e.target && typeof e.target.select === 'function') e.target.select()
+                        } catch { /* 选中失败可手动选 */ }
+                      },
+                      onChange: (e) => {
+                        setRenameDraft(e && e.target ? String(e.target.value ?? '') : '')
+                        if (renameError) setRenameError('')
+                      },
+                    }),
+                    h('div', {
+                      style: {
+                        display: 'flex', justifyContent: 'space-between', gap: 8,
+                        marginTop: 8, alignItems: 'center', minHeight: 18,
+                      },
+                    },
+                      h('span', { className: 'roost-muted', style: { fontSize: 11.5 } }, `${count}/12`),
+                      renameError
+                        ? h('span', {
+                            role: 'alert',
+                            style: { color: 'var(--bad, #f85149)', fontSize: 11.5 },
+                          }, renameError)
+                        : null)),
+                  h('div', {
+                    className: 'cap-modal-s',
+                    style: {
+                      display: 'flex', gap: 8, justifyContent: 'flex-end',
+                      borderBottom: 0, borderTop: '1px solid var(--line-soft)',
+                    },
+                  },
+                    h('button', {
+                      type: 'button', className: 'roost-btn',
+                      onClick: () => closeRenameDialog(true),
+                    }, '取消'),
+                    h('button', {
+                      type: 'button', className: 'roost-btn',
+                      disabled: !hasCustom,
+                      onClick: () => applyRename(''),
+                    }, '恢复默认'),
+                    h('button', {
+                      type: 'button', className: 'roost-primary',
+                      onClick: () => applyRename(renameDraft),
+                    }, '保存'))))
+            })()
+        : null
 
-      return h('div', { className: rootClass, style: finalStyle },
+      return h('div', { className: rootClass, style: finalStyle, ref: rootRef },
         h('div', { className: 'roost-head' },
           h('div', { className: 'roost-head-inner' },
           /**
@@ -30237,8 +36266,8 @@ export function createLegacyClient(require) {
            * （连没连上、seq 有没有推进），端口对不对得上不再是问题；
            * 「通道 roost」更是恒定值——只剩这一种通道了。
            */
-          h('div', { className: 'roost-head-row' },
-            h('div', { className: 'roost-title-lg' }, embedded && groupScope ? '全局开关' : 'Roost'),
+          (!embedded || ['about', 'awake', 'caps', 'groupchat'].includes(tab)) && h('div', { className: 'roost-head-row' },
+            h('div', { className: 'roost-title-lg' }, embedded ? '全局开关' : 'Roost'),
             /**
              * 右侧一组：问题反馈 + 竖线 + 两个总开关（2026-11-27）。
              *
@@ -30289,7 +36318,7 @@ export function createLegacyClient(require) {
               ) : null,
             ),
           ),
-          embedded && groupScope ? null : h('div', { className: 'roost-note roost-sub' }, 'QQ 消息从这里交给 DSH 会话回答。'),
+          embedded ? null : h('div', { className: 'roost-note roost-sub' }, '在这里查看和管理 QQ 消息。'),
           /** 关着时给一句提示：否则下面所有开关都「改了没反应」，看不出为什么 */
           featOn && featOn.botEnabled === false
             ? h('div', { className: 'roost-note roost-sub' }, '总开关关着：消息不接、她也不主动开口，下面的设置暂时不生效。')
@@ -30326,6 +36355,9 @@ export function createLegacyClient(require) {
                   'data-on': on ? '1' : '0',
                   title: names,
                   onClick: () => openGroup(g),
+                  /** U65 B3：一级分组右键 / 键盘菜单（管理本组 / 重置顺序 / 隐藏本组） */
+                  onContextMenu: (e) => onGroupCtxMenu(e, g.id),
+                  onKeyDown: (e) => onGroupMenuKey(e, g.id),
                 }, navIcon(g.icon), h('span', null, g.label))
               }),
               /** 查找入口在一级那一行的最右：和分组同级，但不参与分组高亮 */
@@ -30353,6 +36385,8 @@ export function createLegacyClient(require) {
                     role: 'tab',
                     'aria-selected': activeTab === id ? 'true' : 'false',
                     'data-on': activeTab === id ? '1' : '0',
+                    /** U65 B3 固定到组顶：仅 CSS 圆点指示，不新增可见文本（保严格文本断言） */
+                    'data-pin': pinSet.has(id) ? '1' : undefined,
                     ...(curGroup.id === 'system' && SYSTEM_SEG[id]
                       ? {
                           style: { marginLeft: 10, paddingLeft: 10, borderLeft: '1px solid var(--line-soft)' },
@@ -30362,6 +36396,9 @@ export function createLegacyClient(require) {
                     /** 已经是这一页就别再点一次：老深链（ch-message）归一化后
                         高亮的是 ch-api，重复点击会重挂组件、把段重置回第一段 */
                     onClick: () => { if (activeTab !== id) setTab(id) },
+                    /** 右键 / 菜单键：二级页签才挂页签菜单；一级 .roost-grp 挂分组菜单 */
+                    onContextMenu: (e) => onNavCtxMenu(e, id),
+                    onKeyDown: (e) => onNavMenuKey(e, id),
                   }, label)))
               : null,
             /** 隐藏页标记放两个 tablist 外面：tablist 的 owned element 必须是 role=tab，
@@ -30373,9 +36410,15 @@ export function createLegacyClient(require) {
              */
             HIDDEN_TABS.includes(tab) || hiddenIds.has(tab)
               ? h('div', { className: 'roost-nav-sub' },
-                  h('span', { className: 'roost-nav-current', 'aria-current': 'page' },
+                  h('span', {
+                    className: 'roost-nav-current', 'aria-current': 'page',
+                    /** 隐藏页当前位置标记也能右键/键盘开菜单（隐藏的正式页给「恢复显示」） */
+                    tabIndex: 0,
+                    onContextMenu: (e) => onNavCtxMenu(e, tab),
+                    onKeyDown: (e) => onNavMenuKey(e, tab),
+                  },
                     ({ context: '上下文', setup: '接入' })[tab]
-                    || ((TABS.find(([id]) => id === tab) || [])[1] ?? tab)
+                    || tabDisplay(tab)
                       + (hiddenIds.has(tab) ? '（已隐藏）' : '')))
               : null,
             )
@@ -30391,7 +36434,9 @@ export function createLegacyClient(require) {
          */
         h('div', {
           className: 'roost-scroll-body roost-fade' + (pageModal ? ' is-locked' : ''),
-          key: tab,
+          /** 刷新此页只改 key（`tab:seq`）：同级整块重新挂载，tab 本身不变 */
+          key: refreshSeq > 0 ? `${tab}:${refreshSeq}` : tab,
+          ref: scrollBodyRef,
         },
           h(RenderBoundary, { key: 'tab:' + tab },
             h('div', { className: 'roost-body-inner' + (['overview', 'memory', 'people'].includes(tab) ? ' is-data-view' : '') },
@@ -30403,20 +36448,25 @@ export function createLegacyClient(require) {
           tab === 'summary' ? h(SummaryTab, {
             feat: capFeat, quick, toast, reload: loadFeatOnly, busy, onGo: goTab,
           }) : null,
-          /** 个性化：偏好状态在 RoostPage（`uiPref`），这里只传下去 */
-          tab === 'personalize' ? h(PersonalizeTab, { uiPref, setPrefs, toast, extPages }) : null,
+          /** 个性化：偏好状态在 RoostPage（`uiPref` / `pinned`），这里只传下去；改名共用同一弹窗 */
+          tab === 'personalize' ? h(PersonalizeTab, {
+            uiPref, setPrefs, toast, extPages, rootRef, tabLabels,
+            onRename: (id, anchor) => openRenameDialog(id, anchor),
+            pinned, onTogglePin: togglePinTab,
+            initialGroup: tabHint && tabHint.tab === 'personalize' ? tabHint.sub : null,
+          }) : null,
           tab === 'setup' ? h(SetupTab, { st: setupSt, reload: loadStatus, toast, busy, run, reg, onSaved: loadSetupMeta, saveCfg }) : null,
-          /** A6：接入提成正门；隐藏页 setup 与 ?tab=setup 深链原样保留，两边同一份内容 */
-          tab === 'connect'
-            ? h('div', null,
-                h('div', { className: 'roost-note', style: { marginBottom: 8 } },
-                  '这页是接入的正门：装没装、凭证、在不在跑、组件版本都在这儿。老链接 ?tab=setup 打开的是同一份内容，两边都留着。'),
-                h(SetupTab, { st: setupSt, reload: loadStatus, toast, busy, run, reg, onSaved: loadSetupMeta, saveCfg }))
-            : null,
+          tab === 'connect' ? h(SetupTab, { st: setupSt, reload: loadStatus, toast, busy, run, reg, onSaved: loadSetupMeta, saveCfg }) : null,
           /** A6：安全防护独立页；5.14 起开关可写（深合并到同一个 security 段） */
           tab === 'security' ? h(SecurityTab, {
             config, saveCfg, toast, setTab, feat: capFeat, reloadCaps: loadCaps, quick, busy,
           }) : null,
+          /** 052：发送前审核的观测页（状态卡 + 最近 50 条 + 放行 + 清空日志） */
+          tab === 'review' ? h(ReviewTab, {
+            config, saveCfg, toast, log: reviewLog, reload: loadReview, setTab,
+          }) : null,
+          /** 065 · S3：订阅中心只读看板（来源 / 功能 / 投递目标） */
+          tab === 'subscriptions' ? h(SubscriptionsTab, {}) : null,
           tab === 'her'
             ? h(HerTab, {
                 config,
@@ -30440,6 +36490,8 @@ export function createLegacyClient(require) {
             retention: capRetention, quota: capQuota, toast, reload: loadCaps, quick, busy,
             /** 2.8 名单要读 config.awake.groups / 写回整份，还要展示框架侧主人状态 */
             config, saveCfg, setupSt, setTab, goTab,
+            /** 171 B3：/status 的 additive toolLoader 字段（已加载组 / 估算节省） */
+            toolLoader: st?.toolLoader,
           }) : null,
           tab === 'ext' ? h(ExtTab, {
             quick, toast, extPages, setTab, reloadExtPages,
@@ -30447,20 +36499,19 @@ export function createLegacyClient(require) {
           }) : null,
           tab === 'ext-market' ? h(ExtMarketTab, { toast, reloadExtPages }) : null,
           tab === 'ext-api' ? h(ExtApiTab, { toast }) : null,
+          /** U56：指令管理页（宿主 + 扩展聊天指令的别名/禁用/冷却/权限覆盖） */
+          tab === 'commands' ? h(CommandsTab, { toast }) : null,
+          /** U55 批 3：插件过滤页（自然语言生成 → 框架校验 → dry-run → 确认启用） */
+          tab === 'plugin-filters' ? h(PluginFiltersTab, { toast }) : null,
           /** 6.1：扩展声明的页面。tab key 形如 `ext:<id>`，不在静态 TABS 里 */
           String(tab).startsWith('ext:')
             ? h(ExtUiPage, {
                 id: String(tab).slice(4), toast,
                 /**
-                 * 扩展页面跟随主题：把已经算好的强调色/卡片底递过去。
-                 * cardFill 里的 `var(--accent)` 在 iframe 里取不到宿主变量，
-                 * 这里换成实际 hex；`--dsw-alias-bg-l1` 自带 fallback 链，留着即可。
+                 * 扩展页面跟随主题：把解析后的强调色/卡片底 + 宿主 `--dsw-alias-*`
+                 * 令牌快照递过去（`host` 预设去读宿主实际值，空则回退安全默认色）。
                  */
-                themeVars: uiPref.extTheme === true ? {
-                  '--accent': accent.dark,
-                  '--accent-light': accent.light,
-                  '--card-fill': cardFill.replace(/var\(--accent\)/g, accent.dark),
-                } : null,
+                themeVars: uiPref.extTheme === true ? extThemeVarsOf(accent, cardFill) : null,
               })
             : null,
           /**
@@ -30483,6 +36534,8 @@ export function createLegacyClient(require) {
             feat: capFeat, reloadCaps: loadCaps,
           }) : null,
           tab === 'backup' ? h(BackupTab, { mem, toast, reload: loadMemory, quick, busy, setTab, config, saveCfg }) : null,
+          /** 031：只读翻日记库（表清单 / 筛选 / 分页 / 导出 CSV） */
+          tab === 'db' ? h(DbTab, { toast }) : null,
           /** 2026-11-12 新增：心情从「主动搭话」拆出，表达/模型从「设置」拆出 */
           tab === 'mood' ? h(MoodTab, {
             mood: her?.mood ?? null, reloadMood: loadHer, toast, quick, config, saveCfg,
@@ -30515,7 +36568,6 @@ export function createLegacyClient(require) {
             : null,
           /** 功能包：宿主自己的可选依赖（图片处理/转码），装哪、装没装、能不能卸都在这儿 */
           tab === 'deps' ? h(DepsTab, { toast, quick, setTab }) : null,
-          tab === 'update' ? h(UpdateTab, { toast }) : null,
           /** 5.7：模拟测试页——只调纯函数接口，一条都不真发 */
           tab === 'sim' ? h(SimTab, { toast }) : null,
           tab === 'awake'
@@ -30588,7 +36640,7 @@ export function createLegacyClient(require) {
           tab === 'profile' ? h(ProfileTab, { toast }) : null,
           /** 机器人身份：菜单 / 指令面板这条合规链，和开发者后台那套分开 */
           tab === 'bot-self' ? h(SelfConfigTab, { toast }) : null,
-          tab === 'account' ? h(AccountTab, { toast }) : null,
+          tab === 'account' ? h(React.Fragment, null, h(PerBotPanel), h(AccountTab, { toast })) : null,
           tab === 'config'
             ? h('div', null,
                 config
@@ -30660,6 +36712,52 @@ export function createLegacyClient(require) {
           ),
         ),
 
+        renameDialogView, // 重命名弹窗（仅展开时渲染）
+
+        /**
+         * 导航右键菜单（U65-1 二级页签 / U65 B3 固定与一级分组）：挂在根节点层、
+         * 与页头/正文平级，不进 `.roost-scroll-body`（避免 overflow 裁切与 fixed
+         * 包含块问题）。项角色只用 menuitem，绝不用 role=tab（不污染导航 tab
+         * 遍历/读屏语义）。`aria-label` 随 kind 区分「页签操作」/「分组操作」。
+         */
+        ctxMenu && ctxPos
+          ? h('div', {
+              key: 'roost-ctx-menu',
+              className: 'roost-ctx-menu',
+              role: 'menu',
+              'aria-label': ctxIsGroup ? '分组操作' : '页签操作',
+              ref: (el) => { ctxMenuRef.current = el },
+              style: { left: `${ctxPos.left}px`, top: `${ctxPos.top}px` },
+              onKeyDown: onCtxMenuKeyDown,
+              onContextMenu: (e) => {
+                if (e && typeof e.preventDefault === 'function') e.preventDefault()
+              },
+              /** 菜单内部点击/阻止冒泡：避免触发外面「点空白处关闭」的监听 */
+              onClick: (e) => {
+                if (e && typeof e.stopPropagation === 'function') e.stopPropagation()
+              },
+            },
+              ctxItems.map((item) => h('button', {
+                key: item.id,
+                type: 'button',
+                role: 'menuitem',
+                className: 'roost-ctx-item',
+                'data-action': item.id,
+                /** 不用原生 disabled（读屏要能读到 title 的原因），用 aria-disabled + 跳过焦点 */
+                'aria-disabled': item.disabled ? 'true' : undefined,
+                tabIndex: item.disabled ? -1 : 0,
+                title: item.id === 'refresh'
+                  ? '重新挂载本页（读取最新数据；页内未保存的输入会丢失）'
+                  : (item.disabled ? item.reason : (item.hint || item.label)),
+                ref: (el) => {
+                  if (el) ctxItemRefs.current[item.id] = el
+                  else delete ctxItemRefs.current[item.id]
+                },
+                onFocus: () => { ctxFocusedRef.current = item.id },
+                onClick: () => runCtxMenuAction(item),
+              }, item.label)))
+          : null,
+
         /**
          * 提示条固定在底部。
          *
@@ -30667,7 +36765,7 @@ export function createLegacyClient(require) {
          * 提示出现在屏幕外，看起来就是「点了没反应」。
          */
         pageModal === 'setup'
-          ? h(PageModal, { title: '首次接入 / 组件版本', onClose: () => setPageModal(null) },
+          ? h(PageModal, { title: '连接设置', onClose: () => setPageModal(null) },
               h(SetupTab, { st: setupSt, reload: loadStatus, toast, busy, run, reg, onSaved: loadSetupMeta, saveCfg }))
           : null,
 
@@ -30694,6 +36792,27 @@ export function createLegacyClient(require) {
               onConfirm: async () => {
                 setDryRunConfirm(false)
                 await toggleHeadFeat('dryRun', true, true)
+              },
+            })
+          : null,
+
+        /** U65 B3 整组隐藏确认：只有隐藏后本组将无可见页（会从导航消失）才弹 */
+        groupConfirm
+          ? h(ConfirmModal, {
+              title: '隐藏整组页签？',
+              message: `隐藏后本组将从导航消失，可在 概览 → 个性化 里恢复。本组将隐藏 ${groupConfirm.count} 个非保护页签；保护页不受影响。`,
+              confirmText: '隐藏本组',
+              danger: true,
+              onClose: () => setGroupConfirm(null),
+              onConfirm: () => {
+                const g = NAV_GROUPS.find((x) => x.id === groupConfirm.groupId) || null
+                const ids = g
+                  ? tabsOfGroup(g).map(([id]) => id).filter((id) => !PROTECTED_TABS.includes(id))
+                  : []
+                setGroupConfirm(null)
+                if (!ids.length) return
+                hideGroupTabs(ids)
+                toast(`已隐藏本组 ${ids.length} 个页签（保护页保留）；可在个性化页恢复`)
               },
             })
           : null,
@@ -30830,7 +36949,7 @@ export function createLegacyClient(require) {
 
     /* ---------------- 机器人面板 ---------------- */
 
-    function DesktopRoostPanel({ openRoostSettings, initialTab = '' } = {}) {
+    function DesktopRoostPanel({ openRoostSettings, initialTab = '', renderPluginPage } = {}) {
       useStyle()
       const pluginsMode = initialTab === 'plugins'
       const [state, setState] = useState({
@@ -30859,7 +36978,7 @@ export function createLegacyClient(require) {
         if (!setup || setup.ok === false) {
           setState({
             phase: 'failed',
-            message: String(setup?.message || '读不到机器人核心状态'),
+            message: String(setup?.message || '读不到机器人服务状态'),
             setup: setup || null,
             embedUrl: '',
           })
@@ -30868,18 +36987,18 @@ export function createLegacyClient(require) {
         if (setup.desktopManaged !== true) {
           setState({
             phase: 'unsupported',
-            message: '当前不是 Roost Desktop 受管环境，内嵌面板已按安全默认关闭',
+            message: '无法确认当前应用身份，已关闭内嵌面板。',
             setup,
             embedUrl: '',
           })
           return
         }
         if (!setup.installed) {
-          setState({ phase: 'missing', message: '机器人核心尚未安装', setup, embedUrl: '' })
+          setState({ phase: 'missing', message: '未找到内置服务', setup, embedUrl: '' })
           return
         }
         if (!setup.running) {
-          setState({ phase: 'stopped', message: '机器人核心未启动', setup, embedUrl: '' })
+          setState({ phase: 'stopped', message: '机器人服务未启动', setup, embedUrl: '' })
           return
         }
         const desktopUrl = embed?.ok !== false ? String(embed?.desktopUrl || '') : ''
@@ -30957,14 +37076,14 @@ export function createLegacyClient(require) {
           }
           setState({
             phase: 'failed',
-            message: String(result?.message || next?.message || '启动机器人核心失败'),
+            message: String(result?.message || next?.message || '启动机器人服务失败'),
             setup: next || state.setup,
             embedUrl: '',
           })
         } catch (error) {
           setState({
             phase: 'failed',
-            message: String(error?.message || error || '启动机器人核心失败'),
+            message: String(error?.message || error || '启动机器人服务失败'),
             setup: state.setup,
             embedUrl: '',
           })
@@ -30985,7 +37104,8 @@ export function createLegacyClient(require) {
         }
       }
 
-      const shell = (body) => h('div', {
+      const hasFrame = state.phase === 'loadingFrame' || state.phase === 'ready'
+      const standalone = (body) => h('div', {
         className: 'roost-root',
         style: {
           height: '100%', minHeight: 360, display: 'flex', flexDirection: 'column',
@@ -31008,7 +37128,7 @@ export function createLegacyClient(require) {
           typeof openRoostSettings === 'function'
             ? h('button', { type: 'button', className: 'roost-btn', onClick: openRoostSettings }, '接入设置')
             : null,
-          state.phase === 'loadingFrame' || state.phase === 'ready'
+          hasFrame
             ? h(React.Fragment, { key: 'frame-actions' },
                 h('button', { type: 'button', className: 'roost-btn', onClick: retry }, '刷新'),
                 h('button', { type: 'button', className: 'roost-btn', onClick: openExternal }, '在浏览器打开'))
@@ -31017,7 +37137,16 @@ export function createLegacyClient(require) {
         h('div', { style: { flex: 1, minHeight: 0, position: 'relative' } }, body),
       )
 
-      if (state.phase === 'loadingFrame' || state.phase === 'ready') {
+      // The desktop plugin page owns its header. Keep the standalone panel's toolbar intact.
+      const shell = (body) => pluginsMode && typeof renderPluginPage === 'function'
+        ? renderPluginPage(body, {
+            authRequired: state.authRequired === true,
+            refresh: hasFrame ? retry : null,
+            openExternal: hasFrame ? openExternal : null,
+          })
+        : standalone(body)
+
+      if (hasFrame) {
         return shell(h('div', { style: { position: 'absolute', inset: 0 } },
           h('iframe', {
             key: `roost-embed-${attempt}`,
@@ -31057,12 +37186,12 @@ export function createLegacyClient(require) {
           h('b', { style: { fontSize: 14, fontWeight: 500 } }, state.message),
           h('span', { style: { fontSize: 12, opacity: .72, lineHeight: 1.6 } },
             state.phase === 'stopped'
-              ? '启动后会在软件内加载 Roost 原网页，登录、静态资源和实时连接都保持原样。'
+              ? '启动后即可在这里管理机器人和插件。'
               : state.phase === 'unsupported'
-                ? '原有 Roost 管理页仍保留，可从这里继续进入。'
+                ? '请在连接设置中检查服务状态。'
                 : state.phase === 'missing'
-                  ? '先去接入设置完成核心安装，再回来重试。'
-                  : '认证、核心状态或本地服务暂时不可用。'),
+                  ? '请重新安装 Roost Desktop 后再试。'
+                  : '请检查连接状态或稍后重试。'),
           h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' } },
             state.phase === 'stopped'
               ? h('button', {
@@ -31087,10 +37216,15 @@ export function createLegacyClient(require) {
     /* ---------------- 侧栏图标 ---------------- */
 
     const RoostIcon = ({ size = 16 } = {}) =>
-      h('svg', { width: size, height: size, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true' },
-        h('path', { d: 'M2 10.5c1.6 2 3.6 3 6 3s4.4-1 6-3', stroke: 'currentColor', strokeWidth: 1.3, strokeLinecap: 'round' }),
-        h('path', { d: 'M3.2 9.2c1.2 1 2.9 1.6 4.8 1.6s3.6-.6 4.8-1.6', stroke: 'currentColor', strokeWidth: 1.3, strokeLinecap: 'round', opacity: 0.55 }),
-        h('circle', { cx: 8, cy: 5.6, r: 1.9, stroke: 'currentColor', strokeWidth: 1.3 }),
+      h('svg', {
+        width: size, height: size, viewBox: '0 0 512 512',
+        fill: 'currentColor', stroke: 'none', 'aria-hidden': 'true',
+      },
+        h('path', { key: 'p1', d: 'M92 153C170 94 331 86 412 146Q415 166 411 184C344 132 183 130 99 183Q93 170 92 153Z' }),
+        h('path', { key: 'p2', d: 'M20 139C8 127 24 108 37 119L56 137L69 116C78 101 99 114 89 130C48 195 113 232 303 233C246 247 190 260 144 274C81 263 30 238 30 205C30 189 39 176 47 169Q47 163 20 139Z' }),
+        h('path', { key: 'p3', d: 'M429 136C424 119 448 114 453 131L458 152L476 139C491 128 506 151 491 161L468 177Q496 205 463 234C411 283 187 308 112 371Q87 357 70 330C149 266 407 239 432 187Q436 174 429 136Z' }),
+        h('path', { key: 'p4', d: 'M37 253Q56 271 111 286Q79 299 60 314Q44 293 37 253ZM471 254C460 288 443 312 416 333Q353 328 295 308C363 292 440 277 471 254Z' }),
+        h('path', { key: 'p5', d: 'M131 382Q173 356 250 336C287 346 351 361 396 363C328 430 213 441 131 382Z' }),
       )
 
     /* ---------------- 挂载 ---------------- */
@@ -31153,6 +37287,8 @@ export function createLegacyClient(require) {
     exports.RoostPage = RoostPage
     exports.LegacyPage = LegacyPage
     exports.DesktopRoostPanel = DesktopRoostPanel
+    /** 扩展页面组件导出给单测（D3：主题快照变化重发的 effect） */
+    exports.ExtUiPage = ExtUiPage
     exports.RoostIcon = RoostIcon
     exports.selectRoostPanel = selectRoostPanel
     exports.showConversation = showConversation
@@ -31160,12 +37296,12 @@ export function createLegacyClient(require) {
     exports.openRoostPanelWithFallback = openRoostPanelWithFallback
     exports.ConfigTab = ConfigTab
     exports.WorkspaceCard = WorkspaceCard
-    exports.DepsBlock = DepsBlock
     /** 接入页那颗「探活身份校验」开关：渲染测试要直接看开 / 关两种文案 */
-    exports.ProbeIdentityCard = ProbeIdentityCard
     exports.PublicUrlCard = PublicUrlCard
-    exports.SetupWizard = SetupWizard
+    exports.PerBotPanel = PerBotPanel
     exports.HerTab = HerTab
+    /** 204（G1-27 U47 B3）：梗库面板导出给假 DOM 契约测试（试查区只读） */
+    exports.MemesTab = MemesTab
     /** 5.2：排障页筛选的渲染测试要直接渲染它 */
     exports.LogsTab = LogsTab
     /** 频道发帖页：测试直接渲染，盯住「没数据也不白屏」和六张卡都在 */
@@ -31185,6 +37321,21 @@ export function createLegacyClient(require) {
     exports.TalkTab = TalkTab
     exports.SummaryTab = SummaryTab
     exports.OverviewTab = OverviewTab
+    /** 193 U65-3：用量图形化纯函数/常量/组件，Node 直测 */
+    exports.USAGE_RANGES = USAGE_RANGES
+    exports.USAGE_SOURCE_LABELS = USAGE_SOURCE_LABELS
+    exports.usageSliceDays = usageSliceDays
+    exports.usageSeriesOf = usageSeriesOf
+    exports.usageTotalsOf = usageTotalsOf
+    exports.usageSlices = usageSlices
+    exports.usageSourceShares = usageSourceShares
+    exports.usageModelShares = usageModelShares
+    exports.usageTableRows = usageTableRows
+    exports.UsageTrendChart = UsageTrendChart
+    exports.UsageCompositionChart = UsageCompositionChart
+    exports.UsageSourceChart = UsageSourceChart
+    exports.UsageModelChart = UsageModelChart
+    exports.UsageTableFallback = UsageTableFallback
     exports.FeatureGroup = FeatureGroup
     exports.SecurityTab = SecurityTab
     exports.CapsTab = CapsTab
@@ -31203,8 +37354,6 @@ export function createLegacyClient(require) {
     exports.MoodTab = MoodTab
     exports.ExpressTab = ExpressTab
     exports.ModelTab = ModelTab
-    exports.UpdateTab = UpdateTab
-    exports.UpdatesBlock = UpdatesBlock
     /** 5.7：模拟测试页，测试直接渲染它，盯住「一条都不真发」 */
     exports.SimTab = SimTab
     /** 群聊策略页：只露已有配置，测试直接渲染它，盯住「一个算法都没新增」 */
@@ -31217,6 +37366,15 @@ export function createLegacyClient(require) {
     exports.PeopleTab = PeopleTab
     exports.BackupTab = BackupTab
     exports.MemoryTab = MemoryTab
+    /** 236 U-01/U-08：审核页交互（陈旧 releasing 可重放、quota_exceeded 映射）直接渲染断言 */
+    exports.AboutTab = AboutTab
+    exports.CommandsTab = CommandsTab
+    exports.PluginFiltersTab = PluginFiltersTab
+    exports.SubscriptionsTab = SubscriptionsTab
+    exports.DbTab = DbTab
+    exports.ReviewTab = ReviewTab
+    exports.isReleasingStale = isReleasingStale
+    exports.RELEASING_STALE_MS = RELEASING_STALE_MS
     /**
      * 导出给测试盯住。这个函数出过一次「拿配置端口冒充实际端口」的事故——
      * 语法合法、渲染不炸、测试全绿，但面板在撒谎。纯函数才能被断言。
@@ -31239,9 +37397,41 @@ export function createLegacyClient(require) {
     /* 个性化：纯函数导出给单测（渲染测试的假 React 不跑 effect，读不到真实 featOn） */
     exports.hiddenTabIds = hiddenTabIds
     exports.orderTabs = orderTabs
+    /** U65-1 导航右键菜单纯函数：排序共用 / 菜单项模型 / 视口夹取，导出给单测 */
+    exports.moveTabInGroup = moveTabInGroup
+    exports.navMenuItemsOf = navMenuItemsOf
+    exports.menuPos = menuPos
+    /** U65 B1 页签链接动作纯函数：归一化 / 拼深链 / 复制 / 新标签页，导出给单测 */
+    exports.normalizeLinkTab = normalizeLinkTab
+    exports.buildPanelLink = buildPanelLink
+    exports.copyPanelLink = copyPanelLink
+    exports.openPanelLink = openPanelLink
+    /** U65 B3 固定到组顶 + 一级分组菜单纯函数，导出给单测 */
+    exports.PINS_KEY = PINS_KEY
+    exports.readTabPins = readTabPins
+    exports.writeTabPins = writeTabPins
+    exports.togglePin = togglePin
+    exports.applyPinnedOrder = applyPinnedOrder
+    exports.groupMenuItemsOf = groupMenuItemsOf
     exports.readUiPref = readUiPref
+    /** U65 B2 页签重命名纯函数：校验 / 独立键读写 / 显示名解析 */
+    exports.sanitizeTabLabel = sanitizeTabLabel
+    exports.readTabLabels = readTabLabels
+    exports.writeTabLabels = writeTabLabels
+    exports.setTabLabel = setTabLabel
+    exports.tabDisplayName = tabDisplayName
     exports.PROTECTED_TABS = PROTECTED_TABS
     exports.ACCENT_PRESETS = ACCENT_PRESETS
+    /** U65-2 外观实时预览：纯函数 + 个性化页组件导出给单测 */
+    exports.appearanceVarsOf = appearanceVarsOf
+    exports.applyPreviewToRoot = applyPreviewToRoot
+    exports.mergeCardBg = mergeCardBg
+    exports.PersonalizeTab = PersonalizeTab
+    /** 扩展页主题快照（D1/D2）纯函数 + 令牌清单，导出给单测 */
+    exports.EXT_THEME_TOKENS = EXT_THEME_TOKENS
+    exports.extThemeVarsOf = extThemeVarsOf
+    /** 119：脚本停用行时间后缀纯函数，导出给单测 */
+    exports.scriptDisabledAtSuffix = scriptDisabledAtSuffix
     exports.starScoreOf = starScoreOf
     exports.mergeClientPage = mergeClientPage
     exports.buildStarMap = buildStarMap
@@ -31251,11 +37441,28 @@ export function createLegacyClient(require) {
     exports.wheelZoom = wheelZoom
     exports.placeLabels = placeLabels
     exports.StarMap = StarMap
+    /** 人物墙筛选：标签并集 + 名字/称呼/备注关键字，纯函数，单独断言 */
+    exports.filterPeople = filterPeople
+    exports.collectTags = collectTags
     exports.Dropdown = Dropdown
     exports.dropdownPos = dropdownPos
+    exports.dbColWidth = dbColWidth
+    exports.dbCellStyle = dbCellStyle
+    exports.dbLongTextStyle = dbLongTextStyle
+    exports.dbTableMinWidth = dbTableMinWidth
     exports.ConfirmModal = ConfirmModal
     /** 问题反馈弹窗：渲染测试要盯住「空数据不炸 + 四段齐全」 */
     exports.SupportModal = SupportModal
     exports.RecentErrors = RecentErrors
+    /** 151：扩展市场批量更新确认（聚合弹窗/逐条入口）——导出组件与纯函数供交互测试 */
+    exports.ExtSettingsBlock = ExtSettingsBlock
+    exports.batchConfirmRowsOf = batchConfirmRowsOf
+    exports.batchTierRowsOf = batchTierRowsOf
+    exports.batchConfirmMessageOf = batchConfirmMessageOf
+    /** 204（G1-27）：补全面板视角/请求体/确认文案纯函数 */
+    exports.supplementScopeView = supplementScopeView
+    exports.supplementScopeTitle = supplementScopeTitle
+    exports.supplementWriteBody = supplementWriteBody
+    exports.supplementConfirmText = supplementConfirmText
     return module.exports
 }

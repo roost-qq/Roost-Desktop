@@ -13,7 +13,7 @@ export const USER_OWNED_DIRECTORIES = Object.freeze([
   Object.freeze({ path: 'config', base: 'ROOST_HOME' }),
   Object.freeze({ path: 'data', base: 'ROOST_HOME' }),
   Object.freeze({ path: 'logs', base: 'ROOST_HOME' }),
-  Object.freeze({ path: 'plugins', base: 'ROOST_ROOT' }),
+  Object.freeze({ path: 'plugins', base: 'ROOST_HOME' }),
 ]);
 
 export const MANAGED_EXACT_FILES = Object.freeze([

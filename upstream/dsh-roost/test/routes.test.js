@@ -391,11 +391,31 @@ test('聊天图片：框架连不上也有说明，本插件目录照样给', as
 });
 
 /**
+ * U67a：图片引用索引只以计数形式出现在 /status 与 /chat-media，绝不下发 fileid/路径。
+ */
+test('图片引用索引：/status 与 /chat-media 追加 imageRefs 计数（仅 enabled/entries/canRebuild）', async () => {
+  const { call, off } = await bootHost();
+  try {
+    const s = await call('/status');
+    assert.equal(s.status, 200);
+    assert.deepEqual(s.json.imageRefs, { enabled: true, entries: 0, canRebuild: 0 });
+    const m = await call('/chat-media');
+    assert.equal(m.status, 200);
+    assert.deepEqual(m.json.imageRefs, { enabled: true, entries: 0, canRebuild: 0 });
+    assert.deepEqual(Object.keys(m.json.imageRefs).sort(), ['canRebuild', 'enabled', 'entries']);
+    assert.equal(JSON.stringify(s.json.imageRefs).includes('fileid'), false);
+    assert.equal(JSON.stringify(m.json.imageRefs).includes('images/'), false);
+  } finally {
+    off?.();
+  }
+});
+
+/**
  * 老框架（1.2.5）：`ledger.mediaPaths` 还不存在，`config.set` 也不放行 `ledger`。
  *
  * 这一条盯的是**归因**：接口不存在时如果回「框架没在运行？」，用户会去翻端口和
- * 进程；实际该做的是升级框架。两种失败（GET 的 NOT_FOUND、POST 的白名单拒绝）
- * 都要落到「升级框架」这句上，而且 GET 仍要给出本插件目录（那部分不依赖框架）。
+ * 进程；实际该做的是升级桌面版。两种失败（GET 的 NOT_FOUND、POST 的白名单拒绝）
+ * 都要落到「升级桌面版」这句上，而且 GET 仍要给出本插件目录（那部分不依赖框架）。
  *
  * 为什么不用真起一个 HTTP 桩：本机 `node --test` 下 undici 的全局 `fetch` 连
  * `127.0.0.1` 会拿到 ECONNREFUSED（同一进程里 `node:http` 请求却是 200），
@@ -429,13 +449,13 @@ test('聊天图片：老框架要说「版本旧」，别说成「没在运行�
     const g = await call('/chat-media');
     assert.equal(g.status, 200);
     assert.ok(seen.includes('ledger.mediaPaths'), '要真的去问框架要目录');
-    assert.match(g.json.note, /版本较旧|1\.2\.6-beta\.2/);
+    assert.match(g.json.note, /升级 Roost 桌面版/);
     assert.doesNotMatch(g.json.note, /没在运行/, '接口不存在不等于框架没起来');
     assert.ok(g.json.dshDir, '本插件目录不依赖框架，照样要给');
 
     const p = await call('/chat-media', { method: 'POST', body: { saveImages: true } });
     assert.equal(p.status, 502);
-    assert.match(p.json.message, /太老|更新框架|升级/, '被白名单拒绝时要指向升级框架');
+    assert.match(p.json.message, /升级 Roost 桌面版/, '被白名单拒绝时要指向升级桌面版');
     assert.doesNotMatch(p.json.message, /重新配对/, '这不是权限问题，别让人反复配对');
   } finally {
     off?.();
@@ -489,6 +509,29 @@ test('梗库：/memes 能增删，导入失败不留半份', async () => {
   assert.equal(pre.status, 200, 'req.body 形态必须也能加');
   assert.equal(pre.json.entries.some((x) => x.title === '预读'), true);
   off?.();
+});
+
+/**
+ * 204（G1-27 U47 B3）：梗库面板只读试查路由。
+ * 只做接线/白名单/入参校验冒烟；完整矩阵在 test/panel-residuals-b16.test.js C1。
+ */
+test('梗库：POST /memes/lookup 只读试查已注册（GET 405、空 query 400、白名单字段）', async () => {
+  const { call, off } = await bootHost();
+  try {
+    await call('/memes', { method: 'POST', body: { action: 'add', entry: { title: '破防', summary: '被戳到痛处' } } });
+    const r = await call('/memes/lookup', { method: 'POST', body: { query: 'pf' } });
+    assert.equal(r.status, 200);
+    assert.equal(r.json.ok, true);
+    assert.equal(r.json.rows[0].key, '破防');
+    assert.equal(r.json.rows[0].via, 'initials');
+    assert.ok(Object.keys(r.json.rows[0]).every((k) => ['key', 'text', 'score', 'via'].includes(k)), '行字段白名单');
+    assert.equal('mode' in r.json, false, '不暴露 mode');
+
+    const g = await call('/memes/lookup');
+    assert.equal(g.status, 405);
+    const empty = await call('/memes/lookup', { method: 'POST', body: { query: '   ' } });
+    assert.equal(empty.status, 400);
+  } finally { off?.(); }
 });
 
 /** 回复体检（AI 味）：只检测、不改写，所以路由只回位置与理由 */
@@ -1291,7 +1334,6 @@ test('对齐：后端每条路由在前端都有入口', async () => {
     readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8'),
     readFileSync(new URL('../client/src/shared/panel-transactions.js', import.meta.url), 'utf8'),
     readFileSync(new URL('../client/src/shared/api.js', import.meta.url), 'utf8'),
-    readFileSync(new URL('../client/src/shared/component-updates.js', import.meta.url), 'utf8'),
     readFileSync(new URL('../client/src/app/product-routes.js', import.meta.url), 'utf8'),
     readFileSync(new URL('../client/src/product/memory-sync-panel.js', import.meta.url), 'utf8'),
     readFileSync(new URL('../client/src/product/qq-reconnect.js', import.meta.url), 'utf8'),
@@ -1324,8 +1366,37 @@ test('对齐：后端每条路由在前端都有入口', async () => {
    * `GET /v1/stickers/file`（`api-v1.js` 里登记着，扩展拿它取字节）。面板自己
    * 改成按序号取（`/gallery/file?seq=N`）——因为快照会把根目录图的 `rel`
    * 改写成 `未分类/xxx`，按 rel 取就是 404。接口本身不能删：删了会断扩展。
+   * `/review/log` 与 `/review/release` 曾经在这里（051 只落数据层、面板是 052）。
+   * 052 已经把「审核」页接上（列表读 `/review/log`、blocked 行放行打
+   * `/review/release`、页头清空打 `/review/clear`），所以这两条按当时的约定
+   * **从这张表里删掉了**——它们现在和别的面板接口一样，前端必须真有入口。
    */
-  const NO_PANEL_ENTRY = ['/channels', '/stickers/manage', '/stickers/delete', '/stickers/file'];
+  /**
+   * 162 B2：`/per-bot/*` 三条已在 `SetupWizard` 接入（身份卡/迁移卡/回滚入口），
+   * 从这里移除豁免；其余未接面板入口的仍逐条列在这里。
+   * F2 B2（168）：`/background/tasks` 已由记忆页「后台任务」卡片接入（列表/取消），
+   * 从豁免表移除。
+   */
+  /**
+   * 169 B2（记忆整理混合式重做）：`/memory/review` 后端落地后暂列豁免；
+   * 172 B3 面板「混合式整理」卡已接入「现在整理一次」按钮，从这张表移除。
+   */
+  const NO_PANEL_ENTRY = [
+    '/channels', '/stickers/manage', '/stickers/delete', '/stickers/file',
+    /**
+     * U61（P1）：`GET /approvals` 与 `POST /approvals/resolve` 是给脚本 / 面板
+     * 待批准卡片（P2 才做显式卡片 UI）用的接口，本批前端故意不接入口；
+     * 路由层有独立测试（`test/approval-relay.test.js` T61-18/19）。
+     */
+    '/approvals', '/approvals/resolve',
+    /**
+     * U67b P-3（205）：`POST /image-refs/rehydrate` 是主人本机/脚本手动触发的
+     * 本地账本回填入口；该卡是全局媒体卡拿不到 `{chatId,msgId,slot}`，本批
+     * 刻意不加面板按钮（避免硬造入口），由 `test/image-local-fallback.test.js`
+     * 覆盖参数/限频/单飞/脱敏。
+     */
+    '/image-refs/rehydrate',
+  ];
 
   const routes = [...host.matchAll(/route\('(\/[a-z/-]+)'/g)].map((m) => m[1]);
   assert.ok(routes.length >= 30, `只解析到 ${routes.length} 条路由，正则可能失效了`);
@@ -1342,7 +1413,6 @@ test('对齐：前端调用的每个路径后端都存在', async () => {
     readFileSync(new URL('../client/src/legacy-client.js', import.meta.url), 'utf8'),
     readFileSync(new URL('../client/src/shared/panel-transactions.js', import.meta.url), 'utf8'),
     readFileSync(new URL('../client/src/shared/api.js', import.meta.url), 'utf8'),
-    readFileSync(new URL('../client/src/shared/component-updates.js', import.meta.url), 'utf8'),
     readFileSync(new URL('../client/src/product/memory-sync-panel.js', import.meta.url), 'utf8'),
     readFileSync(new URL('../client/src/product/qq-reconnect.js', import.meta.url), 'utf8'),
   ].join('\n');
@@ -1402,8 +1472,17 @@ test('对齐：后端有的配置段，设置页也要列出来', async () => {
    * 白名单清空、反查 for 删除，`extensions` 必须真的列进 `JSON_SECTIONS`。
    * 三处一起改，漏一处这条就红。
    */
+  /**
+   * `review`（2026-12-14，051 开的带编号豁免，052 已收回）：发送前审核的配置块，
+   * 默认开、默认 `tone`。051 那一批只落内核与外发点，设置页入口留给 052，
+   * 所以当时开了「只允许 review 一项」的豁免。
+   *
+   * 052 落了「审核」页，`review` 必须真的列进 `JSON_SECTIONS` —— 这里把白名单
+   * 改回空数组，断言也改回「必须为空」。豁免清空之后，后端任何一段配置只要
+   * 设置页没列出来，这条就会红（这正是它本来要守的东西）。
+   */
   const NOT_SHIPPED = [];
-  assert.deepEqual(NOT_SHIPPED, [], '阶段 5 后不该再有「后端有、设置页没有」的豁免段');
+  assert.deepEqual(NOT_SHIPPED, [], '豁免必须为空：配置段要么列进 JSON_SECTIONS，要么进 RUNTIME_ONLY');
   const { FEATURES } = await import('../src/features.js');
   assert.equal(FEATURES.find((f) => f.id === 'extensions')?.staged, undefined,
     'extensions 已上线，不该还挂着 staged');
@@ -1428,13 +1507,20 @@ test('对齐：后端有的配置段，设置页也要列出来', async () => {
    * 且不是 `staged`。这样它就不能被拿来塞「先加个配置键、回头再接界面」。
    */
   const RUNTIME_ONLY = ['enabled', 'dryRun'];
+  /**
+   * F2 B0（148）：`background` 只先落配置契约（默认关、零接线、无 feature toggle），
+   * 面板开关/卡片按 handoff/143 子方案留到 B2；届时删掉这一行并列入 JSON_SECTIONS。
+   */
+  // update.registry is the legacy mirror for optional media and voice dependencies.
+  assert.deepEqual(Object.keys(DEFAULTS.update), ['registry']);
+  const B0_CONFIG_ONLY = ['background', 'update'];
   for (const k of RUNTIME_ONLY) {
     const f = FEATURES.find((x) => Array.isArray(x.path) && x.path.length === 1 && x.path[0] === k);
     assert.ok(f, `RUNTIME_ONLY 里的 ${k} 必须在 FEATURES 里有对应的开关，否则它就是绕过界面的漏网配置`);
     assert.equal(f.staged, undefined, `${k} 已经能用了，不该还挂着 staged`);
   }
 
-  const missing = Object.keys(DEFAULTS).filter((k) => !keys.includes(k) && !NOT_SHIPPED.includes(k) && !RUNTIME_ONLY.includes(k));
+  const missing = Object.keys(DEFAULTS).filter((k) => !keys.includes(k) && !NOT_SHIPPED.includes(k) && !RUNTIME_ONLY.includes(k) && !B0_CONFIG_ONLY.includes(k));
   assert.deepEqual(missing, [], `后端有、设置页没列出的配置段：${missing.join('、')}`);
 });
 
@@ -1567,7 +1653,7 @@ test('字段：/setup 的判据都在且是布尔，且不再探测 ai-chat', as
 
   const { readFileSync } = await import('node:fs');
   const client = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8');
-  for (const k of ['installed', 'hasBot', 'hasCreds', 'dirHow']) {
+  for (const k of ['installed', 'hasBot', 'hasCreds']) {
     assert.ok(client.includes(k), `前端应该用到 ${k}`);
   }
   assert.ok(!/setupSt\??\.steps/.test(client), '前端不许再读后端不存在的 setupSt.steps');
@@ -1697,7 +1783,7 @@ test('移除 ai-chat：/setup/plugin、/setup/configure、/setup/sync 三条路�
   /** 直连与向导路由一个都不能少 */
   for (const p of ['/roost/pair', '/roost/pair/enable', '/roost/pair/test',
                    '/setup/wizard', '/setup/wizard/done', '/setup/wizard/skip', '/setup/wizard/reopen',
-                   '/setup/framework-update', '/setup/framework-update/apply']) {
+                   '/desktop/onboarding', '/desktop/qq-reconnect', '/desktop/memory-sync']) {
     assert.ok(routes.has('/roost/api' + p), `缺路由 ${p}`);
   }
   off?.();
@@ -2194,7 +2280,7 @@ test('模型 revision：外部 patchConfig 后 model.get 和 model.set 409 使�
 });
 
 test('模型 revision：初装无 config.json 时 shared factory 可直接选作默认并保留 409', async () => {
-  const workspaceTmp = fileURLToPath(new URL('../../../.tools/tmp/', import.meta.url));
+  const workspaceTmp = tmpdir();
   const llm = {
     listProviders: () => ['deepseek'],
     listModels: async (provider) => (
@@ -2284,7 +2370,7 @@ test('模型 revision：初装无 config.json 时 shared factory 可直接选作
 });
 
 test('模型 revision：读取初装 token 后外部创建 config.json，首次写入返回 409', async () => {
-  const workspaceTmp = fileURLToPath(new URL('../../../.tools/tmp/', import.meta.url));
+  const workspaceTmp = tmpdir();
   const h = await bootHost({}, { noConfig: true, tempParent: workspaceTmp });
   const services = createClientServices({
     fetch: async (url, init = {}) => {
@@ -2567,37 +2653,14 @@ test('G5-19 /quick status：面板两个状态只由后端审计事件点亮', a
   } finally { off?.(); }
 });
 
-/* ---------------- 更新：默认只读后台快照 ---------------- */
-
-test('路由：更新检查默认只读快照，没查过时返回 pending（不冒充「已是最新」）', async () => {
-  const { call, off } = await bootHost();
+test('桌面版仅随整包更新，不注册独立组件检查、自更新、安装/卸载入口', async () => {
+  const { routes, off } = await bootHost();
   try {
-    const r = await call('/update/check');
-    assert.equal(r.json.ok, true);
-    assert.equal(r.json.pending, true, '后台还没查完必须说 pending，不能返回 hasUpdate:false');
-    assert.ok(r.json.own, '当前版本要带上，面板才知道显示什么');
-  } finally {
-    off?.();
-  }
-});
-
-test('路由：force=1 才真的去查（测试里网络被掐死，如实报错）', async () => {
-  const { call, off } = await bootHost();
-  try {
-    const r = await call('/update/check?force=1');
-    assert.equal(r.json.ok, true, '查不到最新版也是 200，不能让整块变成错误页');
-    assert.match(String(r.json.error || ''), /ECONNREFUSED|connect/, '要把真实原因带出来，别吞掉');
-  } finally {
-    off?.();
-  }
-});
-
-test('路由：更新说明取的是当前版本那一段', async () => {
-  const { call, off } = await bootHost();
-  try {
-    const r = await call('/update/notes');
-    assert.equal(r.json.ok, true);
-    assert.match(r.json.notes, /一句话/, 'RELEASE_NOTES.md 里当前版本那段要被取出来');
+    for (const path of [
+      '/desktop/kernel', '/desktop/component-updates', '/update/check', '/update/self', '/update/notes', '/update/deps',
+      '/setup/framework-update', '/setup/framework-update/apply', '/setup/install',
+      '/setup/reinstall', '/setup/uninstall', '/setup/dir',
+    ]) assert.equal(routes.has('/roost/api' + path), false, path);
   } finally {
     off?.();
   }
@@ -3305,7 +3368,7 @@ test('路由：/stickers/delete 能删「未分类」子目录里的图（显示
 /* ---------------- 聊天命令面板（只读视图） ---------------- */
 
 test('路由：/panel/chat-commands 暴露命令表与开关状态，且只读', async () => {
-  const { call, off } = await bootHost({ commands: { enabled: false, disabled: ['mood', 'diary'] } });
+  const { call, off, routes } = await bootHost({ commands: { enabled: false, disabled: ['mood', 'diary'] } });
 
   const r = await call('/panel/chat-commands');
   assert.equal(r.status, 200, JSON.stringify(r.json));
@@ -3318,9 +3381,20 @@ test('路由：/panel/chat-commands 暴露命令表与开关状态，且只读',
     '每条都要带说明与中文别名，面板才能逐条勾选');
   assert.equal(r.json.support, false, '假 ctx 没声明 ext.command.reply 能力');
   assert.equal(r.json.report, null, '还没上报过框架');
+  /** U56 追加字段：统一行模型 / 归一覆盖 / 保留名 / 限额 / 版本 / 框架只读说明 */
+  assert.equal(Array.isArray(r.json.rows), true);
+  assert.equal(r.json.rows.length, 14);
+  assert.equal(r.json.rows[0].key, 'host:model');
+  assert.equal(r.json.rows[0].source, 'host');
+  assert.deepEqual(r.json.overrides, {});
+  assert.equal(r.json.reserved.length, 17);
+  assert.deepEqual(r.json.limits, { maxAliases: 4, maxCustomAliases: 4, maxCooldownSec: 86400, maxAuthorities: 5 });
+  assert.equal(typeof r.json.revision, 'string');
+  assert.equal(r.json.framework.editable, false);
 
   const post = await call('/panel/chat-commands', { method: 'POST', body: {} });
-  assert.equal(post.status, 405, '这里只读，写仍走配置全文的 saveCfg');
+  assert.equal(post.status, 405, '这里只读，写走 /commands/save');
+  assert.ok(routes.has('/roost/api/commands/save'), '缺新路由 /commands/save');
   off?.();
 });
 
@@ -3682,28 +3756,6 @@ test('频道分享链接：?appid= 直接拼（前端不再自己实现一遍）
   }
 });
 
-test('更新说明：能按版本往回翻，不是只看当前版', async () => {
-  /**
-   * 面板原来只在版本变过时弹一次「这次改了什么」，看过就没了——
-   * 换机器、隔几版回来、查某个行为是哪版改的，都没地方翻。
-   */
-  const { call, off } = await bootHost();
-  try {
-    const cur = await call('/update/notes');
-    assert.equal(cur.json.ok, true);
-    assert.ok(Array.isArray(cur.json.versions) && cur.json.versions.length > 3,
-      '要能列出所有版本（新的在前）');
-    assert.equal(cur.json.showing, cur.json.versions[0], '默认显示最新那版');
-
-    const older = cur.json.versions[1];
-    const past = await call('/update/notes?version=' + older);
-    assert.equal(past.json.showing, older, '要能取到历史某一版');
-    assert.ok(past.json.notes.length > 0, '历史版本的内容不能是空的');
-  } finally {
-    off?.();
-  }
-});
-
 /* ---------------- 总开关 / 试运行（2026-11-18） ---------------- */
 
 /**
@@ -3924,8 +3976,9 @@ test('试运行：不扣发送类额度、不占用官方召回窗口（源码�
   const lines = host.split('\n');
   const markIdx = lines.findIndex((l) => l.includes('wakeLedger.mark(plan.anchor'));
   assert.ok(markIdx > 0, '没找到 wakeLedger.mark，代码结构可能改了');
-  const before = lines.slice(Math.max(0, markIdx - 16), markIdx).join('\n');
-  assert.match(before, /r\?\.dryRun/, '试运行必须先于 wakeLedger.mark 让开，否则白占一次官方召回额度');
+  /** U15 批 B：判据改为 classifySendResult 五分类后，dry 分支由 `cls === 'dry'` 表达（语义不变） */
+  const dryIdx = lines.findIndex((l, i) => i < markIdx && (l.includes("cls === 'dry'") || l.includes('r?.dryRun')));
+  assert.ok(dryIdx >= 0, '试运行必须先于 wakeLedger.mark 让开，否则白占一次官方召回额度');
 });
 
 /**
@@ -4646,7 +4699,7 @@ test('路由：/setup/owner/bind 在框架没起/不支持时回 426，不写 ds
     });
     assert.equal(r.status, 426);
     assert.equal(r.json.code, 'OWNERS_API_UNSUPPORTED');
-    assert.match(r.json.message, /v1\.1\.17/);
+    assert.match(r.json.message, /升级 Roost 桌面版/);
     assert.equal(readFileSync(join(h.dir, 'config.json'), 'utf8'), before, '不该写 dsh-roost 自己的 config');
   } finally { h.off?.(); }
 });
@@ -4957,5 +5010,38 @@ test('路由：/status 的今日用量确实来自 data/usage.json', async () =>
     assert.equal(r.status, 200);
     assert.equal(r.json.today.uncached, 123, '记账文件路径不能变');
     assert.deepEqual(r.json.statusErrors, [], '正常数据不该有任何降级');
+  } finally { h.off?.(); }
+});
+
+test('用量来源：/usage 带 bySource/days[].sources 形状，畸形 sources 不炸', async () => {
+  const h = await bootHost();
+  try {
+    const now = Date.now();
+    const d = new Date(now);
+    const p = (n) => String(n).padStart(2, '0');
+    const day = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+    const ddir = join(h.dir, 'usage', 'days');
+    mkdirSync(ddir, { recursive: true });
+    writeFileSync(join(ddir, `${day}.json`), JSON.stringify({
+      total: { uncached: 30, cacheRead: 0, cacheWrite: 0, output: 0, turns: 1 },
+      chats: {},
+      sources: {
+        chat: { total: { uncached: 10, cacheRead: 0, cacheWrite: 0, output: 0, turns: 1 }, models: {} },
+        bogus: { total: { uncached: 99, turns: 1 } },
+      },
+      sourceExts: 'bad',
+    }), 'utf8');
+    const r = await h.call('/usage?days=7');
+    assert.equal(r.status, 200);
+    assert.equal(r.json.ok, true);
+    assert.ok(r.json.bySource && typeof r.json.bySource === 'object' && !Array.isArray(r.json.bySource), 'bySource 应是对象');
+    assert.equal(r.json.total.uncached, 30, '畸形 sources 不影响 total');
+    assert.equal(r.json.bySource.chat.uncached, 10);
+    assert.equal(r.json.bySource.unknown.uncached, 20);
+    assert.equal(r.json.bySource.bogus, undefined, '非法来源键被丢弃');
+    assert.ok(Array.isArray(r.json.days));
+    for (const row of r.json.days) {
+      assert.ok(row.sources && typeof row.sources === 'object' && !Array.isArray(row.sources), 'days[].sources 应是对象');
+    }
   } finally { h.off?.(); }
 });

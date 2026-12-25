@@ -103,12 +103,12 @@ export function createConnectionView(React, uiDeps = {}) {
     const installed = service?.installed === true
     return h('div', { className: 'rpp-stack' },
       h(StatusCard, {
-        title: '桌面服务生命周期',
+        title: '机器人服务',
         status: {
           tone: snapshot.status === 'stale' ? 'stale' : running ? 'good' : installed ? 'warn' : 'unknown',
           label: snapshot.status === 'stale'
             ? '状态已过期'
-            : running ? '运行中' : installed ? '已安装，未运行' : service ? '未确认是否安装' : '暂未读取',
+            : running ? '运行中' : installed ? '已停止' : service ? '服务不可用' : '暂未读取',
         },
         source: service?.source || '桌面服务状态',
         checkedAt: snapshot.checkedAt,
@@ -116,10 +116,10 @@ export function createConnectionView(React, uiDeps = {}) {
       },
         h(KeyValue, {
           rows: [
-            ['服务安装', service?.installed === true ? '是' : service?.installed === false ? '否' : '暂未读取'],
+
             ['服务运行', service?.running === true ? '是' : service?.running === false ? '否' : '暂未读取'],
             ['监听端口', service?.port ? String(service.port) : '暂未读取'],
-            ['错误', service?.reason || snapshot.error || '无已读取错误'],
+            ['错误', service?.reason || snapshot.error || '无'],
           ],
         })),
       h('div', { className: 'rpp-row' },
@@ -228,7 +228,7 @@ export function createConnectionView(React, uiDeps = {}) {
       reading: ['正在检查本机配置', '已有机器人可以直接继续。'],
       starting: ['正在启动 Roost', '启动后会自动检查机器人是否在线。'],
       checking: [savedId ? '正在连接 QQ' : '正在检查机器人是否在线', '请稍候，无需重复接入。'],
-      uninstalled: ['尚未安装 Roost', '请先在服务管理中确认安装情况，再回来接入机器人。'],
+      uninstalled: ['未找到内置服务', '请重新安装 Roost Desktop 后再接入机器人。'],
       unavailable: ['暂时无法确认机器人状态', '请检查 Roost 服务是否正常，再重新检查。'],
       stopped: ['Roost 服务未运行', '本机已保存机器人凭证。启动服务后会自动检查在线状态。'],
       startFailed: ['暂时无法确认服务已启动', '凭证已保存。请先重新检查服务状态，无需重复提交。'],
@@ -316,7 +316,7 @@ export function createConnectionView(React, uiDeps = {}) {
                     title: '高级机器人管理',
                   })
                 : h(Empty, { title: '高级机器人管理暂时不可用' },
-                    '请先确认桌面服务已安装并运行，再从诊断页检查设置组件。')))
+                    '请先启动机器人服务，再从诊断页查看详细信息。')))
           : h('div', { className: 'rpp-stack' },
               h(Section, {
                 index: '01',

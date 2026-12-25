@@ -45,7 +45,6 @@ export const state = {
     activeSubtab: 'installed',
     /** 上一次看到的进程实例标识，用来判断服务是不是重启过 */
     lastInstanceId: '',
-    pendingUpdate: null,
     /** 最近一次拿到的闸状态。按钮要靠它判断「现在点下去是开还是关」 */
     LAST_GATE: null,
     /** 最后一次「加载 / 应用」的 intents 值。用来判断有没有未应用的改动 */

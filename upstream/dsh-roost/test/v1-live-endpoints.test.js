@@ -30,6 +30,7 @@ import { createExtConfigHooks } from '../src/ext-config-hooks.js';
 import { createExtMemoryEdit } from '../src/ext-memory-edit.js';
 import { createExtObserve } from '../src/ext-observe.js';
 import { createExtAct } from '../src/ext-act.js';
+import { createSubscriptionApiHooks } from '../src/ext-subscriptions-hooks.js';
 
 function tmpHome() {
   const d = fs.mkdtempSync(join(os.tmpdir(), 'roost-v1-live-'));
@@ -64,6 +65,8 @@ test('全部端点：已实现的不是 501，未实现/不开放的才是 501',
     rulesOf: () => createExtRules({ log: () => {} }),
     moodOf: () => ({ valence: 0, energy: 0.5 }),
     moodTextOf: () => '平静',
+    /** 099 D5：`/v1/mood/nudge` 要真写入落点，否则探针会拿到 501（那是「未注入」信号） */
+    moodSetOf: (patch) => ({ valence: 0, energy: 0.5, sociability: 0.5, updatedAt: 1, ...patch }),
     memoryOf: () => ({
       listRanked: () => ({ global: [], chat: [] }),
       add: () => true,
@@ -71,7 +74,10 @@ test('全部端点：已实现的不是 501，未实现/不开放的才是 501',
     }),
     journalOf: () => ({ recent: () => [] }),
     aliasesOf: () => [],
-    channelOf: () => ({ get: () => ({ send: async () => ({ ok: true, id: 'm1' }) }) }),
+    channelOf: () => ({ get: () => ({
+      send: async () => ({ ok: true, id: 'm1' }),
+      sendVoice: async () => ({ ok: true, id: 'v1' }),
+    }) }),
     speakUpOf: () => ({ state: () => ({}), fire: async () => ({ ok: true }) }),
     agentFor: async () => ({ agent: {} }),
     mount: () => {},
@@ -135,12 +141,16 @@ test('全部端点：已实现的不是 501，未实现/不开放的才是 501',
       'memory.ext.add': async () => ({ status: 200, body: { ok: true } }),
       /** 看图：参数不合法时给 400，重点是「不是 501」 */
       'llm.vision': async () => ({ status: 400, body: { ok: false, message: '没有可用的图片' } }),
+      /** 099 D6：纯文本生成同样给 400（缺 prompt），重点是「不是 501」 */
+      'llm.text': async () => ({ status: 400, body: { ok: false, message: '缺 prompt' } }),
       ...hooks,
       ...personaHooks,
       ...configHooks,
       ...memoryEditHooks,
       ...observeHooks,
       ...actHooks,
+      /** 订阅中心 S5：探针令牌没绑 extId，会得到 403（不是 501）；这里不需要真 hub */
+      ...createSubscriptionApiHooks().hooks,
     },
   });
 

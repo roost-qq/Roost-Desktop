@@ -82,7 +82,7 @@ export function createDesktopStatusReader({
   let readGeneration = 0;
   let disposed = false;
 
-  async function read(options = {}) {
+  async function read(options = {}, inspectSources) {
     if (disposed) throw new Error('desktop status reader is disposed');
     const generation = ++readGeneration;
     const [statusOutcome, setupOutcome, configOutcome, qqHealthOutcome, modelStateOutcome] = await Promise.all([
@@ -94,6 +94,10 @@ export function createDesktopStatusReader({
         ? api.models.get({}, { ...options, key: statusKey(options, 'modelState') })
         : Promise.resolve(null),
     ]);
+    // Reuse these reads for the workbench's configuration check. Never put
+    // the original responses in the retained snapshot or a diagnostics file.
+    inspectSources?.({ '/setup': setupOutcome, '/config': configOutcome,
+      '/account/bots': qqHealthOutcome, model: modelStateOutcome });
     const checkedAt = now();
     const snapshot = shapeDesktopStatus({
       status: valueOf(statusOutcome),
@@ -255,7 +259,11 @@ export function shapeDesktopStatus({
       default: safeSelection(effectiveDefault),
       selection: explicitDefault ? 'explicit' : inheritedModel ? 'inherited' : 'unknown',
       credentials,
-      tested: 'untested',
+      tested: credentials !== 'missing' && modelState?.wizardModel?.revision
+        && ['passed', 'failed'].includes(modelState.wizardModel.test)
+        && modelState.effective?.provider === effectiveDefault?.provider
+        && modelState.effective?.model === effectiveDefault?.model
+        ? modelState.wizardModel.test : 'untested',
       byKind: safeSelections(byKind),
       byChatCount: Object.keys(byChat).length,
     },

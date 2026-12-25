@@ -12,132 +12,140 @@
  */
 import fs from 'node:fs';
 import { join } from 'node:path';
-
 import { writeFileAtomic } from './atomic.js';
-
-import {
-  V1_ROUTES, V1_SCOPES, V1_IMPLEMENTED_HOOKS, RATE_LIMIT, WINDOW_MS, IDEMPOTENT_TTL_MS, IDEMPOTENT_MAX, MAX_BODY_BYTES,
-  isRouteImplemented, isRouteDesignedOff,
-} from './api-v1.js';
+import { V1_ROUTES, V1_SCOPES, V1_IMPLEMENTED_HOOKS, RATE_LIMIT, WINDOW_MS, IDEMPOTENT_TTL_MS, IDEMPOTENT_MAX, MAX_BODY_BYTES, isRouteImplemented, isRouteDesignedOff, } from './api-v1.js';
 import { REJECTION_LAYERS, SENSITIVE_SCOPES, LOCALLY_MODIFIED_LABEL } from './ext-panel.js';
 import { EXT_ID_RE, MANIFEST_FILE, SOURCE_FILE } from './ext-registry.js';
 import { ALLOWED_ENV_KEYS } from './ext-patch.js';
 import { USAGE_CHAR_LIMIT, USAGE_TOTAL_BYTE_LIMIT } from './ext-usage.js';
 import { DEFAULT_EXT_ACL } from './ext-memory.js';
 import { MAX_DEPTH as MAX_CONFIG_DEPTH, MAX_FIELDS as MAX_CONFIG_FIELDS } from './ext-config.js';
-
+/**
+ * `ui` 段的枚举与上限**从真实校验代码取**，不在这里重抄一遍：
+ * 抄一遍就是第二份事实来源，`UI_KINDS` 加一个值而文档没跟上，
+ * `--check` 也发现不了（它只比对生成结果与磁盘）。
+ */
+import { UI_KINDS, MAX_FIELDS as MAX_UI_FIELDS, MAX_UI_ACTIONS, MAX_CHAT_COMMANDS, } from './ext-ui.js';
 export const API_DOC = 'API.md';
 export const DTS_DOC = 'extension.d.ts';
-
 /**
  * 每个端点一句人话。**双向校验**：缺文案、或写了已经不存在的端点，
  * `routeRows()` 直接抛错 —— 上一版只报「缺」不报「死键」，`memory.ext.add`
  * 写成点号后一直静静地不生效。
  */
 const ROUTE_NOTES = {
-  'POST /v1/message': '把一条消息送进 QQ（复用现有入站链路，不另写一条）',
-  'POST /v1/send': '扩展直接把文本 / 文件 / 官方图文卡片发进会话，不跑模型；`target` 可填 `owner` 由宿主解析主人，或 `recent` 挑最近说过话且有授权的群',
-  'POST /v1/say': '让机器人主动说一句；`pending` 表示进审核，不是已发出',
-  'GET /v1/roost.capabilities': '列框架直连协议（roost-host/1）里可扩展调用的能力：只读方法、框架插件注册的 `tool.*`、发消息；`?filter=` 可按名字筛',
-  'POST /v1/roost.call': '由宿主代转一次直连协议调用（只读能力 / 插件工具 / `msg.send`）；框架地址与令牌不出宿主，写与管理面不开放',
-  'POST /v1/roost.read': '只读版转发：只能调 `runtime.status` 这类只读能力，scope 是 `state:read`，不必申请发消息权限；发消息 / 插件工具仍走 `/v1/roost.call`',
-  'GET /v1/state': '读机器人与当前会话的状态（在线、绑定、档位）',
-  'GET /v1/mood': '读当前心情：`{ valence, energy, sociability, reason, reasonAt, updatedAt, emotions }`。`emotions` 是**自定义情绪项的值对象**（`{ 键名: 0..1 }`），没配置时为空对象；键名清单在 `config.mood.emotions`（面板「心情」页可加）',
-  'GET /v1/context': '读当前会话的上下文摘要（条数、窗口占用）',
-  'GET /v1/memory': '读当前会话的记忆（列表形态）；scope:global 会带上全局那层',
-  'POST /v1/memory': '往**当前会话**的记忆里写一条；**不能写 global**（会影响所有会话），要记自己的东西用 /v1/memory/ext.add',
-  'POST /v1/memory/ext.add': '往**扩展自己的命名空间**写一条（extId 由令牌决定，body 自报无效）',
-  'GET /v1/memory/facts': '带 id 的事实列表（老的 `/v1/memory` 只给纯字符串，改不了）；`?chatId=&scope=global / chat / both&q=&limit=&offset=&includeArchived=1`',
-  'POST /v1/memory/facts/edit': '改一条事实：`{ id, chatId, text?, pin?, tier?, archived? }`；**只能改会话那一层**（全局记忆只读，`memory:write` 是默认 scope，放开就等于谁都能污染所有会话）；**没有硬删**，`archived: true` 是归档（可恢复），理由见模块注释',
-  'GET /v1/journal': '她的日记：`?chatId=&q=&limit=&digests=1`；有 `q` 走全文检索，否则给最近的。正文按 500 字截断',
-  'GET /v1/usage': '模型用量与花费，`?days=`（1–90，默认 7）',
-  'GET /v1/self': '她现在的对外形象（名字 / 签名 / 头像设定）+ 最近 10 条变更历史；不含平台实时状态',
-  'GET /v1/stickers': '表情库列表（`rel` = `分类/文件名`，**不给绝对路径**）；`?q=&category=&limit=`',
-  'GET /v1/stickers/file': '取一张表情的字节（base64）：`?path=分类/文件名`；拿到的内容落一份到自己目录再用 `/v1/send` 发',
-  'POST /v1/self/propose': '**提议**改名字 / 签名 / 头像：`{ kind: name / sign / avatar, value }`。响应 `pending:true` = 已发到主人私聊，他点确认按钮才真的改',
-  'GET /v1/group/info': '群基本信息（人数、管理员、机器人权限）：`?groupId=`',
-  'POST /v1/group/mute': '禁言：`{ groupId, targets:[openid], seconds, confirm:true }`；`seconds:0` 是解除',
-  'POST /v1/group/kick': '移出群成员：`{ groupId, targets:[openid], addToBlacklist?, confirm:true }`；主人自己在本地就被挡住',
-  'POST /v1/tts': '把一句话合成语音，**只返回字节不发出去**：`{ text }`（≤500 字）→ `{ audio(base64), contentType, bytes, provider, silk }`',
-  'POST /v1/proactive': '排一条主动消息（受清醒时段与频次约束）',
-  'GET /v1/proactive/status': '只读查询现在能不能主动开口与今日额度，不发送消息：`{ canFire, why, todayCount, maxPerDay, nextAt }`',
-  'POST /v1/proactive/submit': '扩展投递一条素材；宿主过门闸后让模型自己组织语言主动发出',
-  'GET /v1/ext-ui/actions': '取走面板上点过的按钮动作（读即消费，只返回本扩展的）',
-  'POST /v1/embed': '把一批文本换成向量（`{ texts: [...] }`，≤32 条）。走宿主已配的向量能力：本地 e5-small 或用户填的 OpenAI 兼容端点。宿主没配就回 501，扩展应回落纯关键词',
-  'GET /v1/ext.data.path': '拿到**你自己**的数据目录绝对路径（`<dataDir>/extension-data/<id>/`，首次调用会建出来）和共享依赖目录 `depsDir`。市场更新扩展不会动这个目录，备份会带上它',
-  'POST /v1/ext.data.read': '读自己数据目录里的一个文件（`{ path }`，相对路径）；超过 512KB 截断并标 `truncated`',
-  'POST /v1/ext.data.write': '写自己数据目录里的一个文件（`{ path, text }` 或 `{ path, base64 }`）；后缀限数据类（json/md/txt/sqlite 等）、单文件 ≤512KB（受 `/v1` 的 1MB 请求体上限约束，大文件请用 `ext.data.path` 拿到的路径自己写）、原子替换',
-  'POST /v1/session.ensure': '确保会话存在',
-  'POST /v1/session.configure': '切人格 / 设模型 / 清覆盖：`{ chatId?, senderId?, persona?, model?, clear? }`。`chatId` 改**这个会话**，`senderId`（**发送者 openid**）改**这个人**（走到哪都用他那一套，优先级高于会话），都不传才是全局。`model` 只能按会话配，和 `senderId` 一起用会 400',
-  'POST /v1/prompt.context': '往她的 system prompt 尾部加一段**参考资料**（只追加、改不了人格与规则）：`{ name?, text, chatId?, action? }`。`text` 传空串或 `action:"clear"` 删掉这一段；单段 ≤2000 字、一个扩展最多 8 段、合计 ≤6000 字。不产生消息、不进记忆，宿主重启后要重新注册',
-  'POST /v1/prompt.rule': '提交这个扩展的**整套长期规则**（整份替换，`rules: []` 清空）：`{ rules: ["所有场合都生效的一句", { text: "只在私聊", kind: "private" }] }`。`kind` 可选 `all`（默认）/ `private` / `group`（频道也算）；单条 ≤300 字、最多 20 条、合计 ≤3000 字。这是**要去执行**的约束（排在权限之后、安全边界之前），和 `prompt.context` 的「只当参考」不是一回事；宿主重启后要重新提交',
-  'GET /v1/personas': '列出人格库里有哪些人格、当前用哪个；`?chatId=` 看该会话实际生效的那个，`?senderId=`（**发送者 openid**）看**这个人**实际生效的那个。响应带 `byChat` 与 `bySender` 两层覆盖（不返回正文）',
-  'GET /v1/personas/read': '读一份人格的正文（`?id=`），写回时原样传 `raw`',
-  'POST /v1/personas/save': '改写一份**已存在**的人格正文（整份替换，不做分节合并）；不存在回 404',
-  'POST /v1/personas/create': '新建一份人格（`id` + 可选 `raw` / `label` / `selfName` / `tags`）；已存在回 409，要覆盖传 `overwrite: true`',
-  'POST /v1/personas/remove': '删除一份人格（必须传 `confirm: true`；默认人格不能删；删前自动备份，删后级联清 `byChat` 里的引用）',
-  'GET /v1/config': '读程序配置（密钥一律打码成 `******`）；`?keys=memory.injectCount,chat.typing` 只取这几项',
-  'POST /v1/config': '局部修改程序配置，`{ "patch": { … } }`；**只能合并不能整份替换**，端口 / 面板密钥 / 外接凭证 / 权限策略 / 安全开关 / 扩展总闸 / 升级源 / 人格与模型不开放。响应 `changed` 是真实生效的路径，空数组说明键名没对上',
-  'POST /v1/agent.new': '开一个独立 Agent 会话（游戏裁判这类无 QQ 身份的场景）',
-  'POST /v1/agent.prompt': '给独立会话发一轮；默认 SSE 流式',
-  'POST /v1/agent.close': '关独立会话并撤销它的注册',
-  'GET /v1/agent.list': '列出当前开着的独立会话',
-  'POST /v1/llm.vision': '把 1–4 张 base64 图 + 一段提示词交给当前模型，换回一段文字（图要先经附件服务登记，所以只能在宿主做）',
-  'GET /v1/whoami': '回显令牌身份（不含 hash / 明文）',
+    'POST /v1/message': '把一条消息送进 QQ（复用现有入站链路，不另写一条）',
+    'POST /v1/send': '扩展直接把文本 / 文件 / 语音 / 官方图文卡片发进会话，不跑模型；`target` 可填 `owner` 由宿主解析主人，或 `recent` 挑最近说过话且有授权的群；`voice` 传扩展数据目录内的 .silk 绝对路径可主动发语音条（须绑 extId），响应体 `voice` 给出发送结果，无语音时为 null',
+    'POST /v1/say': '让机器人主动说一句；`pending` 表示进审核，不是已发出',
+    'GET /v1/roost.capabilities': '列框架直连协议（roost-host/1）里可扩展调用的能力：只读方法、框架插件注册的 `tool.*`、发消息；`?filter=` 可按名字筛',
+    'POST /v1/roost.call': '由宿主代转一次直连协议调用（只读能力 / 插件工具 / `msg.send`）；框架地址与令牌不出宿主，写与管理面不开放',
+    'POST /v1/roost.read': '只读版转发：只能调 `runtime.status` 这类只读能力，scope 是 `state:read`，不必申请发消息权限；发消息 / 插件工具仍走 `/v1/roost.call`',
+    'GET /v1/state': '读机器人与当前会话的状态（在线、绑定、档位）',
+    'GET /v1/mood': '读当前心情：`{ valence, energy, sociability, reason, reasonAt, updatedAt, emotions }`。`emotions` 是**自定义情绪项的值对象**（`{ 键名: 0..1 }`），没配置时为空对象；键名清单在 `config.mood.emotions`（面板「心情」页可加）',
+    'POST /v1/mood/nudge': '调一下她的心情：`{ delta, reason? }`。只改 `valence`（取当前值 + `delta` 再夹 -1..1），`delta` 必须是非零有限数字，单次幅度夹在 ±0.5 以内；`reason` 可选（≤60 字）。scope 用专用的 `mood:write`——心情是全局宿主状态，会影响她之后所有对话的语气，和写扩展自己数据目录的 `state:write` 不是一回事。响应 `{ ok, applied, valence, energy, sociability, reason, reasonAt, updatedAt }`；宿主未注入写入能力时回 501 `not_configured`',
+    'GET /v1/context': '读当前会话的上下文摘要（条数、窗口占用）',
+    'GET /v1/memory': '读当前会话的记忆（列表形态）；scope:global 会带上全局那层',
+    'POST /v1/memory': '往**当前会话**的记忆里写一条；**不能写 global**（会影响所有会话），要记自己的东西用 /v1/memory/ext.add',
+    'POST /v1/memory/ext.add': '往**扩展自己的命名空间**写一条（extId 由令牌决定，body 自报无效）',
+    'GET /v1/memory/facts': '带 id 的事实列表（老的 `/v1/memory` 只给纯字符串，改不了）；`?chatId=&scope=global / chat / both&q=&limit=&offset=&includeArchived=1`',
+    'POST /v1/memory/facts/edit': '改一条事实：`{ id, chatId, text?, pin?, tier?, archived? }`；**只能改会话那一层**（全局记忆只读，`memory:write` 是默认 scope，放开就等于谁都能污染所有会话）；**没有硬删**，`archived: true` 是归档（可恢复），理由见模块注释',
+    'GET /v1/journal': '她的日记：`?chatId=&q=&limit=&digests=1`；有 `q` 走全文检索，否则给最近的。正文按 500 字截断',
+    'POST /v1/history': '只读历史消息（账本原文）：`{ op: recent / chats / search / around, chatId?, limit?, cursor?, from?, to?, q?, uid?, messageId?, include?, before?, after? }`。要 `history:read`（`config.extensions.history.scopeRequired=false` 时 `memory:read` 也行）；跨会话默认关、别人的私聊永不开放；附件只给类型与描述（不含 base64、不含本地路径）。`limit` 默认 100，上限 `maxLimit`（配置项 `extensions.history.maxLimit`，默认 500，夹在 1–2000）；响应仅在实际触发上限时带 `clampedTo`（值=`maxLimit`）：`recent` / `search` / `chats` 是 `limit > maxLimit` 时带，`around` 是总窗口（中心+前+后）超 `maxLimit` 时带，不再因无关的 `limit` 误报；`around` 的 `before` / `after` 默认 20、单侧夹 0–200，总行数超 `maxLimit` 时保中心按比例重分配前后（余量先补后、再补前），单侧超过 200 被静默夹掉时不带 `clampedTo`（例 `before=999, after=0, maxLimit=500` → 实际 `before=200`、无 `clampedTo`）。失败一律非 200 并带 `reason`：`history_disabled` / `scope_denied` / `cross_chat_denied` / `no_chat` / `not_found` / `retention_expired` / `query_failed`',
+    'GET /v1/usage': '模型用量与花费，`?days=`（1–90，默认 7）',
+    'GET /v1/self': '她现在的对外形象（名字 / 签名 / 头像设定）+ 最近 10 条变更历史；不含平台实时状态',
+    'GET /v1/stickers': '表情库列表（`rel` = `分类/文件名`，**不给绝对路径**）；`?q=&category=&limit=`',
+    'GET /v1/stickers/file': '取一张表情的字节（base64）：`?path=分类/文件名`；拿到的内容落一份到自己目录再用 `/v1/send` 发',
+    'POST /v1/self/propose': '**提议**改名字 / 签名 / 头像：`{ kind: name / sign / avatar, value }`。响应 `pending:true` = 已发到主人私聊，他点确认按钮才真的改',
+    'GET /v1/group/info': '群基本信息（人数、管理员、机器人权限）：`?groupId=`',
+    'POST /v1/group/mute': '禁言：`{ groupId, targets:[openid], seconds, confirm?, approvalId? }`；`seconds:0` 是解除。U61 起 `confirm:true` 不再直接执行：宿主发主人私聊票据并回 202 `{ ok:false, pending:true, approvalId, op }`，主人批准后带 `approvalId` 重试兑换一次（`security.approval.legacyConfirmFlags=false` 时只认 `approvalId`；`enabled=false` 退回旧 `confirm:true` 行为）',
+    'POST /v1/group/kick': '移出群成员：`{ groupId, targets:[openid], addToBlacklist?, confirm?, approvalId? }`；主人自己在本地就被挡住。U61 票据流程同 `/v1/group/mute`（202 pending + `approvalId`，批准后重试兑换一次；拒绝/过期/参数不符失败关闭）',
+    'POST /v1/tts': '把一句话合成语音，**只返回字节不发出去**：`{ text }`（≤500 字）→ `{ audio(base64), contentType, bytes, provider, silk }`',
+    'POST /v1/proactive': '排一条主动消息（受清醒时段与频次约束）',
+    'GET /v1/proactive/status': '只读查询现在能不能主动开口与今日额度，不发送消息：`{ canFire, why, todayCount, maxPerDay, nextAt }`',
+    'POST /v1/proactive/submit': '扩展投递一条素材；宿主过门闸后让模型自己组织语言主动发出',
+    'GET /v1/ext-ui/actions': '取走面板上点过的按钮动作（读即消费，只返回本扩展的）',
+    'POST /v1/embed': '把一批文本换成向量（`{ texts: [...] }`，≤32 条）。走宿主已配的向量能力：本地 e5-small 或用户填的 OpenAI 兼容端点。宿主没配就回 501，扩展应回落纯关键词',
+    'GET /v1/ext.data.path': '拿到**你自己**的数据目录绝对路径（`<dataDir>/extension-data/<id>/`，首次调用会建出来）和共享依赖目录 `depsDir`。市场更新扩展不会动这个目录，备份会带上它',
+    'POST /v1/ext.data.read': '读自己数据目录里的一个文件（`{ path }`，相对路径）；超过 512KB 截断并标 `truncated`',
+    'POST /v1/ext.data.write': `写自己数据目录里的一个文件（\`{ path, text }\` 或 \`{ path, base64 }\`）；后缀限数据类（json/md/txt/sqlite 等）、单文件 ≤512KB（\`DATA_MAX_BYTES\` 自身限制；同时受 \`/v1\` 的 ${MAX_BODY_BYTES / 1024 / 1024} MB 请求体上限约束，大文件请用 \`ext.data.path\` 拿到的路径自己写）、原子替换`,
+    'POST /v1/session.ensure': '确保会话存在',
+    'POST /v1/session.configure': '切人格 / 设模型 / 清覆盖：`{ chatId?, senderId?, persona?, model?, clear? }`。`chatId` 改**这个会话**，`senderId`（**发送者 openid**）改**这个人**（走到哪都用他那一套，优先级高于会话），都不传才是全局。`model` 只能按会话配，和 `senderId` 一起用会 400',
+    'POST /v1/prompt.context': '往她的 system prompt 尾部加一段**参考资料**（只追加、改不了人格与规则）：`{ name?, text, chatId?, action? }`。`text` 传空串或 `action:"clear"` 删掉这一段；单段 ≤2000 字、一个扩展最多 8 段、合计 ≤6000 字。不产生消息、不进记忆，宿主重启后要重新注册',
+    'POST /v1/prompt.rule': '提交这个扩展的**整套长期规则**（整份替换，`rules: []` 清空）：`{ rules: ["所有场合都生效的一句", { text: "只在私聊", kind: "private" }] }`。`kind` 可选 `all`（默认）/ `private` / `group`（频道也算）；单条 ≤300 字、最多 20 条、合计 ≤3000 字。这是**要去执行**的约束（排在权限之后、安全边界之前），和 `prompt.context` 的「只当参考」不是一回事；宿主重启后要重新提交',
+    'GET /v1/personas': '列出人格库里有哪些人格、当前用哪个；`?chatId=` 看该会话实际生效的那个，`?senderId=`（**发送者 openid**）看**这个人**实际生效的那个。响应带 `byChat` 与 `bySender` 两层覆盖（不返回正文）',
+    'GET /v1/personas/read': '读一份人格的正文（`?id=`），写回时原样传 `raw`',
+    'POST /v1/personas/save': '改写一份**已存在**的人格正文（整份替换，不做分节合并）；不存在回 404',
+    'POST /v1/personas/create': '新建一份人格（`id` + 可选 `raw` / `label` / `selfName` / `tags`）；已存在回 409，要覆盖传 `overwrite: true`',
+    'POST /v1/personas/remove': '删除一份人格（必须传 `confirm: true`；默认人格不能删；删前自动备份，删后级联清 `byChat` 里的引用）',
+    'GET /v1/config': '读程序配置（密钥一律打码成 `******`）；`?keys=memory.injectCount,chat.typing` 只取这几项',
+    'POST /v1/config': '局部修改程序配置，`{ "patch": { … } }`；**只能合并不能整份替换**，端口 / 面板密钥 / 外接凭证 / 权限策略 / 安全开关 / 扩展总闸 / 升级源 / 人格与模型不开放。响应 `changed` 是真实生效的路径，空数组说明键名没对上',
+    'POST /v1/agent.new': '开一个独立 Agent 会话（游戏裁判这类无 QQ 身份的场景）',
+    'POST /v1/agent.prompt': '给独立会话发一轮；默认 SSE 流式',
+    'POST /v1/agent.close': '关独立会话并撤销它的注册',
+    'GET /v1/agent.list': '列出当前开着的独立会话',
+    'POST /v1/llm.vision': '把 1–4 张 base64 图 + 一段提示词交给当前模型，换回一段文字（图要先经附件服务登记，所以只能在宿主做）',
+    'POST /v1/llm.text': '纯文本单轮生成：`{ prompt, system?, maxTokens?, temperature?, sel? }` → `{ text, model, ms }`。不挂工具、不走附件服务、单轮；`prompt` ≤2000 字、`system` ≤1000 字、`maxTokens` 夹 16..400（默认 120）、`temperature` 夹 0..1（默认 0.7）；scope 复用 `agent:write`（同样是让模型跑一次、消耗额度）',
+    'GET /v1/whoami': '回显令牌身份（不含 hash / 明文）',
+    'POST /v1/subscriptions/register': '注册 / 更新**这个扩展自己**的订阅来源：`{ id, name, emptyHint?, features:[{ id, name, description?, identity?, origins? }] }`；来源 id 按令牌 `extId` 归属（同名被占回 403）。origins 可写完整会话五元组，也可只写 `{ type, id }`（`platform` / `botId` / `selfId` 由宿主按当前 bot 身份补齐），并支持别名 `{ type:"private", id:"owner" }`（主人的私聊，也可写 `me` / `@owner` / `private`）与 `{ type:"group", id:"recent" }`（最近有 `group_push` 授权的群，也可写 `recent-group` / `group:recent`；`group:<chatId>` 去前缀按真群号用）。别名解析不到（没配主人 / 没有授权群）时该条 origin 被跳过、其余照常，全部跳过则 `origins: []`；其它非法会话仍 400。响应回显解析并补齐后的会话五元组。`callbacks`（cancel / deduplicate）暂不支持，传了回 `unsupported`。来源只存内存，重启后需重新注册',
+    'POST /v1/subscriptions/publish': '投递一条播报：`{ source, notice:{ feature, key, content, source, expiresAt?, distribution? } }`；`source` 必须是这个扩展自己注册的来源；`notice.source` 必须是合法会话（完整五元组，或只写 `{ type, id }` 由宿主补齐 `platform` / `botId` / `selfId`，同样支持别名 `{ type:"private", id:"owner" }` 与 `{ type:"group", id:"recent" }`；别名解析不到或补不齐仍 400），仅作来源标注（归属哪个会话），不是投递目标。返回 `{ ok, receipts:[{ target, ids }] }`（SubDelivery），不返回其他扩展的来源，也不落正文',
+    'POST /v1/subscriptions/unregister': '注销**这个扩展自己**的来源：`{ id }`（兼容 `source` 别名）；幂等，别人的来源一律 403',
+    'GET /v1/subscriptions/list': '只读返回**这个扩展自己**的来源 / feature / 目标 / 最近播报摘要（不含正文，每来源最多 20 条）；`?room=` 可按会话 roomKey 过滤目标与播报',
 };
-
 const errCodeRows = [
-  ['401 `unauthorized`', '令牌无效、已吊销，或扩展的 `secrets/<id>.json` 缺失（宿主已记 `ext.auth_failed`）'],
-  ['403 `forbidden`', 'scope 不足（每条端点要的 scope 见端点表）。2026-11-14 起已取消「扩展令牌一律不许调某些端点」的硬隔离，改由清单声明 + 安装时分级告知'],
-  ['404 `not_found`', '没有这个 `/v1` 端点'],
-  ['413 `request_too_large`', '请求体超过 1 MB'],
-  ['429 `rate_limited`', '每客户端每分钟 120 次（响应带 `retry-after`）'],
-  ['501 `not_implemented`', notImplementedNote()],
+    ['401 `unauthorized`', '令牌无效、已吊销，或扩展的 `secrets/<id>.json` 缺失（宿主已记 `ext.auth_failed`）'],
+    ['403 `forbidden`', 'scope 不足（每条端点要的 scope 见端点表）。2026-11-14 起已取消「扩展令牌一律不许调某些端点」的硬隔离，改由清单声明 + 安装时分级告知'],
+    ['404 `not_found`', '没有这个 `/v1` 端点'],
+    ['413 `request_too_large`', `请求体超过 ${MAX_BODY_BYTES / 1024 / 1024} MB`],
+    ['429 `rate_limited`', '每客户端每分钟 120 次（响应带 `retry-after`）'],
+    ['501 `not_implemented`', notImplementedNote()],
 ];
-
 /** 「还有几条没接线」会变，写死就成了会过期的假话 */
 function pendingHooks() {
-  return Object.keys(V1_ROUTES).filter((k) => {
-    const h = V1_ROUTES[k].hook;
-    return h && !V1_IMPLEMENTED_HOOKS.includes(h);
-  });
-}
-
-function notImplementedNote() {
-  const pending = pendingHooks();
-  if (!pending.length) return '该端点业务尚未接线（见第 6 节「状态」列；**当前 0 条**，收到这个码说明是新加的占位还没实现）';
-  return `该端点业务尚未接线（见第 6 节「状态」列，当前还有 ${pending.length} 条：${pending.join('、')}）`;
-}
-
-function routeRows() {
-  const missing = Object.keys(V1_ROUTES).filter((k) => !ROUTE_NOTES[k]);
-  if (missing.length) throw new Error(`ext-docs：这些端点缺 ROUTE_NOTES 文案：${missing.join('、')}`);
-  const dead = Object.keys(ROUTE_NOTES).filter((k) => !(k in V1_ROUTES));
-  if (dead.length) throw new Error(`ext-docs：ROUTE_NOTES 有已经不存在的端点（死键）：${dead.join('、')}`);
-
-  const rows = [];
-  for (const [key, route] of Object.entries(V1_ROUTES)) {
-    const [method, path] = key.split(' ');
-    rows.push({
-      key, method, path,
-      scope: route.scope ?? '（任意有效令牌）',
-      note: ROUTE_NOTES[key],
-      /** 按 `isRouteImplemented()` 判，不靠人工维护第二份名单。 */
-      ready: isRouteImplemented(key),
-      off: isRouteDesignedOff(key),
+    return Object.keys(V1_ROUTES).filter((k) => {
+        const h = V1_ROUTES[k].hook;
+        return h && !V1_IMPLEMENTED_HOOKS.includes(h);
     });
-  }
-  return rows.sort((a, b) => a.path.localeCompare(b.path) || a.method.localeCompare(b.method));
 }
-
+function notImplementedNote() {
+    const pending = pendingHooks();
+    if (!pending.length)
+        return '该端点业务尚未接线（见第 6 节「状态」列；**当前 0 条**，收到这个码说明是新加的占位还没实现）';
+    return `该端点业务尚未接线（见第 6 节「状态」列，当前还有 ${pending.length} 条：${pending.join('、')}）`;
+}
+function routeRows() {
+    const missing = Object.keys(V1_ROUTES).filter((k) => !ROUTE_NOTES[k]);
+    if (missing.length)
+        throw new Error(`ext-docs：这些端点缺 ROUTE_NOTES 文案：${missing.join('、')}`);
+    const dead = Object.keys(ROUTE_NOTES).filter((k) => !(k in V1_ROUTES));
+    if (dead.length)
+        throw new Error(`ext-docs：ROUTE_NOTES 有已经不存在的端点（死键）：${dead.join('、')}`);
+    const rows = [];
+    for (const [key, route] of Object.entries(V1_ROUTES)) {
+        const [method, path] = key.split(' ');
+        rows.push({
+            key, method, path,
+            /**
+             * `scopeLabel` 给「scope 由配置决定」的端点用（`/v1/history`：
+             * `scopeRequired` 关掉时 `memory:read` 也放行）。不写这个字段的话，
+             * 路由的 `scope` 是 null，文档会显示成「任意有效令牌」——那会让
+             * 第三方以为不用申请任何 scope，装上才发现 403。
+             */
+            scope: route.scopeLabel ?? route.scope ?? '（任意有效令牌）',
+            note: ROUTE_NOTES[key],
+            /** 按 `isRouteImplemented()` 判，不靠人工维护第二份名单。 */
+            ready: isRouteImplemented(key),
+            off: isRouteDesignedOff(key),
+        });
+    }
+    return rows.sort((a, b) => a.path.localeCompare(b.path) || a.method.localeCompare(b.method));
+}
 export function renderApiMd({ version = '' } = {}) {
-  const rows = routeRows();
-  const aclRows = Object.entries(DEFAULT_EXT_ACL.byBucket ?? {}).map(([bucket, rule]) => {
-    const fmt = (v) => (Array.isArray(v) && v.length ? v.join(' / ') : '（无）');
-    return `| \`${bucket}\` | ${fmt(rule.read)} | ${fmt(rule.write)} |`;
-  });
-
-  return `# dsh-roost 扩展 API
+    const rows = routeRows();
+    const aclRows = Object.entries(DEFAULT_EXT_ACL.byBucket ?? {}).map(([bucket, rule]) => {
+        const fmt = (v) => (Array.isArray(v) && v.length ? v.join(' / ') : '（无）');
+        return `| \`${bucket}\` | ${fmt(rule.read)} | ${fmt(rule.write)} |`;
+    });
+    return `# dsh-roost 扩展 API
 
 > 本文件由 \`scripts/build-ext-docs.mjs\` **从源码生成**，不要手改。
 > 改端点 / scope / 清单字段后跑 \`node scripts/build-ext-docs.mjs\`，CI 用 \`--check\` 校验。
@@ -170,6 +178,9 @@ ${version ? `>\n> 对应版本：\`${version}\`\n` : ''}
 | \`memory\` | **保留字段**：\`onClear\` / \`maxRows\` 由 store 读取但安装时不会写入；\`visibility\` 未映射到 ACL |
 | \`usage\` | 可选，覆盖自动生成的能力说明（单条上限 **${USAGE_CHAR_LIMIT} 字**、全部合计 **${USAGE_TOTAL_BYTE_LIMIT} 字节**） |
 | \`config\` | 可选，**可调设置**的声明（见 §3.1）。面板据此画表单，宿主负责存储与下发 |
+| \`form\` | 扩展形态（**必须是字符串**，写数字直接拒装）。决定它落在哪一档、能不能被继承；认不出的值按 L3 最保守处理，不拒装 |
+| \`overrides\` | 覆写声明（字符串数组）：要接管的内置能力名。去重去空后逐项判，认不出的能力同样按最保守处理 |
+| \`ui\` | 自带页面 / 运行方式：\`nav\` 必填，\`page\`（自己的 html）或 \`view\`（声明式）**二选一**。安装时按 \`normalizeUiSpec\` 校验，坏声明直接拒装；完整字段见 \`docs/extension.d.ts\` 的 \`ExtensionUiSpec\` |
 | \`sha256\` / \`size\` / \`publishedAt\` | 市场条目用于本地完整性校验；**编辑 usage 后 \`sha256\` 会被宿主置空并标注「${LOCALLY_MODIFIED_LABEL}」** |
 
 **清单不许自带 \`env\` 键**（方案 L：env 由 launcher 注入）。受管块里只允许下面这几个变量名
@@ -249,8 +260,13 @@ ${V1_SCOPES.map((s) => `- \`${s}\`${SENSITIVE_SCOPES.includes(s) ? '（**敏感*
 |---|---|---|---|---|
 ${rows.map((r) => `| ${r.method} | \`${r.path}\` | ${r.scope === '（任意有效令牌）' ? r.scope : `\`${r.scope}\``} | ${r.ready ? '✅ 可用' : r.off ? '🚫 设计不开放' : '⛔ 501 未接线'} | ${r.note} |`).join('\n')}
 
-> 未接线的 ${rows.filter((r) => !r.ready && !r.off).length} 条端点已预留路由与鉴权（scope 校验、限频、幂等都在生效），
-> 只差业务实现。第三方可以先按此契约开发，但**不要**把它们当成已可用能力。
+${(() => {
+        const pending = pendingHooks().length;
+        if (!pending)
+            return '> 当前没有未接线的端点。第三方可以按此契约开发。';
+        return `> 未接线的 ${pending} 条端点已预留路由与鉴权（scope 校验、限频、幂等都在生效），
+> 只差业务实现。第三方可以先按此契约开发，但**不要**把它们当成已可用能力。`;
+    })()}
 
 ### 幂等与限频
 
@@ -291,11 +307,24 @@ ${Object.entries(REJECTION_LAYERS).map(([id, label], i) => `${i + 1}. \`${id}\` 
 
 两个示例都会被 \`test/ext-examples.test.js\` 真跑：发 \`initialize\` / \`tools/list\` / \`tools/call\`，
 断言工具真的能调。
+
+## 11. 面板只读接口：后台任务摘要
+
+面板「群与频道 → 群聊策略 → 所有群默认 → 后台任务」卡读取一条只读接口：
+
+- \`GET /roost/api/tasks\` —— 后台任务委派（\`roost_task\` 子会话）台账摘要。
+  - 鉴权：与所有面板接口同口径（宿主 webServer 准入 + 面板栅栏，非主人 403）。
+  - **只读**：仅 GET，其它方法 405；不提供任何写操作（派活 / 取消 / 验收都走聊天里的 \`roost_task\` 工具）。
+  - 响应：\`{ ok, active, rows }\`。\`active\` 为在跑任务数；\`rows\` 为脱敏摘要数组，
+    字段仅 \`id / state / created / endedAt / ms / notice\`（\`notice\` 只含 \`state / attempts\`），
+    活跃优先、最多 20 条。
+  - **绝不返回**目标（goal）、结果（result）、补充指令、子会话工作目录 / 路径、
+    正文、完整 chatId 或用户 openid、群号。需要详情请在聊天里用 \`roost_task status\`（限本人本会话）。
+  - 委派运行时未启用 / 不可用时返回 \`{ ok:true, active:0, rows:[] }\`，不报错、不建目录。
 `;
 }
-
 export function renderDts() {
-  return `/**
+    return `/**
  * dsh-roost 扩展类型定义
  *
  * 本文件由 \`scripts/build-ext-docs.mjs\` **从源码生成**，不要手改。
@@ -388,6 +417,67 @@ export type ConfigField =
     properties: Record<string, ConfigField>;
   };
 
+/**
+ * 扩展自带页面 / 运行方式的声明（清单里的 \`ui\` 段，安装时按 \`normalizeUiSpec\` 校验）。
+ *
+ * 两种运行方式：
+ *   · \`mcp\`（默认）—— 扩展是独立子进程，面板动作进队列，扩展自己来取；
+ *   · \`inprocess\` —— 扩展提供 \`.mjs\`，宿主 \`import()\` 后直接调函数。
+ *
+ * 页面只有两种来源：自己写的 \`.html\`（\`page\`，iframe 加载），或声明式
+ * \`view\`（宿主读扩展目录里的 JSON，按 \`fields\` 白名单渲染）。
+ * **扩展拿不到样式与脚本控制权**：面板里能改人格、能读全部记忆，不能让扩展往里塞代码。
+ */
+export interface ExtensionUiSpec {
+  /** 必填：导航里的页名（≤ 12 字）与分组。分组不写默认 \`mods\`；也可写中文（人设 / 表达 / 群聊 / 能力 / 扩展 / 系统）。 */
+  nav: { label: string; group?: string };
+  /** 扩展目录内的 \`.html\` / \`.htm\` 相对路径（不许绝对路径或 \`..\`）。 */
+  page?: string;
+  /** 默认 \`mcp\`。 */
+  runtime?: 'mcp' | 'inprocess';
+  /** \`runtime: 'inprocess'\` 时必填：入口 \`.js\` / \`.mjs\`（扩展目录内相对路径）。 */
+  entry?: string;
+  /**
+   * \`inprocess\` 的权限声明。**有没有这个字段本身就是契约**：不写 = 存量扩展，
+   * 宿主按全量旧行为跑；写了就只按声明的放行。未知权限名直接拒装。
+   */
+  permissions?: string[];
+  /** 声明式页面：与 \`page\` 二选一（都没有则安装被拒）。 */
+  view?: {
+    /** 排版形态。扩展能控制的只有「这一页长什么样」，不是执行能力。 */
+    kind: ${UI_KINDS.map((k) => `'${k}'`).join(' | ')};
+    /** 缺省用 \`nav.label\`。 */
+    title?: string;
+    /** 数据多久算「旧」（秒）；面板据此把更新时间标灰。0 = 不提示。 */
+    staleSec?: number;
+    /** 数据文件：扩展目录内的相对路径（不许绝对路径或 \`..\`）。 */
+    source: { file: string };
+    /** 最多 ${MAX_UI_FIELDS} 个；**没声明的字段一个都不会给前端**。 */
+    fields?: Array<string | {
+      /** 字母开头，只含字母数字 \`_ . -\`，最多 40 位；\`__proto__\` / \`constructor\` / \`prototype\` 是保留字。 */
+      key: string;
+      label?: string;
+      type?: 'text' | 'number' | 'url' | 'time' | 'tag' | 'image' | 'progress';
+    }>;
+  };
+  /**
+   * 设置表单：\`true\` = 显示 \`config\` 里的全部设置项；数组 = 只显示这几项；
+   * \`{ keys, title }\` = 带小标题。只是**声明**，读写仍走宿主已有的配置接口。
+   */
+  form?: boolean | string[] | { keys?: string[]; title?: string };
+  /** 页面按钮，最多 ${MAX_UI_ACTIONS} 个。点了进队列，宿主不替扩展执行。 */
+  actions?: Array<string | { id: string; label: string; confirm?: boolean }>;
+  /** 聊天内命令，最多 ${MAX_CHAT_COMMANDS} 条；只能转调已声明的 \`actions\`。 */
+  commands?: Array<{
+    name: string;
+    action: string;
+    desc: string;
+    aliases?: string[];
+    admin?: boolean;
+    ownerOnly?: boolean;
+  }>;
+}
+
 export interface ExtensionManifest {
   /** 固定 \`1\`。 */
   api?: 1;
@@ -416,6 +506,24 @@ export interface ExtensionManifest {
    * \`ROOST_EXT_SECRET_<KEY>\` 下发。
    */
   config?: Record<string, ConfigField>;
+  /**
+   * 扩展要用的权限（\`/v1\` 的 scope）。**不写 = 只有 \`memory:write\` + \`state:read\`**。
+   * 敏感项（\`say:write\` / \`proactive:write\` / \`message:write\` 等）安装时需主人二次确认；
+   * 未知项直接拒装。合法值见 \`V1Scope\`。
+   */
+  scopes?: V1Scope[];
+  /**
+   * 扩展形态。必须是字符串（写数字直接拒装）。决定它落在哪一档、能不能被继承；
+   * 认不出的值**不拒装**，由 \`ext-tier\` 按 L3 最保守处理并在安装确认里说明。
+   */
+  form?: string;
+  /**
+   * 覆写声明：要接管的内置能力名（字符串数组）。元素会去重、去空、trim
+   * （与 \`ext-tier\` 的 \`listOf\` 同一口径）；认不出的能力同样按最保守处理。
+   */
+  overrides?: string[];
+  /** 自带页面 / 运行方式。安装时按 \`normalizeUiSpec\` 校验，坏声明直接拒装。 */
+  ui?: ExtensionUiSpec;
   /** 市场元数据：本地完整性校验用。 */
   sha256?: string | null;
   size?: number;
@@ -440,38 +548,38 @@ export interface WhoAmI {
 }
 `;
 }
-
 /**
  * 写两份文档。`--check` 用 `checkDocs()`，不写盘。
  */
 export function buildDocs({ version = '' } = {}) {
-  return [
-    { name: API_DOC, text: renderApiMd({ version }) },
-    { name: DTS_DOC, text: renderDts() },
-  ];
+    return [
+        { name: API_DOC, text: renderApiMd({ version }) },
+        { name: DTS_DOC, text: renderDts() },
+    ];
 }
-
 export function writeDocs({ docsDir, version = '' } = {}) {
-  const out = [];
-  for (const d of buildDocs({ version })) {
-    const file = join(docsDir, d.name);
-    // 原子写：中断时不会留下一份半截 API.md（与 ext-patch / ext-memory-store 同一口径）。
-    writeFileAtomic(file, d.text);
-    out.push(file);
-  }
-  return out;
+    const out = [];
+    for (const d of buildDocs({ version })) {
+        const file = join(docsDir, d.name);
+        // 原子写：中断时不会留下一份半截 API.md（与 ext-patch / ext-memory-store 同一口径）。
+        writeFileAtomic(file, d.text);
+        out.push(file);
+    }
+    return out;
 }
-
 /** 返回与磁盘不一致的文件名列表；空 = 一致。 */
 export function checkDocs({ docsDir, version = '' } = {}) {
-  const bad = [];
-  for (const d of buildDocs({ version })) {
-    const file = join(docsDir, d.name);
-    let cur = '';
-    try { cur = fs.readFileSync(file, 'utf8'); } catch { /* 缺失 */ }
-    if (cur !== d.text) bad.push(d.name);
-  }
-  return bad;
+    const bad = [];
+    for (const d of buildDocs({ version })) {
+        const file = join(docsDir, d.name);
+        let cur = '';
+        try {
+            cur = fs.readFileSync(file, 'utf8');
+        }
+        catch { /* 缺失 */ }
+        if (cur !== d.text)
+            bad.push(d.name);
+    }
+    return bad;
 }
-
 export { MANIFEST_FILE, SOURCE_FILE };

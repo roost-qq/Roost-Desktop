@@ -124,7 +124,7 @@ try {
       if (w.isMaximized()) w.unmaximize()
       w.setContentSize(1120, 705)
     })
-    for (const [name, tab] of [['appearance', 'personalize'], ['upgrade', 'update']]) {
+    for (const [name, tab] of [['appearance', 'personalize'], ['automation', 'review']]) {
       await page.evaluate(route => window.__ROOST_PRODUCT_NAVIGATION_BRIDGE__.requestRoute(route),
         { section: 'settings', page: name, tab })
       const inner = page.locator('.rpp-settings-legacy .roost-scroll-body:visible').first()
@@ -165,6 +165,14 @@ try {
       assert.ok(up.main < down.main && up.inner === 0, JSON.stringify({ name, down, up }))
       evidence.settingsScroll.push({ name, before, down, up })
     }
+    await page.evaluate(() => window.__ROOST_PRODUCT_NAVIGATION_BRIDGE__.requestRoute(
+      { section: 'settings', page: 'about', tab: 'about' }))
+    const panel = page.locator('.rpp-main:visible').first()
+    await panel.getByText(/Roost Desktop/).first().waitFor()
+    await page.waitForFunction(release => document.body.innerText.includes(release), evidence.product.productRelease)
+    assert.doesNotMatch(await panel.innerText(), /下载内核|兼容内核|更新框架|内核更新|下载组件/)
+    evidence.singleRelease = true
+    await page.screenshot({ path: report + '-about.png' })
     assert.deepEqual(writes, [])
   }
   await writeFile(report + '.json', JSON.stringify(evidence, null, 2) + '\n')

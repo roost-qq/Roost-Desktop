@@ -55,7 +55,8 @@ async function probeWindowsInstallerToolchain(environment: NodeJS.ProcessEnv): P
   catch (error) {
     failures.push({ tool: 'pwsh', detail: `PowerShell 7 with Authenticode support must be available on PATH: ${error instanceof Error ? error.message : String(error)}` })
   }
-  const programFiles = environment['ProgramFiles(x86)']
+  // A copy of process.env loses the case-insensitive lookup Windows normally provides.
+  const programFiles = Object.entries(environment).find(([name]) => name.toUpperCase() === 'PROGRAMFILES(X86)')?.[1]
   const vswhere = programFiles === undefined
     ? undefined
     : join(programFiles, 'Microsoft Visual Studio/Installer/vswhere.exe')

@@ -71,16 +71,17 @@ test('接线：两条路由都注册了，且上传那条走二进制接收而�
   assert.doesNotMatch(importBody, /readBody\(req\)/, 'JSON 读取会把 zip 拼成字符串，不能用');
 
   /** 临时文件无论成败都要删，否则数据目录里攒一堆 .import-*.zip */
-  const finallyBlock = HOST.slice(atImport, atImport + 1400);
+  const finallyBlock = HOST.slice(atImport, HOST.indexOf("route('/", atImport + 1));
   assert.match(finallyBlock, /rmSync\(tmp, \{ force: true \}\)/, '上传的临时文件必须清掉');
 });
 
 test('接线：两条路都落到 stageRestore，且都带版本提示', () => {
-  const atStage = HOST.indexOf('const stageRestoreFrom = (zip) =>');
+  const atStage = HOST.indexOf('const stageRestoreFrom = async (zip) =>');
   assert.ok(atStage > 0, '没有共用的 stageRestoreFrom');
-  const seg = HOST.slice(atStage, atStage + 700);
+  const seg = HOST.slice(atStage, atStage + 900);
   assert.match(seg, /stageRestore\(\{ zip, root: dataDir\(\) \}\)/, '必须给 stageRestore 传数据目录');
   assert.match(seg, /versionGapText\(/, '版本提示不能漏');
+  assert.match(seg, /snapshotBeforeRestore\(/, '203：恢复前必须先创建 before-restore 快照');
 
   /** 两处入口都调同一个函数，别再各写一遍（定义是 `= (zip) =>`，不带括号，所以只数调用） */
   const hostRest = HOST.slice(atStage);
@@ -99,5 +100,5 @@ test('接线：面板有导入按钮、清单里有「用它恢复」、成功�
    * 以前不做面板导入，就是怕人以为「点完就恢复了」。
    * 现在有按钮，这条文案就是那个约定——去掉它等于把顾虑丢了。
    */
-  assert.match(HOST, /重启 DSH 后生效/, '成功返回必须写明重启才生效');
+  assert.match(HOST, /重启 Roost 桌面版后生效/, '成功返回必须写明重启才生效');
 });

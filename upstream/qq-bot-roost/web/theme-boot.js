@@ -16,6 +16,10 @@
 (function () {
   try {
     var root = document.documentElement;
+    // 仅桌面管理页自己收起内层导航，普通浏览器与第三方 iframe 保留原布局。
+    if (location.protocol === 'dsh-app:' && location.hostname === 'roost' && window.parent !== window) {
+      root.dataset.embedded = 'true';
+    }
     /** 四套内置配色：手挑底色，其余（含自定义）走派生 —— 用在哪都要，先声明 */
     var NATIVE = ['a', 'b', 'c', 'd', 'default'];
     var mq = window.matchMedia('(prefers-color-scheme: dark)');

@@ -28,51 +28,45 @@
  * 没人让机器人主动找人之前，不该凭空多一条消息。`wakeup.enabled` 默认
  * false，升级前后行为一模一样。
  */
-
-import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { readFileSync, existsSync } from 'node:fs';
 import { beijingParts } from './offpeak.js';
-
+import { writeJsonAtomic } from './atomic.js';
 export const WAKEUP_DEFAULTS = Object.freeze({
-  enabled: false,
-  /** 多久没互动才算「久不说话」。默认 72h，所以实际只会命中 3–7 天 / 7–30 天两个窗口；
-   *  调小到 1 就能覆盖「当天」和「1–3 天」，由主人自己决定 */
-  idleHours: 72,
-  /** 官方硬上限，不许配置放宽 */
-  windowDays: 30,
-  /** 只在白天发（北京时间） */
-  awakeFrom: 9,
-  awakeTo: 22,
+    enabled: false,
+    /** 多久没互动才算「久不说话」。默认 72h，所以实际只会命中 3–7 天 / 7–30 天两个窗口；
+     *  调小到 1 就能覆盖「当天」和「1–3 天」，由主人自己决定 */
+    idleHours: 72,
+    /** 官方硬上限，不许配置放宽 */
+    windowDays: 30,
+    /** 只在白天发（北京时间） */
+    awakeFrom: 9,
+    awakeTo: 22,
 });
-
 const DAY = 86_400_000;
-
 /** 官方四个窗口：左闭右开，单位天。30 天之外没有额度 */
 export const WAKEUP_WINDOWS = Object.freeze([
-  { id: 0, label: '当天', from: 0, to: 1 },
-  { id: 1, label: '1–3 天', from: 1, to: 3 },
-  { id: 2, label: '3–7 天', from: 3, to: 7 },
-  { id: 3, label: '7–30 天', from: 7, to: 30 },
+    { id: 0, label: '当天', from: 0, to: 1 },
+    { id: 1, label: '1–3 天', from: 1, to: 3 },
+    { id: 2, label: '3–7 天', from: 3, to: 7 },
+    { id: 3, label: '7–30 天', from: 7, to: 30 },
 ]);
-
 /**
  * 落在哪个窗口（纯函数，导出给测试）。
  *
  * @returns {{within:boolean, cycle:number, label:string, days:number, anchor:number}}
  */
 export function wakeupCycleOf(now = Date.now(), lastActiveAt = 0) {
-  const anchor = Number(lastActiveAt) || 0;
-  const days = anchor ? Math.max(0, (Number(now) - anchor) / DAY) : Infinity;
-  const hit = WAKEUP_WINDOWS.find((w) => days >= w.from && days < w.to);
-  return {
-    within: Boolean(hit),
-    cycle: hit ? hit.id : -1,
-    label: hit ? hit.label : anchor ? '超出 30 天窗口' : '还没互动过',
-    days: Number.isFinite(days) ? Number(days.toFixed(3)) : -1,
-    anchor,
-  };
+    const anchor = Number(lastActiveAt) || 0;
+    const days = anchor ? Math.max(0, (Number(now) - anchor) / DAY) : Infinity;
+    const hit = WAKEUP_WINDOWS.find((w) => days >= w.from && days < w.to);
+    return {
+        within: Boolean(hit),
+        cycle: hit ? hit.id : -1,
+        label: hit ? hit.label : anchor ? '超出 30 天窗口' : '还没互动过',
+        days: Number.isFinite(days) ? Number(days.toFixed(3)) : -1,
+        anchor,
+    };
 }
-
 /**
  * 该不该发这一条（纯函数，导出给测试）。
  *
@@ -83,69 +77,117 @@ export function wakeupCycleOf(now = Date.now(), lastActiveAt = 0) {
  * `used` 是账本行：`{ anchor, cycle, at }`。只认**同一个 anchor** 的记录；
  * anchor 变了说明用户又说话了，是新一轮 30 天窗口。
  */
-export function wakeupPlan({
-  now = Date.now(),
-  lastActiveAt = 0,
-  used = [],
-  cfg = {},
-} = {}) {
-  const c = { ...WAKEUP_DEFAULTS, ...(cfg || {}) };
-  const info = wakeupCycleOf(now, lastActiveAt);
-  const done = (why) => ({ fire: false, why, ...info, idleHours: 0 });
-  if (c.enabled !== true) return done('互动召回没开');
-  if (!info.anchor) return done('用户还没主动说过话，没有窗口');
-  if (!info.within) return done('超出官方 30 天窗口，不能发');
-  const idle = (Number(now) - info.anchor) / 3_600_000;
-  if (idle < Number(c.idleHours)) return done(`才 ${Math.round(idle)} 小时没说话，没到 ${c.idleHours} 小时`);
-  const { hour } = beijingParts(now);
-  const from = Number(c.awakeFrom), to = Number(c.awakeTo);
-  if (hour < from || hour >= to) return done(`北京时间 ${hour} 点，不在 ${from}–${to} 点`);
-  const rows = Array.isArray(used) ? used : [];
-  if (rows.some((x) => Number(x?.anchor) === info.anchor && Number(x?.cycle) === info.cycle)) {
-    return done(`「${info.label}」这一档已经召回过了（同一个窗口只发 1 条）`);
-  }
-  return { fire: true, why: `距上次互动 ${Math.round(idle)} 小时，落在「${info.label}」窗口`, ...info, idleHours: Math.round(idle) };
+export function wakeupPlan({ now = Date.now(), lastActiveAt = 0, used = [], cfg = {}, } = {}) {
+    const c = { ...WAKEUP_DEFAULTS, ...(cfg || {}) };
+    const info = wakeupCycleOf(now, lastActiveAt);
+    const done = (why) => ({ fire: false, why, ...info, idleHours: 0 });
+    if (c.enabled !== true)
+        return done('互动召回没开');
+    if (!info.anchor)
+        return done('用户还没主动说过话，没有窗口');
+    if (!info.within)
+        return done('超出官方 30 天窗口，不能发');
+    const idle = (Number(now) - info.anchor) / 3_600_000;
+    if (idle < Number(c.idleHours))
+        return done(`才 ${Math.round(idle)} 小时没说话，没到 ${c.idleHours} 小时`);
+    const { hour } = beijingParts(now);
+    const from = Number(c.awakeFrom), to = Number(c.awakeTo);
+    if (hour < from || hour >= to)
+        return done(`北京时间 ${hour} 点，不在 ${from}–${to} 点`);
+    const rows = Array.isArray(used) ? used : [];
+    if (rows.some((x) => Number(x?.anchor) === info.anchor && Number(x?.cycle) === info.cycle)) {
+        return done(`「${info.label}」这一档已经召回过了（同一个窗口只发 1 条）`);
+    }
+    return { fire: true, why: `距上次互动 ${Math.round(idle)} 小时，落在「${info.label}」窗口`, ...info, idleHours: Math.round(idle) };
 }
-
 /**
  * 账本：`<dataDir>/wakeup.json`。
  * 一行 = 某次互动（anchor）的某个窗口发过一条；最多留最近 32 行，
  * 够覆盖 8 轮互动 × 4 窗口，又不会无限涨。
  */
-export function createWakeupLedger({ file, log = () => {} } = {}) {
-  let rows = [];
-  try {
-    if (existsSync(file)) {
-      const raw = JSON.parse(readFileSync(file, 'utf8'));
-      rows = Array.isArray(raw?.rows)
-        ? raw.rows.filter((x) => x && Number(x.anchor) > 0 && Number(x.cycle) >= 0)
-        : [];
-    }
-  } catch (e) {
-    log(`互动召回账本读不出来，按空账继续：${e.message}`);
-    rows = [];
-  }
-  const save = () => {
+export function createWakeupLedger({ file, log = () => { } } = {}) {
+    let rows = [];
+    /**
+     * U15 批 B：发送前在途标记（单条）。`runWakeup` 在 `sendOut` 之前写它并落盘；
+     * 读入时若还在 → 上次崩在「平台已受理 → mark 落盘」之间，按已用结案
+     * （转成 `rows` 一行，等价 `mark(anchor, cycle)`）并清掉，不重发。
+     */
+    let pending = null;
+    let needSave = false;
     try {
-      mkdirSync(dirname(file), { recursive: true });
-      const tmp = `${file}.tmp`;
-      writeFileSync(tmp, JSON.stringify({ rows }, null, 2), 'utf8');
-      renameSync(tmp, file);
-    } catch (e) {
-      log(`互动召回账本写盘失败：${e.message}`);
+        if (existsSync(file)) {
+            const raw = JSON.parse(readFileSync(file, 'utf8'));
+            rows = Array.isArray(raw?.rows)
+                ? raw.rows.filter((x) => x && Number(x.anchor) > 0 && Number(x.cycle) >= 0)
+                : [];
+            const p = raw?.pending;
+            if (p && typeof p === 'object' && Number(p.anchor) > 0 && Number(p.cycle) >= 0 && Number(p.cycle) <= 3) {
+                const a = Number(p.anchor), c = Number(p.cycle);
+                if (!rows.some((x) => Number(x.anchor) === a && Number(x.cycle) === c)) {
+                    rows.push({ anchor: a, cycle: c, at: Number(p.at) || Date.now() });
+                    rows = rows.slice(-32);
+                }
+                pending = null;
+                needSave = true;
+                log(`互动召回发现残留 pending（窗口 ${c}），按已用结案`);
+            }
+        }
     }
-  };
-  return {
-    used: () => rows.slice(),
-    mark(anchor, cycle, extra = {}) {
-      const a = Number(anchor), c = Number(cycle);
-      if (!a || c < 0 || c > 3) return false;
-      if (rows.some((x) => Number(x.anchor) === a && Number(x.cycle) === c)) return false;
-      rows.push({ anchor: a, cycle: c, at: Date.now(), ...extra });
-      rows = rows.slice(-32);
-      save();
-      return true;
-    },
-    clear() { rows = []; save(); },
-  };
+    catch (e) {
+        log(`互动召回账本读不出来，按空账继续：${e.message}`);
+        rows = [];
+    }
+    const save = () => {
+        try {
+            const data = { rows };
+            if (pending)
+                data.pending = pending;
+            writeJsonAtomic(file, data, { indent: 2 });
+        }
+        catch (e) {
+            log(`互动召回账本写盘失败：${e.message}`);
+        }
+    };
+    if (needSave)
+        save();
+    return {
+        used: () => rows.slice(),
+        pending: () => (pending ? { ...pending } : null),
+        /**
+         * 发送前落盘在途标记：`{ anchor, cycle, at }`。崩在发送窗口时由读入端
+         * 转成 `rows` 一行结案（at-most-once）。
+         */
+        markPending({ anchor, cycle, at } = {}) {
+            const a = Number(anchor), c = Number(cycle);
+            if (!a || c < 0 || c > 3)
+                return false;
+            pending = { anchor: a, cycle: c, at: Number(at) || Date.now() };
+            save();
+            return true;
+        },
+        clearPending() {
+            if (!pending)
+                return false;
+            pending = null;
+            save();
+            return true;
+        },
+        mark(anchor, cycle, extra = {}) {
+            const a = Number(anchor), c = Number(cycle);
+            if (!a || c < 0 || c > 3)
+                return false;
+            const hadPending = pending !== null;
+            pending = null;
+            if (rows.some((x) => Number(x.anchor) === a && Number(x.cycle) === c)) {
+                if (hadPending)
+                    save();
+                return false;
+            }
+            rows.push({ anchor: a, cycle: c, at: Date.now(), ...extra });
+            rows = rows.slice(-32);
+            save();
+            return true;
+        },
+        clear() { rows = []; pending = null; save(); },
+    };
 }

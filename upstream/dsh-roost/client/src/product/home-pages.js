@@ -1,7 +1,6 @@
 import { createUi, messageOf, outcomeOf, payloadOf } from './ui.js'
 import { glyph } from './artwork.js'
 import { inspectWizardStep } from './wizard-checks.js'
-import { createUpdateNotice } from './update-notice.js'
 import { createConnectionPanels, createQqService } from './connection-panels.js'
 import { createModelPanel } from './model-panel.js'
 import { accountState } from '../../../src/desktop-status.js'
@@ -160,7 +159,7 @@ export function updateWizardProgress(progress, stepId, action, details = {}, now
           : 'saved',
     }
   } else if (action === 'checked') {
-    const checkStatus = details.checked === false ? 'failed' : 'passed'
+    const checkStatus = details.checked === false ? 'failed' : details.localOnly ? 'checked' : 'passed'
     steps[stepId] = {
       ...previous,
       status: checkStatus,
@@ -213,6 +212,82 @@ export function updateWizardProgress(progress, stepId, action, details = {}, now
     skipped,
     checkedAt,
   }
+}
+
+// Only a successful check against the current target can turn a step green.
+// Only compare configuration, never a version upgrade or a temporary disconnect.
+export async function reviewWizardStep(api, stepId, options) {
+  try {
+    const check = await inspectWizardStep(api, stepId, options)
+    const fingerprint = await wizardTargetFingerprint(check.target)
+    let equivalent = ''
+    if (stepId === 'qq' && check.transient && check.target.appId) {
+      // Existing receipts include online=true. Compare identity separately during a disconnect.
+      equivalent = await wizardTargetFingerprint({ ...check.target, online: true })
+    } else if (stepId === 'model' && check.target.profileRevision) {
+      const { profileRevision, ...legacy } = check.target
+      equivalent = await wizardTargetFingerprint(legacy)
+    }
+    return {
+      stepId, fingerprint, equivalent, passed: check.passed, transient: check.transient,
+      test: check.test, message: check.message,
+      target: ['permissions', 'environment'].includes(stepId) ? check.target : undefined,
+    }
+  } catch {
+    return { stepId, unavailable: true }
+  }
+}
+
+export async function inspectSavedSteps(api, progress, options = {}) {
+  const steps = WIZARD_STEPS.filter(({ id }) => {
+    const record = progress.steps[id]
+    return id !== 'completion' && !record.skipped && id !== options.exclude
+      && (record.check.status !== 'pending' || (record.saved && (progress.completed || id === 'model')))
+  })
+  const results = await Promise.all(steps.map(({ id }) => reviewWizardStep(api, id, options)))
+  return Object.fromEntries(results.map(result => [result.stepId, result]))
+}
+
+export function wizardRows(progress, observed, modelRejected = false) {
+  return WIZARD_STEPS.map(entry => {
+    const id = entry.id
+    const record = progress.steps[id]
+    const live = observed[id]
+    const row = (tone, status, reason) => ({ ...entry, tone, status, reason })
+    if (id === 'model' && modelRejected) return row('bad', '待处理', '模型连接测试未通过。')
+    if (record.skipped) return row('stale', '已跳过')
+    if (id === 'completion') return row('unknown', '汇总')
+    if (live?.unavailable) return row('stale', '暂不可用')
+    if (id === 'qq' && live?.transient && live.equivalent && record.check.status === 'passed'
+      && record.check.targetFingerprint && record.check.targetFingerprint !== live.equivalent) {
+      return row('warn', '需复查', '机器人账号已更换，请确认当前账号。')
+    }
+    if (live?.transient) return row('stale', id === 'qq' ? '待上线' : '待连接')
+    if (live && !live.passed) return row('bad', '待处理', live.message || '请检查当前设置。')
+    if (record.check.status === 'failed' && !(id === 'model' && live?.test === 'passed')) {
+      return row('bad', '待处理', '上次检查未通过，请重新检查。')
+    }
+    if (!record.saved) return row('unknown', '待设置')
+    if (!live) return row('unknown', record.check.status === 'pending' ? '已保存' : '检查中')
+    const changed = id !== 'environment' && record.check.targetFingerprint
+      && live.fingerprint !== record.check.targetFingerprint && live.equivalent !== record.check.targetFingerprint
+    if (changed) {
+      return row('warn', '需复查', {
+        model: '模型或凭据有变动，需确认当前设置。',
+        qq: '机器人账号已更换，请确认当前账号。',
+        directLink: '配对设置有变动，请重新检查直连。',
+        permissions: '响应或权限规则已更改，请确认当前规则。',
+      }[id])
+    }
+    if (id === 'model' && live.test !== 'passed') {
+      return row('info', '待测试', record.check.status === 'checked'
+        ? undefined : '旧记录无法确认当前模型是否可用，请测试连接。')
+    }
+    if (id === 'model' || record.check.status === 'passed') {
+      return { ...row('good', '已通过'), verified: true }
+    }
+    return row('info', '已保存')
+  })
 }
 
 function statusTone(part) {
@@ -272,6 +347,7 @@ export function modelStatusSummary(part) {
   if (!part?.stale && part?.credentials === 'missing') {
     return { tone: 'warn', label: part.provider === 'deepseek-account' ? 'DeepSeek 账号未登录' : 'DeepSeek 官方 API 缺少密钥' }
   }
+  if (!part?.stale && part?.tested === 'failed') return { tone: 'bad', label: '连接测试未通过' }
   return {
     tone: statusTone(part),
     label: part?.stale
@@ -322,7 +398,6 @@ export function createHomePages(React, uiDeps = {}) {
   const ReconnectButton = createReconnectButton(React, Button)
   const connections = createConnectionPanels(React, ui)
   const models = createModelPanel(React, ui)
-  const UpdateNotice = createUpdateNotice(React)
 
   function HomeSummaryPanel({ navigate, legacy }) {
     if (typeof legacy?.LegacyPage !== 'function') {
@@ -353,6 +428,8 @@ export function createHomePages(React, uiDeps = {}) {
 
   function HomePanel({ services, navigate, route }) {
     const [showOwnerTip, setShowOwnerTip] = React.useState(false)
+    const [reminders, setReminders] = React.useState([])
+    const scan = React.useRef(null)
     const [snapshot, setSnapshot] = React.useState({
       status: 'loading',
       value: null,
@@ -370,6 +447,9 @@ export function createHomePages(React, uiDeps = {}) {
 
     const readStatus = React.useCallback(async () => {
       const current = ++generation.current
+      scan.current?.abort()
+      const controller = new AbortController()
+      scan.current = controller
       setSnapshot((previous) => ({
         ...previous,
         status: previous.value ? 'stale-loading' : 'loading',
@@ -379,7 +459,8 @@ export function createHomePages(React, uiDeps = {}) {
         if (typeof services?.desktopStatus?.read !== 'function') {
           throw new Error('暂时无法读取桌面状态')
         }
-        const value = await services.desktopStatus.read({ key: 'home:desktop-status' })
+        let sources
+        const value = await services.desktopStatus.read({ key: 'home:desktop-status' }, input => { sources = input })
         if (current !== generation.current) return
         setSnapshot({
           status: 'ready',
@@ -387,6 +468,25 @@ export function createHomePages(React, uiDeps = {}) {
           checkedAt: Number(value?.checkedAt) || Date.now(),
           error: '',
         })
+        if (services.onboarding?.read) {
+          const signal = controller.signal
+          try {
+            const saved = payloadOf(await services.onboarding.read({ key: 'home:progress', timeoutMs: 10000, signal }))
+            if (signal.aborted) return
+            const raw = saved?.progress || saved?.onboarding
+            if (!raw?.steps) throw new Error('unavailable')
+            const progress = normalizeWizardProgress(raw)
+            const live = await inspectSavedSteps(services.api, progress, { signal, sources })
+            if (signal.aborted) return
+            const rows = wizardRows(progress, live).filter(row => row.reason)
+            if (value?.model?.tested === 'failed' && !rows.some(row => row.id === 'model')) {
+              rows.push({ id: 'model', label: '模型', reason: '上次模型连接测试未通过，请检查凭据后重试。' })
+            }
+            setReminders(rows)
+          } catch {
+            if (!signal.aborted) setReminders([{ id: 'summary', label: '配置向导', reason: '暂时无法核对配置，请稍后重新检查。' }])
+          }
+        }
       } catch (error) {
         if (current !== generation.current) return
         setSnapshot((previous) => ({
@@ -402,6 +502,7 @@ export function createHomePages(React, uiDeps = {}) {
       void readStatus()
       return () => {
         generation.current += 1
+        scan.current?.abort()
       }
     }, [readStatus])
 
@@ -457,8 +558,8 @@ export function createHomePages(React, uiDeps = {}) {
     }, [readRecentChats, services])
 
     const value = snapshot.value
-    // Refresh only QQ while the workbench is visible. Never start the service
-    // from a timer or reconnect on focus after another device took over.
+    // During startup the QQ process and subscription can become ready in
+    // either order. Keep the workbench read-only, including after takeover.
     React.useEffect(() => {
       if (!value?.qq?.configured || !services?.api?.get || typeof window === 'undefined') return
       let closed = false, pending = false
@@ -472,6 +573,20 @@ export function createHomePages(React, uiDeps = {}) {
         } catch {} finally { pending = false }
         if (closed || seq !== generation.current) return
         const status = accountState({ hasCreds: true }, result)
+        if (status.known && status.online && (!value?.service?.running || !value?.qq?.online)) {
+          void readStatus()
+          return
+        }
+        if (status.online && !value?.directLink?.connected) {
+          try {
+            const latest = payloadOf(await services.api.get('/status', { key: 'home:direct', timeoutMs: 4000 }))
+            if (closed || seq !== generation.current) return
+            if (latest?.roost?.subscribed === true) {
+              void readStatus()
+              return
+            }
+          } catch { /* A later read can confirm the subscription. */ }
+        }
         setSnapshot(prev => {
           const qq = prev.value?.qq
           if (!qq?.configured || prev.status !== 'ready') return prev
@@ -484,7 +599,7 @@ export function createHomePages(React, uiDeps = {}) {
           return { ...prev, value: { ...prev.value, qq: next } }
         })
       }
-      const timer = window.setInterval(refresh, value.qq.state === 'checking' ? 1500 : 5000)
+      const timer = window.setInterval(refresh, value.qq.state === 'checking' || (value.qq.online && !value.directLink?.connected) ? 1500 : 5000)
       window.addEventListener('focus', refresh)
       document.addEventListener('visibilitychange', refresh)
       return () => {
@@ -493,8 +608,9 @@ export function createHomePages(React, uiDeps = {}) {
         window.removeEventListener('focus', refresh)
         document.removeEventListener('visibilitychange', refresh)
         services?.requestScope?.cancel?.('home:qq')
+        services?.requestScope?.cancel?.('home:direct')
       }
-    }, [services, value?.qq?.configured, value?.qq?.state])
+    }, [services, readStatus, value?.qq?.configured, value?.qq?.state, value?.qq?.online, value?.service?.running, value?.directLink?.connected])
     const qq = value?.qq
     const reconnect = qq?.configured && !qq.quotaWaiting && (qq.stale || !qq.online)
       && (qq.state !== 'checking' || qq.retrying)
@@ -532,12 +648,16 @@ export function createHomePages(React, uiDeps = {}) {
         h(Button, { icon: 'refresh', busy: snapshot.status.includes('loading'), onClick: readStatus, title: '只读检查，不调用模型或发送消息' }, '重新检查'),
         h(Button, { variant: 'primary', trailingIcon: 'arrow', onClick: () => go('home', 'wizard') }, '配置向导')),
     },
+      reminders.length > 0 && h(Notice, { tone: 'warn', title: '以下设置需要确认' },
+        reminders.map(row => h('div', { key: row.id, className: 'rpp-row-between' },
+          h('span', null, row.reason),
+          h(Button, { trailingIcon: 'next', onClick: () => go('home', 'wizard', { scope: { repair: row.id } }) },
+            '检查' + row.label)))),
       showOwnerTip && h('aside', { className: 'rpp-owner-reminder rpp-row-between', role: 'status' },
         h('div', null, h('strong', null, '尚未绑定主人'), h('span', null, '稍后可在「连接 → 直连与主人」中设置。')),
         h('div', { className: 'rpp-actions' },
           h(Button, { variant: 'quiet', onClick: () => setShowOwnerTip(false) }, '知道了'),
           h(Button, { trailingIcon: 'next', onClick: () => go('connections', 'pairing') }, '去绑定'))),
-      h(UpdateNotice, { updates: services?.componentUpdates, navigate }),
       snapshot.error
         ? h(Notice, { tone: snapshot.status === 'stale' ? 'warn' : 'bad', title: '部分状态未读取' },
             `${snapshot.error}。暂时无法更新的项目会标记“已过期”，并继续显示上次结果；不能据此判断成功或失败。`)
@@ -567,9 +687,8 @@ export function createHomePages(React, uiDeps = {}) {
           },
             h(KeyValue, {
               rows: [
-                ['安装状态', value?.service?.installed === true ? '已安装' : value?.service?.installed === false ? '未安装' : '暂未读取'],
-                ['宿主监听', value?.service?.listening === true ? (value?.service?.port ? `端口 ${value.service.port}` : '已监听') : value?.service?.listening === false ? '未监听' : '暂未读取'],
-                ['内核版本', value?.service?.version || '暂未读取'],
+                ['内置服务', value?.service?.installed === true ? '可用' : value?.service?.installed === false ? '未找到' : '暂未读取'],
+                ['本地连接', value?.service?.listening === true ? (value?.service?.port ? `端口 ${value.service.port}` : '已监听') : value?.service?.listening === false ? '未监听' : '暂未读取'],
               ],
             })),
           h(StatusCard, {
@@ -595,7 +714,8 @@ export function createHomePages(React, uiDeps = {}) {
                 ['机器人', qq?.bots == null ? '—' : `${qq.bots} 个`],
                 ['主人', qq?.owners == null ? '—' : qq.owners > 0 ? `${qq.owners} 人` : '未绑定'],
                 ['消息', qq?.stale || !qq ? '待确认' : qq.takenOver ? '可在本机接回'
-                  : qq.online ? '发条消息试试' : qq.configured ? '等待连接' : '请先添加账号'],
+                  : qq.online ? (value?.directLink?.connected ? '可以接收消息' : '等待直连接通')
+                    : qq.configured ? (value?.service?.running === false ? '服务已停，点「重新连接」接收消息' : '等待连接') : '请先添加账号'],
               ],
             })),
           h(StatusCard, {
@@ -638,7 +758,9 @@ export function createHomePages(React, uiDeps = {}) {
                 ['思考强度', value?.model?.effort || '模型默认或暂未读取'],
                 ['凭据与调用', value?.model?.credentials === 'missing'
                   ? '请补充凭据或更换模型'
-                  : value?.model?.credentials === 'configured' ? '凭据已配置，调用需单独测试' : '需单独测试'],
+                  : value?.model?.tested === 'failed' ? '上次连接测试未通过'
+                    : value?.model?.tested === 'passed' ? '上次连接测试通过'
+                      : value?.model?.credentials === 'configured' ? '凭据已配置，调用需单独测试' : '需单独测试'],
               ],
             })),
           h(StatusCard, {
@@ -656,7 +778,9 @@ export function createHomePages(React, uiDeps = {}) {
             },
             source: value?.response?.source || 'Roost 响应配置',
             checkedAt: value?.response?.checkedAt,
-            action: h(Button, { trailingIcon: 'next', onClick: () => go('permissions', 'response') }, '查看权限'),
+            action: h(React.Fragment, null,
+              h(Button, { variant: 'quiet', onClick: () => go('settings', 'automation', { tab: 'review' }) }, '发送前审核'),
+              h(Button, { trailingIcon: 'next', onClick: () => go('permissions', 'response') }, '查看权限')),
           },
             h(KeyValue, {
               rows: [
@@ -752,6 +876,12 @@ export function createHomePages(React, uiDeps = {}) {
 
     const runGate = React.useCallback(async () => {
       const current = ++generation.current
+      const missingService = () => setState({
+        phase: 'failed',
+        tone: 'bad',
+        title: '未找到内置服务',
+        message: '请重新安装 Roost Desktop，再重新检查。',
+      })
       notifyReady(false)
       setState({
         phase: 'checking',
@@ -771,15 +901,7 @@ export function createHomePages(React, uiDeps = {}) {
           })
           return
         }
-        if (initial.kind === 'uninstalled') {
-          setState({
-            phase: 'failed',
-            tone: 'bad',
-            title: 'Roost 尚未安装',
-            message: '没有找到可运行的 Roost，因此没有自动启动。请先安装 Roost，再重新检查。',
-          })
-          return
-        }
+        if (initial.kind === 'uninstalled') return missingService()
         if (initial.kind !== 'stopped') {
           setState({
             phase: 'failed',
@@ -798,6 +920,7 @@ export function createHomePages(React, uiDeps = {}) {
         })
         const { started, readback } = await service.startAndCheck(() => current !== generation.current)
         if (current !== generation.current || readback.kind === 'cancelled') return
+        if (readback.kind === 'uninstalled') return missingService()
         if (readback.kind === 'running') {
           notifyReady(true)
           const outcome = outcomeOf(started)
@@ -819,7 +942,7 @@ export function createHomePages(React, uiDeps = {}) {
         setState({
           phase: 'failed',
           tone: 'bad',
-          title: readback.kind === 'uninstalled' ? 'Roost 尚未安装' : 'Roost 没有确认启动',
+          title: 'Roost 没有确认启动',
           message: [
             startDetail,
             readback.message || '再次确认后仍未看到服务就绪',
@@ -868,7 +991,9 @@ export function createHomePages(React, uiDeps = {}) {
           : null)
   }
 
-  function WizardPanel({ services, navigate }) {
+  function WizardPanel({ services, navigate, route }) {
+    const repair = STEP_IDS.has(route?.scope?.repair) ? route.scope.repair : null
+    const resume = React.useRef(null)
     const [progress, setProgress] = React.useState(() => emptyWizardProgress())
     const [revision, setRevision] = React.useState('')
     const [loadState, setLoadState] = React.useState('loading')
@@ -882,8 +1007,9 @@ export function createHomePages(React, uiDeps = {}) {
     const [manualDraft, setManualDraft] = React.useState(false)
     const [replaceQq, setReplaceQq] = React.useState(false)
     const [observed, setObserved] = React.useState({})
-    const [review, setReview] = React.useState(null)
+    const [testSequence, setTestSequence] = React.useState(0)
     const inspection = React.useRef(null)
+    const scan = React.useRef(null)
     const generation = React.useRef(0)
     const active = React.useRef(null)
     const initialEnvironment = React.useRef(false)
@@ -895,25 +1021,33 @@ export function createHomePages(React, uiDeps = {}) {
     const item = progress.steps[stepId]
     const locked = Boolean(busy || formBusy || loadState !== 'ready')
     const complete = stepId === 'completion'
+    const repairing = stepId === repair
     const hasDraft = () => Boolean(services.dirtyForms?.hasDirty?.())
 
     const readProgress = async (initial = false) => {
       if (active.current) return
       const id = ++generation.current
+      scan.current?.abort()
+      const controller = new AbortController()
+      scan.current = controller
       setLoadState('loading')
       setError('')
       setDiscard(null)
       try {
-        const result = await services.onboarding.read({ key: 'wizard:onboarding-read', timeoutMs: 10000 })
+        const result = await services.onboarding.read({ key: 'wizard:onboarding-read', timeoutMs: 10000, signal: controller.signal })
         if (id !== generation.current) return
         const value = payloadOf(result)
         const data = value?.progress || value?.onboarding
         if (!STEP_IDS.has(data?.currentStep) || !data.steps || typeof data.steps !== 'object'
           || Array.isArray(data.steps) || !value.revision) throw new Error('无法确认向导进度，请重新读取。')
         const next = normalizeWizardProgress(data)
+        if (repair && (initial || repairing)) {
+          resume.current = next.currentStep
+          next.currentStep = repair
+        }
         // Resume exactly where the user left off. Returning via Back must
         // never bounce the user forward again.
-        initialEnvironment.current = initial && next.currentStep === 'environment'
+        initialEnvironment.current = initial && !repair && next.currentStep === 'environment'
           && !next.steps.environment.saved && !next.steps.environment.skipped
         if (!initial && hasDraft()) next.currentStep = stepId
         setProgress(next)
@@ -921,6 +1055,13 @@ export function createHomePages(React, uiDeps = {}) {
         setObserved({})
         setBlocked(false)
         setLoadState('ready')
+        // Never let a slow opening scan replace a newer inspection or test.
+        if (next.currentStep !== 'completion') {
+          const results = await inspectSavedSteps(services.api, next, {
+            signal: controller.signal, exclude: next.currentStep,
+          })
+          if (!controller.signal.aborted) setObserved(latest => ({ ...results, ...latest }))
+        }
       } catch {
         if (id !== generation.current) return
         setLoadState('error')
@@ -932,6 +1073,7 @@ export function createHomePages(React, uiDeps = {}) {
       void readProgress(true)
       return () => {
         generation.current++
+        scan.current?.abort()
         active.current?.abort()
         active.current = null
       }
@@ -965,7 +1107,6 @@ export function createHomePages(React, uiDeps = {}) {
         setManualDraft(false)
         setReplaceQq(false)
         setQqGateReady(false)
-        setReview(null)
       }
       return true
     }
@@ -997,7 +1138,8 @@ export function createHomePages(React, uiDeps = {}) {
           }
         }
         if (operation.signal.aborted) return
-        const targetStep = WIZARD_STEPS[index]?.id || stepId
+        const returnHome = repairing && ['next', 'registered'].includes(action)
+        const targetStep = returnHome ? resume.current : WIZARD_STEPS[index]?.id || stepId
         let next = progress
         let issue = ''
         if (action === 'visit' || action === 'skip') {
@@ -1034,13 +1176,14 @@ export function createHomePages(React, uiDeps = {}) {
           if (operation.signal.aborted) return
           const fingerprint = check.target ? await wizardTargetFingerprint(check.target) : ''
           if (operation.signal.aborted) return
-          setObserved(previous => ({ ...previous, [stepId]: fingerprint }))
-          setReview({ stepId, passed: check.passed, message: check.message,
-            target: stepId === 'permissions' || stepId === 'environment' ? check.target : undefined })
+          setObserved(previous => ({ ...previous, [stepId]: {
+            stepId, fingerprint, passed: check.passed, message: check.message, test: check.test,
+            target: stepId === 'permissions' || stepId === 'environment' ? check.target : undefined,
+          } }))
           if (check.passed || savedConfiguration) next = updateWizardProgress(next, stepId, 'saved')
           else if (item.skipped) next = updateWizardProgress(next, stepId, 'reopened')
           next = updateWizardProgress(next, stepId, 'checked', {
-            checked: check.passed, targetFingerprint: fingerprint,
+            checked: check.passed, localOnly: check.test === 'untested', targetFingerprint: fingerprint,
             currentStep: check.passed ? targetStep : stepId,
           })
           if (!check.passed) issue = check.message
@@ -1051,8 +1194,7 @@ export function createHomePages(React, uiDeps = {}) {
           setOwnerTip('pending')
         }
         if (issue) setError(issue)
-        if (complete && action === 'next') {
-          void services.desktopStatus?.refresh?.({ key: 'wizard:finish' })?.catch?.(() => {})
+        if (!issue && (returnHome || (complete && action === 'next'))) {
           navigate?.({ section: 'home', page: 'dashboard' })
         }
       } catch {
@@ -1069,7 +1211,7 @@ export function createHomePages(React, uiDeps = {}) {
     }
 
     React.useEffect(() => {
-      if (loadState !== 'ready' || complete) return undefined
+      if (loadState !== 'ready') return undefined
       if (initialEnvironment.current) {
         initialEnvironment.current = false
         void run('next')
@@ -1077,47 +1219,30 @@ export function createHomePages(React, uiDeps = {}) {
       }
       // Back and side navigation inspect without writing or changing pages.
       if (stepId === 'qq' && !qqGateReady) return undefined
-      if (!item.check?.targetFingerprint && !['permissions', 'environment', 'qq'].includes(stepId)) return undefined
+      if (!complete && !item.check?.targetFingerprint && !['permissions', 'environment', 'qq', 'model'].includes(stepId)) return undefined
       const controller = new AbortController()
       inspection.current = controller
       void (async () => {
-        try {
-          const result = await inspectWizardStep(services.api, stepId, { signal: controller.signal })
-          const fingerprint = await wizardTargetFingerprint(result.target)
-          if (controller.signal.aborted || active.current) return
-          setObserved(previous => ({ ...previous, [stepId]: fingerprint }))
-          setReview({ stepId, passed: result.passed, message: result.message,
-            target: stepId === 'permissions' || stepId === 'environment' ? result.target : undefined })
-        } catch {
-          if (!controller.signal.aborted && !active.current) setReview({ stepId, unavailable: true })
-        }
+        const options = { signal: controller.signal }
+        const results = complete ? await inspectSavedSteps(services.api, progress, options)
+          : { [stepId]: await reviewWizardStep(services.api, stepId, options) }
+        if (!controller.signal.aborted && !active.current) setObserved(previous => ({ ...previous, ...results }))
       })()
       return () => controller.abort()
-    }, [loadState, stepId, qqGateReady, services])
+    }, [loadState, stepId, qqGateReady, services, testSequence])
 
-    const stepRows = WIZARD_STEPS.map((entry) => {
-      const record = progress.steps[entry.id]
-      const fingerprint = record.check?.targetFingerprint
-      const changed = fingerprint && observed[entry.id] && observed[entry.id] !== fingerprint
-      if (entry.id === 'model' && modelRejected) return { ...entry, tone: 'bad', status: '待处理' }
-      if (record.skipped) return { ...entry, tone: 'stale', status: '已跳过' }
-      if (changed) return { ...entry, tone: 'stale', status: '需复查' }
-      if (record.check?.status === 'failed') return { ...entry, tone: 'bad', status: '待处理' }
-      if (record.check?.status === 'passed' && record.saved) {
-        return { ...entry, tone: 'good', status: entry.id === 'model' ? '已配置' : '已通过', verified: true }
-      }
-      return { ...entry, tone: record.saved ? 'info' : 'unknown', status: record.saved ? '已保存' : '待设置' }
-    })
-    const currentReview = review?.stepId === stepId ? review : null
+    const stepRows = wizardRows(progress, observed, modelRejected)
+    const currentReview = observed[stepId]
+    const currentRow = stepRows[currentIndex]
     const directLinkIndex = WIZARD_STEPS.findIndex(step => step.id === 'directLink')
     const linkVerified = stepRows[directLinkIndex].verified === true
     const checkLabel = currentReview?.unavailable ? '暂时无法读取当前状态'
-      : stepRows[currentIndex].status === '需复查' ? '设置已变更，继续时会重新检查'
-        : item.check?.status === 'passed' ? (stepId === 'model' ? '配置已检查' : '检测通过')
-          : item.check?.status === 'failed' ? '检测未通过' : ''
+      : currentRow.status === '需复查' ? '设置已变更，保存时会重新检查'
+        : currentRow.verified ? (stepId === 'model' ? '上次连接测试通过' : '检测通过')
+          : currentRow.tone === 'bad' ? '检测未通过' : item.saved ? currentRow.status : ''
     const [title, description] = {
-      environment: ['检查 Roost 安装', '向导会自动检查本机内核和版本，接入 QQ 时再启动服务。'],
-      model: ['选择回复模型', '首次使用请先设置供应商。点「下一步」保存选择，只检查本机配置。'],
+      environment: ['检查 Roost 安装', '向导会自动检查内置服务，接入 QQ 时再启动。'],
+      model: ['选择回复模型', '保存时只检查本机配置。要确认 API Key 可用，请测试连接。'],
       qq: ['接入 QQ 机器人', '用手机 QQ 扫码，或填写机器人的 AppID 和 AppSecret。无需个人 QQ 密码。'],
       directLink: ['连接机器人与桌面端', '桌面端需要直连才能收到 QQ 消息。无需绑定主人，点「下一步」即可自动检查直连。'],
       permissions: ['确认响应与权限', '向导会沿用当前规则。你可以先调整哪些消息需要回复、允许使用哪些工具。'],
@@ -1132,12 +1257,13 @@ export function createHomePages(React, uiDeps = {}) {
       if (index !== currentIndex) void run('visit', index)
     }
     const buttonLabel = complete ? '完成并返回工作台'
+      : repairing ? '保存并返回工作台'
       : stepId === 'qq' && manualDraft ? '保存凭证并继续'
         : stepId === 'permissions' ? '确认规则并继续' : '下一步'
 
     return h(Page, {
       title: '配置向导',
-      description: '点「下一步」自动保存并检查，退出后可继续上次的进度。',
+      description: repairing ? '只需确认当前设置，其他步骤会保留。' : '点「下一步」自动保存并检查，退出后可继续上次的进度。',
       actions: h(Button, {
         disabled: Boolean(busy || formBusy),
         onClick: () => navigate?.({ section: 'home', page: 'dashboard' }),
@@ -1165,15 +1291,16 @@ export function createHomePages(React, uiDeps = {}) {
               },
                 stepId === 'environment' && h(KeyValue, {
                   rows: [
-                    ['检查范围', '本机 Roost 内核与安装版本'],
-                    ['安装状态', currentReview?.passed ? '已安装 ' + (currentReview.target.version || '')
-                      : busy || loadState === 'loading' ? '检查中…' : currentReview?.message || (item.saved ? '已确认安装' : '待确认')],
+                    ['检查范围', '桌面版内置服务'],
+                    ['安装状态', currentReview?.passed ? '已就绪'
+                      : busy || loadState === 'loading' ? '检查中…' : currentReview?.message || '待确认'],
                   ],
                 }),
                 stepId === 'model' && h(models.ModelSelectionPanel, {
                   services, api: services.api, requestScope: services.requestScope,
                   compact: true, wizardSaveRef: modelSaveRef, onTestingChange: changeModelTest,
                   onRejectionChange: setModelRejected,
+                  onModelTestResult: () => setTestSequence(n => n + 1),
                 }),
                 stepId === 'qq' && h(WizardQqGate, {
                   api: services.api, requestScope: services.requestScope, onReadyChange: setQqGateReady,
@@ -1197,7 +1324,7 @@ export function createHomePages(React, uiDeps = {}) {
                   verificationFailed: item.check?.status === 'failed',
                   onPairSaved: () => {
                     inspection.current?.abort()
-                    setReview(null)
+                    setObserved(previous => ({ ...previous, directLink: undefined }))
                     setError('')
                     setProgress(previous => updateWizardProgress(previous, 'directLink', 'reopened'))
                   },
@@ -1215,15 +1342,17 @@ export function createHomePages(React, uiDeps = {}) {
                   h('div', { className: 'rpp-wizard-summary' }, stepRows.slice(0, -1).map((row, index) =>
                     h('button', { key: row.id, type: 'button', disabled: locked || blocked, onClick: () => handleStep(index) },
                       h('span', null, row.label), h(Status, { tone: row.tone }, row.status), glyph(h, 'next')))),
-                  linkVerified
-                    ? h(Notice, { tone: 'info', title: '最后，发一条 QQ 消息试试' },
-                      '「已配置」只表示模型设置已保存。请在 QQ 中私聊机器人，确认它能收到消息并正常回复。')
-                    : h(Notice, { tone: 'warn', title: '还没有验证直连' },
+                  stepRows.some(row => row.reason) && h(Notice, { tone: 'warn', title: '请检查标记的设置' },
+                    stepRows.filter(row => row.reason).map(row => h('div', { key: row.id }, row.label + ' · ' + row.reason))),
+                  linkVerified && !stepRows.some(row => row.reason) &&
+                    h(Notice, { tone: 'info', title: '最后，发一条 QQ 消息试试' },
+                      '请在 QQ 中私聊机器人，确认能收到回复。标为「待测试」的模型还没有做过连接测试。'),
+                  !linkVerified && h(Notice, { tone: 'warn', title: '还没有验证直连' },
                       h('div', { className: 'rpp-stack' },
                         h('span', null, '即使机器人已在线，直连未接通时，QQ 消息也不会进入桌面会话。主人可以稍后绑定。'),
                         h('div', null, h(Button, { disabled: locked || blocked, onClick: () => handleStep(directLinkIndex) }, '返回检查直连')))))),
               !complete && !modelRejected && (item.saved || checkLabel) ? h('div', { className: 'rpp-row' },
-                item.saved && h(Status, { tone: 'good' }, '保存：已完成'),
+                item.saved && currentRow.status !== '需复查' && h(Status, { tone: 'info' }, '保存：已完成'),
                 checkLabel && h(Status, { tone: stepRows[currentIndex].tone }, checkLabel),
                 item.check?.checkedAt > 0 && h('span', { className: 'rpp-note' },
                   WIZARD_CHECK_SOURCES[stepId] + ' · ' + formatterDate(item.check.checkedAt))) : null)),
@@ -1238,7 +1367,7 @@ export function createHomePages(React, uiDeps = {}) {
           h('div', { className: 'rpp-row-between rpp-wizard-actions' },
             h(Button, { disabled: locked || blocked || currentIndex === 0, onClick: () => run('visit', currentIndex - 1) }, '上一步'),
             h('div', { className: 'rpp-actions' },
-              !complete && h(Button, { disabled: locked || blocked, variant: 'quiet', onClick: () => run('skip') },
+              !complete && !repairing && h(Button, { disabled: locked || blocked, variant: 'quiet', onClick: () => run('skip') },
                 stepId === 'directLink' ? '暂时跳过直连' : '暂时跳过'),
               h(Button, {
                 variant: 'primary', busy: Boolean(busy), trailingIcon: 'arrow',

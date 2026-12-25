@@ -57,7 +57,7 @@ async function writeSeedFixture(directory: string): Promise<void> {
   await writeFile(join(directory, 'roost-seed-manifest.json'), `${JSON.stringify({
     schemaVersion: 1,
     kind: 'roost-seed',
-    component: { version: '1.2.7' },
+    component: { version: '1.2.8' },
     seedMetadata: { path: 'roost-seed-manifest.json' },
     ownership: { managed: { files } },
   })}\n`)
@@ -148,14 +148,14 @@ describe('Roost Desktop manual-update packaging', () => {
       win: { forceCodeSigning: false },
       extraMetadata: {
         dshDesktopAppId: ROOST_DESKTOP_PRODUCT.appId,
-        roostDesktop: { productRelease: '0.3.0-beta.4', updateMode: 'manual' },
+        roostDesktop: { productRelease: '0.4.0-beta.4', updateMode: 'manual' },
       },
     })
-    expect(config.artifactName).toBe('roost-desktop-0.3.0-beta.4-${os}-${arch}-unsigned.${ext}')
+    expect(config.artifactName).toBe('roost-desktop-0.4.0-beta.4-${os}-${arch}-unsigned.${ext}')
     expect(config.electronLanguages).toEqual(['zh-CN', 'en-US'])
     expect(config.asarUnpack.join('\n')).not.toMatch(/libreoffice-kit-win32-x64/u)
     expect(config.nsis.include).toMatch(/roost-installer\.nsh$/u)
-    expect(config.extraResources).toContainEqual({ from: seedDirectory, to: 'roost-seed' })
+    expect(config.extraResources).toContainEqual({ from: seedDirectory, to: 'roost-qq' })
     expect(config.win.icon).toMatch(/roost\.ico$/u)
     expect(config.nsis.installerIcon).toBe(config.win.icon)
     expect(config.nsis.uninstallerIcon).toBe(config.win.icon)
@@ -192,7 +192,7 @@ describe('Roost Desktop manual-update packaging', () => {
     await withDirectory(async (directory) => {
       await writeSeedFixture(directory)
       await expect(validateRoostDesktopSeedDirectory(directory))
-        .resolves.toEqual({ fileCount: 5, version: '1.2.7' })
+        .resolves.toEqual({ fileCount: 5, version: '1.2.8' })
       await writeFile(join(directory, 'unlisted.txt'), 'not in the manifest\n')
       await expect(validateRoostDesktopSeedDirectory(directory))
         .rejects.toThrow('files do not match the manifest inventory')

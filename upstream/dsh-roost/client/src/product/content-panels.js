@@ -1132,7 +1132,7 @@ export function createContentPanels(React, uiDeps = {}) {
         navigate,
         legacy,
         title: '人格仓库与高级管理',
-        description: '导入、恢复或分节润色人设。',
+        description: '管理人设库、补充规则与参考图，也可以分节润色人设。',
       }))
   }
 
@@ -1890,7 +1890,7 @@ export function createContentPanels(React, uiDeps = {}) {
           onDirtyChange: setAdvancedDirty,
         },
         title: '记忆高级管理',
-        description: '查看记忆星图，批量整理、复习或归档记忆。',
+        description: '查看记忆星图，设置自动整理，或批量复习和归档记忆。',
       }))
   }
 

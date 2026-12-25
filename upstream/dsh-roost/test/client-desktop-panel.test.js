@@ -425,7 +425,7 @@ test('managed panel exposes stopped, retry, start, and invalid-URL failure state
       { openRoostSettings() {}, initialTab: 'plugins' },
     );
     const stopped = textOf(stoppedTree);
-    assert.match(stopped, /机器人核心未启动/);
+    assert.match(stopped, /机器人服务未启动/);
     assert.match(stopped, /启动机器人/);
     assert.match(stopped, /重试/);
     const startButton = find(
@@ -575,6 +575,24 @@ test('plugins mode preserves external webui credentials and fixes the hash', asy
       '_blank',
       'noopener',
     ]]);
+
+    // The integrated page gets both actions without the standalone toolbar.
+    let actions;
+    const integrated = { initialTab: 'plugins', renderPluginPage(body, next) {
+      actions = next;
+      return body;
+    } };
+    const body = await renderStable(module, react, integrated);
+    assert.doesNotMatch(textOf(body), /Roost Desktop|刷新|在浏览器打开/);
+    assert.equal(actions.authRequired, false);
+    await actions.openExternal();
+    assert.deepEqual(opened[1], opened[0]);
+    const frame = find(body, (node) => node.type === 'iframe');
+    actions.refresh();
+    const refreshed = await renderStable(module, react, integrated);
+    const newFrame = find(refreshed, (node) => node.type === 'iframe');
+    assert.notEqual(newFrame.props.key, frame.props.key);
+    assert.equal(newFrame.props.src, 'dsh-app://roost/#plugins');
   } finally {
     globalThis.fetch = realFetch;
     styleDocument.cleanup();

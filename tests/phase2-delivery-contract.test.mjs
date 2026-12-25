@@ -124,7 +124,7 @@ function assertFinalRebuildContract(sourceLock) {
   )
 }
 
-test('Phase 1 agent-loop, turn, and model compatibility bytes remain accepted', () => {
+test('integrated turn, provider handling and agent-loop match the desktop runtime pins', () => {
   const checks = evaluateFrozenPhase1(projectRoot)
 
   assert.equal(checks.length, 5)
@@ -173,13 +173,11 @@ test('candidate verifier maps the rebuilt client and key business sources', () =
   )
 
   const discovered = packagedSourceFiles(projectRoot)
+  assert.equal(discovered.some(file => /desktop-kernel|component-updates/.test(file.source)), false)
   for (const role of [
-    'desktop-module:desktop-component-updates.js',
-    'desktop-module:desktop-kernel.js',
+    'desktop-module:desktop-managed.js',
     'client-source:product/artwork.js',
-    'client-source:product/update-notice.js',
     'client-source:product/wizard-checks.js',
-    'client-source:shared/component-updates.js',
   ]) assert.ok(discovered.some(file => file.role === role), role)
   assert.ok(discovered.some(
     file => file.source === 'upstream/dsh-roost/src/desktop-onboarding.js',
@@ -230,8 +228,8 @@ test('candidate verifier maps the rebuilt client and key business sources', () =
     },
     {
       version: 2,
-      packagedSourceCount: 51,
-      clientSourceFileCount: 34,
+      packagedSourceCount: 50,
+      clientSourceFileCount: 32,
     },
   )
   assert.deepEqual(
@@ -247,6 +245,12 @@ test('candidate verifier maps the rebuilt client and key business sources', () =
     file.asar === 'dsh/node_modules/dsh-roost/client/src/product/qq-reconnect.js'))
   assert.ok(packagedSourceFiles(projectRoot).some(file =>
     file.asar === 'dsh/node_modules/dsh-roost/src/desktop-reconnect.js'))
+  assert.ok(packagedSourceFiles(projectRoot).some(file =>
+    file.asar === 'dsh/node_modules/dsh-roost/src/desktop-model-test.js'))
+  for (const name of ['desktop-resume.js', 'desktop-first-reply.js']) {
+    assert.ok(packagedSourceFiles(projectRoot).some(file =>
+      file.asar === 'dsh/node_modules/dsh-roost/src/' + name))
+  }
 
   assert.equal(
     normalizeAsarPath('\\dsh\\node_modules\\dsh-roost\\package.json'),
@@ -263,7 +267,7 @@ test('candidate verifier maps the rebuilt client and key business sources', () =
   )
   assert.match(verifier, /asar\.listPackage\(archivePath/u)
   assert.match(verifier, /resources\\\\app\.asar\.unpacked\\\\\*/u)
-  assert.match(verifier, /resources\\\\roost-seed\\\\\*/u)
+  assert.match(verifier, /resources\\\\roost-qq\\\\\*/u)
   assert.match(verifier, /source: 'installer payload'/u)
 })
 

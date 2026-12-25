@@ -17,6 +17,7 @@
 import { existsSync, readdirSync, statSync, openSync, readSync, closeSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
+import { roostProgramDirectory } from './desktop-managed.js';
 
 import { SELF_REPO, GITEE_SELF_REPO, FW_REPO, GITEE_FW_REPO } from './repo.js';
 
@@ -188,7 +189,8 @@ export function dshLogInfo(opts = {}) {
  */
 export function frameworkLogInfo(fwDir) {
   const dir = String(fwDir || '');
-  const installed = Boolean(dir) && existsSync(join(dir, 'src', 'main.js'));
+  const program = roostProgramDirectory(dir);
+  const installed = Boolean(dir && program) && existsSync(join(program, 'src', 'main.js'));
   if (!installed) {
     return { installed: false, dir, path: '', logsDir: '', exists: false };
   }

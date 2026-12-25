@@ -31,7 +31,7 @@ export function createNavigationServices({ location } = {}) {
     if (resolved.kind === 'dsh-settings') {
       const handler = adapters.openDshModelSettings ?? location?.openDshModelSettings;
       if (typeof handler !== 'function') {
-        return refused('桌面壳没有提供 openDshModelSettings，无法打开 DSH 供应商设置', {
+        return refused('暂时无法打开模型供应商设置', {
           field: 'openDshModelSettings',
         });
       }
@@ -42,7 +42,7 @@ export function createNavigationServices({ location } = {}) {
     if (resolved.route) {
       const handler = adapters.route ?? location?.route;
       if (typeof handler !== 'function') {
-        return refused('桌面壳没有提供 route(route)，无法打开产品页面', { field: 'route' });
+        return refused('暂时无法打开此页面', { field: 'route' });
       }
       return settleAdapter(handler(resolved.route), resolved, 'route', '产品页面');
     }
@@ -52,7 +52,7 @@ export function createNavigationServices({ location } = {}) {
         ?? location?.selectPanel
         ?? location?.openPanel;
       if (typeof selectPanel !== 'function') {
-        return refused('当前桌面壳没有提供面板切换方法', { field: 'selectPanel' });
+        return refused('暂时无法切换面板', { field: 'selectPanel' });
       }
       return settleAdapter(selectPanel(resolved.panelId), resolved, 'selectPanel', `面板 ${resolved.panelId}`);
     }

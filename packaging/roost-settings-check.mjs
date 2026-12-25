@@ -103,6 +103,9 @@ const result = await checkLinkUI(async ({ tap, page, panel, desktop, route, butt
     checks.push({ size, layout })
   }
   const choice = inline.locator('.roost-swatch:not(.host)').first()
+  const preview = inline.locator('.roost-appearance-bar')
+  const accept = preview.getByRole('button', { name: '应用', exact: true })
+  const cancel = preview.getByRole('button', { name: '取消', exact: true })
   for (const name of ['打开外观与个性化', '个性化']) {
     const entry = page.getByRole('button', { name, exact: true })
     await entry.evaluate(el => { el.scrollIntoView({ block: 'center' }); el.click() })
@@ -113,10 +116,17 @@ const result = await checkLinkUI(async ({ tap, page, panel, desktop, route, butt
       Math.abs(el.getBoundingClientRect().top - el.closest('.rpp-main').getBoundingClientRect().top) < 55))
     if (name === '打开外观与个性化') {
       await click(choice)
-      await inline.locator('.roost-swatch:not(.host)[aria-pressed=true]').waitFor()
+      await preview.getByText('预览中（未应用）', { exact: true }).waitFor()
+      assert.equal(await choice.getAttribute('aria-pressed'), 'true')
+      await click(accept)
+      await preview.getByText('当前外观已生效', { exact: true }).waitFor()
     } else {
       assert.equal(await choice.getAttribute('aria-pressed'), 'true')
       await click(inline.locator('.roost-swatch.host'))
+      await preview.getByText('预览中（未应用）', { exact: true }).waitFor()
+      await click(cancel)
+      await preview.getByText('当前外观已生效', { exact: true }).waitFor()
+      assert.equal(await choice.getAttribute('aria-pressed'), 'true')
     }
     await collapse()
   }
@@ -130,7 +140,7 @@ const result = await checkLinkUI(async ({ tap, page, panel, desktop, route, butt
   const home = await card.innerText()
   assert.match(home, /重新连接/)
   assert.doesNotMatch(home, /需用真实账号验证|已配置但离线/)
-  return { checks, catalog: true, index: true, preferenceRetained: true, home }
+  return { checks, catalog: true, index: true, preferenceRetained: true, previewCancelled: true, home }
 })
 if (output) await writeFile(join(output, 'report.json'), JSON.stringify(result, null, 2), { flag: 'wx' })
 console.log(JSON.stringify(result))

@@ -5,7 +5,7 @@ import { $, $$, askDialog, toast } from './dom.js';
 import { activateTab } from './nav.js';
 import { loadServices } from './pages-overview.js';
 import { saveCfgForm } from './pages-config.js';
-import { MARKET, PLUGINS, openPluginPanel, renderMarketRows, renderPluginRows } from './pages-plugins.js';
+import { MARKET, PLUGINS, loadMarket, loadPlugins, openPluginPanel, renderMarketRows, renderPluginRows, resetPluginPage } from './pages-plugins.js';
 import { escapeHtml } from './pages-people.js';
 /* ---------------- P1 · 界面优化第二批（只增不减） ---------------- */
 /*
@@ -14,18 +14,26 @@ import { escapeHtml } from './pages-people.js';
  * 不新增 CSS 变量、不动服务端。原有交互一个都不改道。
  */
 /* ---- 空态：给「暂无数据」补一个可点的下一步动作 ---- */
-export function emptyAction(label, act) {
-    return `<div class="empty-act"><button type="button" class="btn small" data-empty-act="${escapeHtml(act)}">${escapeHtml(label)}</button></div>`;
+export function emptyAction(label, act, primary = false) {
+    return `<div class="empty-act"><button type="button" class="btn${primary ? ' primary' : ' small'}" data-empty-act="${escapeHtml(act)}">${escapeHtml(label)}</button></div>`;
 }
 export const EMPTY_ACTIONS = {
     'go-send': () => {
         const el = $('#sendTarget');
         if (!el)
             return;
+        $('#sendTools').open = true;
         el.scrollIntoView({ behavior: 'smooth', block: 'center' });
         el.focus({ preventScroll: true });
     },
     'refresh-services': () => loadServices(),
+    'browse-plugins': () => {
+        const market = $('[data-plugin-subtab="market"]');
+        market.click();
+        market.focus();
+    },
+    'retry-plugins': () => loadPlugins(),
+    'retry-market': () => loadMarket({ force: true }),
     'clear-market': () => {
         const q = $('#marketSearch');
         const cat = $('#marketCat');
@@ -43,6 +51,7 @@ export const EMPTY_ACTIONS = {
             MARKET.sort = '';
         }
         renderMarketRows();
+        q?.focus();
     },
     'clear-plugins': () => {
         const q = $('#pluginSearch');
@@ -60,7 +69,9 @@ export const EMPTY_ACTIONS = {
             sort.value = '';
             PLUGINS.sort = '';
         }
+        resetPluginPage();
         renderPluginRows();
+        q?.focus();
     },
     'go-config': () => {
         activateTab('config');
@@ -220,7 +231,7 @@ export function initCommandPalette() {
         /** ① 页签 */
         for (const b of $$('.tab[data-tab], .tab-item[data-tab]')) {
             const name = b.dataset.tab;
-            if (seen.has(name))
+            if (b.hidden || seen.has(name))
                 continue;
             seen.add(name);
             out.push({
@@ -432,38 +443,6 @@ export function initColumnToggle() {
         }
     });
 }
-/* ---- 底部状态条：只做新增展示，顶栏 7 个元素一个都不搬 ---- */
-export function initStatusStrip() {
-    if ($('#statusStrip'))
-        return;
-    const strip = document.createElement('div');
-    strip.className = 'status-strip';
-    strip.id = 'statusStrip';
-    strip.innerHTML =
-        '<span>栖 Roost</span>' +
-            '<span id="ssVersion">版本 -</span>' +
-            '<span id="ssMem">内存 -</span>' +
-            '<span id="ssMsg">收发 -</span>' +
-            '<span id="ssConn">状态 -</span>';
-    document.body.appendChild(strip);
-    document.body.classList.add('has-status-strip');
-}
-export function updateStatusStrip(s) {
-    if (!s || !$('#statusStrip'))
-        return;
-    const put = (id, text) => { const el = $(id); if (el)
-        el.textContent = text; };
-    put('#ssVersion', `版本 ${s.version || '-'}`);
-    put('#ssMem', `内存 ${s.memoryMB ?? '-'} MB`);
-    put('#ssMsg', `收 ${s.counters?.recv ?? '-'} / 发 ${s.counters?.sent ?? '-'}`);
-    put('#ssConn', `状态 ${s.state === 'online' ? '在线' : s.state === 'starting' ? '连接中' : '离线'}`);
-}
-/* ---------------- P2 · 真实数据进度条 / 加载态 / 表格工具 ---------------- */
-/*
- * 仍然只增不减：新 DOM 全部动态生成，不写进 index.html；不删 id / 按钮 / 页面，
- * 不新增 CSS 变量，不动服务端。进度条一律用「本会话真实观测值」做基准，
- * 不假设官方 token 有效期或机器内存总量，避免画出编造的百分比。
- */
 /* ---- 状态卡迷你条 + 连接心跳 ---- */
 export const statusTrail = [];
 export function paintMiniBar(valueEl, ratio, kind, note) {
@@ -491,21 +470,23 @@ export function paintMiniBar(valueEl, ratio, kind, note) {
 export function renderHeartbeat() {
     let box = $('#hbBox');
     if (!box) {
-        const cards = $('#tab-overview > .cards');
-        if (!cards)
+        const side = $('#tab-overview .monitor-side');
+        if (!side)
             return;
         box = document.createElement('div');
-        box.className = 'box hb-box';
+        box.className = 'hb-box';
         box.id = 'hbBox';
         box.innerHTML =
-            '<div class="hb-head"><b>连接心跳</b>' +
-                '<span class="hint">最近 24 次状态推送 · 绿=在线 / 红=离线 / 灰=连接中或未知</span></div>' +
-                '<div class="heartbeat" id="hbTrail"></div>';
-        cards.parentNode.insertBefore(box, cards.nextSibling);
+            '<div class="hb-head"><b>连接心跳</b><span class="hint">最近 24 次</span></div>' +
+                '<div class="heartbeat" id="hbTrail" role="img"></div>';
+        side.querySelector('.kv')?.after(box);
     }
     const trail = $('#hbTrail');
     if (!trail)
         return;
+    const history = statusTrail.map(v => v === 'ok' ? '在线' : v === 'down' ? '离线' : '连接中').join('、');
+    trail.setAttribute('aria-label', history);
+    trail.title = '绿为在线，红为离线，灰为未知';
     trail.replaceChildren();
     for (let i = 0; i < 24; i++) {
         const d = document.createElement('span');
@@ -673,6 +654,7 @@ export function initTableTools() {
         const dataRows = () => [...body.querySelectorAll('tr')].filter((tr) => !tr.dataset.groupHead);
         const realRows = () => dataRows().filter((tr) => !(tr.children.length === 1 && tr.querySelector('.empty')));
         const paintCount = () => {
+            tools.hidden = foot.hidden = realRows().length === 0;
             count.textContent = `共 ${realRows().length} 行${selectable ? ` · 已选 ${selected.size}` : ''}`;
             exportBtn.disabled = !(selectable && selected.size > 0);
         };

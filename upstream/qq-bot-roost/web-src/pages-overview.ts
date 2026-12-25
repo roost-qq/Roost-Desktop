@@ -1,6 +1,6 @@
 import { desktopReady } from './desktop-ready.js';
 // 自 web/app.js 拆分（原行号 1869-2051, 2056-2131, 2135-2158, 2165-2269, 2273-2312, 2325-2392）
-// 概览、后台服务、框架版本与更新、关闭程序、暂停闸
+// 概览、后台服务、内置服务版本、关闭程序、暂停闸
 
 import { state } from './state.js';
 import { $, askDialog, confirmDialog, toast } from './dom.js';
@@ -8,9 +8,9 @@ import { api } from './api.js';
 import { loadBots, syncBotListState } from './bots.js';
 import { fmtAgo, fmtDuration, labelWithId, shortId } from './fmt.js';
 import { activateTab } from './nav.js';
-import { refreshPageTokens } from './pages-plugins.js';
+import { doctorWhenReady, refreshPageTokens } from './pages-plugins.js';
 import { escapeHtml } from './pages-people.js';
-import { emptyAction, updateMeters, updateStatusStrip } from './p1.js';
+import { emptyAction, updateMeters, statusTrail } from './p1.js';
 
 
 
@@ -52,7 +52,6 @@ export function renderHostOverview(host) {
     ? `实际监听 ${host?.host ?? '127.0.0.1'}:${host?.port ?? 0}` +
       ` · seq ${host?.seq ?? 0} · 点击查看`
     : escapeHtml(host?.error || '点击查看外接协议');
-  el.onclick = () => { location.hash = 'onebot'; };
 }
 
 
@@ -79,6 +78,24 @@ export function renderHostLive(host) {
 }
 
 
+// SSE 保持在线时复用推送状态，HTTP 只做断流兜底和周期性实例核对。
+let lastStatusAt = 0;
+let lastHttpAt = 0;
+let lastBot = '';
+let settled = false;
+let checkedBot: string | null = null;
+
+export function statusIsFresh() {
+  const now = Date.now();
+  return lastBot === state.CURRENT_BOT && now - lastStatusAt < 5000 && now - lastHttpAt < 30000;
+}
+
+export function ensureOverviewCheck() {
+  if (!$('#tab-overview.active') || checkedBot === state.CURRENT_BOT) return;
+  checkedBot = state.CURRENT_BOT;
+  doctorWhenReady({ ready: lastBot === state.CURRENT_BOT && settled });
+}
+
 export function renderStatus(s) {
   // 迟到的别的机器人的状态包，直接丢掉
   if (s && s.botId && state.CURRENT_BOT && s.botId !== state.CURRENT_BOT) return;
@@ -87,10 +104,25 @@ export function renderStatus(s) {
    * 状态包从 SSE 和轮询两条路来，统一在这里按 mock 显隐入口。
    * 当前正停在沙盒页又切回真机时退回概览，别留一个空白页。
    */
+  if (lastBot !== state.CURRENT_BOT) {
+    statusTrail.length = 0;
+    state.credPeak = state.memPeak = 0;
+    lastBot = state.CURRENT_BOT;
+    checkedBot = null;
+  }
   const isMock = Boolean(s?.mock);
+  settled = isMock || ['online', 'offline', 'error', 'stopped'].includes(s.state);
+  lastStatusAt = Date.now();
+  const count = $('#navCountProbe');
+  if (count) count.textContent = isMock ? '5' : '4';
   const sandboxBtn = $('.tab-item[data-tab="sandbox"]');
   if (sandboxBtn) sandboxBtn.hidden = !isMock;
-  if (!isMock && $('.panel.active')?.id === 'tab-sandbox') activateTab('overview');
+  const mockNew = $('#chatMockNew');
+  if (mockNew) mockNew.hidden = !isMock;
+  if (!isMock && $('.panel.active')?.id === 'tab-sandbox') {
+    activateTab('overview');
+    history.replaceState(null, '', '#overview');
+  }
   const pill = $('#connPill');
   // 以机器人实例状态为准：mock 模式下没有网关连接，但机器人是「在线」的
   const connState = s.state || (s.connected ? 'online' : 'offline');
@@ -120,11 +152,10 @@ export function renderStatus(s) {
       ? `连接失败：${connErr}（点击看详情）`
       : '点击上线';
   $('#connDot').style.background = '';
-  $('#botName').textContent = online ? s.botName || '已连接' : '未连接';
-
-  $('#c-conn').textContent = online ? '在线' : connState === 'error' ? '连接失败' : '离线';
-  // 概览卡是排查的第一站，原因就挂在这儿，不用翻日志
-  $('#c-conn').title = connErr || '';
+  $('#botName').textContent = s.botName || '';
+  const warning = $('#c-conn');
+  warning.hidden = !connErr;
+  warning.textContent = connErr ? '连接失败 · ' + connErr : '';
   /** 外接协议状态跟着同一份 5 秒 status 走，概览卡和外接页实时行一起刷 */
   renderHostOverview(s.host);
   renderHostLive(s.host);
@@ -151,7 +182,8 @@ export function renderStatus(s) {
   const dryEl = $('#c-dry');
   if (dryEl) {
     const on = Boolean(s.dry?.on);
-    dryEl.textContent = on ? `开 · ${s.dry?.recent?.length ?? 0} 条` : '关';
+    dryEl.setAttribute('aria-pressed', String(on));
+    dryEl.textContent = on ? '内置插件试运行中 · ' + (s.dry?.recent?.length ?? 0) + ' 条' : '内置插件试运行';
     dryEl.style.cursor = 'pointer';
     dryEl.onclick = async () => {
       try {
@@ -179,7 +211,7 @@ export function renderStatus(s) {
     }
   }
   $('#i-node').textContent = `${s.node} (${s.platform})`;
-  // 框架版本：status 里直接带，不用等用户点「检查更新」
+  // 显示桌面版内置的 QQ 服务版本
   if (s.version) { state.SELF_VERSION = String(s.version); $('#updCurrent').textContent = s.version; }
 
   /**
@@ -202,14 +234,16 @@ export function renderStatus(s) {
         <td>${fmtAgo(c.last)}</td>
       </tr>`).join('');
   }
-  updateStatusStrip(s);
   updateMeters(s);
 }
 
 
 export async function pollStatus() {
+  const bot = state.CURRENT_BOT;
   try {
     const d = await api('/api/status');
+    if (bot !== state.CURRENT_BOT) return false;
+    lastHttpAt = Date.now();
     /**
      * 进程重启 ⇒ 页面令牌全部重新生成、会话也全失效。
      * 已打开的插件页 iframe 手里还是旧令牌，接下来每个请求都会被判成跨站（403），
@@ -224,8 +258,10 @@ export async function pollStatus() {
     state.lastInstanceId = iid;
     renderStatus(d);
     desktopReady.note('status', true);
+    ensureOverviewCheck();
     return true;
   } catch (e) {
+    if (bot !== state.CURRENT_BOT) return false;
     $('#connText').textContent = '面板断开';
     $('#connPill').className = 'status-pill offline';
     desktopReady.note('status', false);
@@ -319,122 +355,6 @@ export async function loadServices() {
 }
 
 
-/* ---------------- 框架版本与更新 ---------------- */
-
-
-
-/** beta 订阅开关：即改即存（和发图兼容一样，纯配置、不影响连接） */
-export async function loadUpdateChannel() {
-  const box = $('#updChannelBeta');
-  if (!box) return;
-  try {
-    const cfg = await api('/api/config');
-    box.checked = cfg?.update?.channel === 'beta';
-  } catch {
-    // 读不到就按默认 stable 显示，不打断面板
-  }
-}
-
-
-$('#updChannelBeta')?.addEventListener('change', async (e) => {
-  const on = e.target.checked;
-  try {
-    await api('/api/config', {
-      method: 'PUT',
-      body: JSON.stringify({ update: { channel: on ? 'beta' : 'stable' } }),
-    });
-    // 切完渠道立刻重查一次，让用户马上看到差异
-    checkFrameworkUpdate();
-  } catch (err) {
-    e.target.checked = !on;
-    const msg = $('#updMsg');
-    if (msg) msg.textContent = '渠道切换失败：' + err.message;
-  }
-});
-
-
-export async function checkFrameworkUpdate() {
-  const btn = $('#btnCheckUpdate');
-  const msg = $('#updMsg');
-  btn.disabled = true;
-  msg.textContent = '正在检查…';
-  try {
-    const d = await api('/api/update/check');
-    $('#updCurrent').textContent = d.current || '-';
-    if (!d.ok) {
-      msg.textContent = '检查失败：' + (d.error || '未知错误');
-      // 上一次检查如果留下了「立即更新」按钮，这次失败必须收掉——
-      // 否则用户会对着一个指向未知版本的按钮点下去
-      $('#btnApplyUpdate').hidden = true;
-      state.pendingUpdate = null;
-      return;
-    }
-    if (!d.hasUpdate) {
-      /**
-       * 磁盘上已经是新版、但进程还在跑旧代码。
-       *
-       * 这时候说「已是最新」会让人以为更新没成功——明明行为还是旧的。
-       * 该做的是重启，不是再点一次「检查更新」。
-       */
-      if (d.needsRestart) {
-        msg.innerHTML =
-          `代码已更新到 <b>v${escapeHtml(d.current)}</b>，但程序还在跑更新前的版本。<br>` +
-          '<b>重启程序后新版本才会生效</b>（配置、存档、插件都不受影响）。';
-      } else {
-        msg.textContent = `已是最新版本 v${d.current}`;
-      }
-      $('#btnApplyUpdate').hidden = true;
-      state.pendingUpdate = null;
-      return;
-    }
-    state.pendingUpdate = d;
-    msg.innerHTML =
-      `发现新版本 <b>v${escapeHtml(d.latest)}</b>` +
-      (d.channel === 'beta' ? ' <span class="beta-tag">Beta</span>' : '') +
-      (d.publishedAt ? `（${escapeHtml(d.publishedAt.slice(0, 10))}）` : '') +
-      '<br>更新只替换代码目录，配置 / 存档 / 日志 / 插件都不会动。';
-    $('#btnApplyUpdate').hidden = false;
-  } catch (e) {
-    msg.textContent = '检查失败：' + e.message;
-  } finally {
-    btn.disabled = false;
-  }
-}
-
-
-$('#btnCheckUpdate').addEventListener('click', checkFrameworkUpdate);
-
-
-$('#btnApplyUpdate').addEventListener('click', async (e) => {
-  if (!state.pendingUpdate) return;
-  const ok = await confirmDialog({
-    title: `更新到 v${state.pendingUpdate.latest}`,
-    message:
-      `当前版本 <b>v${state.pendingUpdate.current}</b>，将更新到 <b>v${state.pendingUpdate.latest}</b>。<br><br>` +
-      '只替换 <code>src/ web/ test/ docs/</code> 等代码目录，' +
-      '<b>配置、存档、日志、插件都不会动</b>，更新前还会自动备份到 <code>data/backups/</code>。<br><br>' +
-      '更新完成后需要<b>手动重启程序</b>才会生效。',
-    okText: '确认更新',
-  });
-  if (!ok) return;
-
-  e.target.disabled = true;
-  const msg = $('#updMsg');
-  msg.textContent = '正在下载并替换…（可能需要几十秒）';
-  try {
-    const r = await api('/api/update/apply', { method: 'POST', body: '{}' });
-    msg.innerHTML =
-      `<b>已更新 v${escapeHtml(r.from)} → v${escapeHtml(r.to)}</b>，` +
-      `备份在 <code>${escapeHtml(r.backup || '')}</code>。<br>` +
-      '<b>请关闭程序后重新启动，新版本才会生效。</b>';
-    $('#btnApplyUpdate').hidden = true;
-  } catch (err) {
-    msg.textContent = '更新失败：' + err.message + '（代码已自动还原）';
-    e.target.disabled = false;
-  }
-});
-
-
 /* ---------------- 关闭程序 ---------------- */
 
 $('#btnShutdown')?.addEventListener('click', async () => {
@@ -444,7 +364,7 @@ $('#btnShutdown')?.addEventListener('click', async () => {
       '确定要关闭吗？\n\n' +
       '机器人会从 QQ 下线，正在进行的对话会中断。\n' +
       '存档、权限、主动消息额度都会保存，不会丢数据。\n\n' +
-      '<b>需要重新运行 node src/main.js 才能恢复。</b>',
+      '<b>重新启动桌面版即可恢复。</b>',
     okText: '关闭程序',
     danger: true,
   });
@@ -464,8 +384,7 @@ $('#btnShutdown')?.addEventListener('click', async () => {
   $('#modalTitle').textContent = '程序已关闭';
   $('#modalBody').innerHTML =
     '机器人已经停止，这个页面可以关掉了。\n\n' +
-    '要重新启动，在 <b>bot</b> 目录再运行一次 <b>node src/main.js</b>，' +
-    '或用 <b>start.bat</b>。';
+    '需要再次连接时，请重新启动桌面版。';
   $('#modalOk').hidden = true;
   $('#modalCancel').hidden = true;
   $('#modalMask').hidden = false;
@@ -500,14 +419,14 @@ export function renderGate(gate) {
   const g = gate?.global ?? {};
   const b = gate?.bot ?? {};
 
-  bg.textContent = g.paused ? '放开全局' : '全局暂停';
+  bg.textContent = g.paused ? '恢复全部' : '全部暂停';
   bg.classList.toggle('primary', Boolean(g.paused));
-  bb.textContent = b.paused ? '放开这只鸟' : '暂停这只鸟';
+  bb.textContent = b.paused ? '恢复当前机器人' : '暂停当前机器人';
   bb.classList.toggle('primary', Boolean(b.paused));
 
   const why = [];
   if (g.paused) why.push(`全局已暂停${g.reason ? `（${g.reason}）` : ''}`);
-  if (b.paused) why.push(`这只鸟已暂停${b.reason ? `（${b.reason}）` : ''}`);
+  if (b.paused) why.push(`当前机器人已暂停${b.reason ? `（${b.reason}）` : ''}`);
 
   if (why.length) {
     el.innerHTML = `<b style="color:var(--warn-text)">${escapeHtml(why.join(' · '))}</b>`;

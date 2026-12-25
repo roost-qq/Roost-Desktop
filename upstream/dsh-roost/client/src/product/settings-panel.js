@@ -1,5 +1,4 @@
 import { createUi } from './ui.js'
-import { createUpdateNotice } from './update-notice.js'
 import { createMemorySyncPanel } from './memory-sync-panel.js'
 import {
   PRODUCT_LEGACY_TAB_MAP,
@@ -11,10 +10,10 @@ const PAGE_LABELS = Object.freeze({
   appearance: '外观与个性化',
   expression: '表达与媒体',
   advanced: '高级管理与接口',
-  upgrade: '更新',
+  automation: '审核与自动化',
   'legacy-config': '完整配置',
-  backup: '备份与恢复',
-  about: '关于',
+  backup: '数据与备份',
+  about: '关于与下载',
   extensions: '扩展',
 })
 
@@ -62,8 +61,12 @@ const LEGACY_ENTRY_LABELS = Object.freeze({
   ext: '已安装',
   'ext-market': '市场',
   'ext-api': '接口',
-  account: '账号迁移',
-  update: '更新',
+  account: '账号与数据迁移',
+  review: '发送前审核',
+  commands: '指令管理',
+  'plugin-filters': '插件过滤',
+  subscriptions: '订阅中心',
+  db: '日记数据库',
   config: '设置',
   backup: '备份',
   about: '关于',
@@ -95,7 +98,6 @@ export function legacyEntriesForPage(page) {
 
 export function createSettingsPanel(React, uiDeps = {}) {
   const ui = uiDeps.Page ? uiDeps : createUi(React)
-  const UpdateNotice = createUpdateNotice(React)
   const MemorySyncPanel = createMemorySyncPanel(React, ui)
   const {
     Page,
@@ -105,11 +107,10 @@ export function createSettingsPanel(React, uiDeps = {}) {
     Notice,
     Tabs,
     Empty,
-    KeyValue,
   } = ui
   const h = React.createElement
 
-  function LoginItem({ bridge, metadata }) {
+  function LoginItem({ bridge }) {
     const [state, setState] = React.useState(bridge ? 'loading' : 'unsupported')
     const [saving, setSaving] = React.useState(false)
     const [error, setError] = React.useState('')
@@ -123,11 +124,7 @@ export function createSettingsPanel(React, uiDeps = {}) {
       writing.current = write
       if (write) setSaving(true)
       try {
-        if (!bridge) {
-          const desktop = await metadata?.read?.()
-          if (id === request.current) setState(desktop ? 'upgrade' : 'unsupported')
-          return
-        }
+        if (!bridge) { setState('unsupported'); return }
         const next = write ? await bridge.set(enabled) : await bridge.get()
         if (id !== request.current) return
         if (!['on', 'off', 'blocked', 'conflict', 'unsupported'].includes(next)) {
@@ -146,7 +143,7 @@ export function createSettingsPanel(React, uiDeps = {}) {
           setSaving(false)
         }
       }
-    }, [bridge, metadata])
+    }, [bridge])
 
     React.useEffect(() => {
       const refresh = () => void sync()
@@ -165,7 +162,6 @@ export function createSettingsPanel(React, uiDeps = {}) {
       loading: '正在读取 Windows 启动状态…',
       blocked: 'Windows 已禁用此启动项。可在「设置 → 应用 → 启动」中重新启用 Roost Desktop。',
       conflict: '检测到其他启动配置。请在 Windows「设置 → 应用 → 启动」中检查 Roost Desktop。',
-      upgrade: '请安装 0.3.0-beta.2 或更高版本的桌面版，单独更新内核无法开启此功能。',
     }
     return h('div', { className: 'rpp-surface rpp-card rpp-login-item' },
       h('div', null,
@@ -239,7 +235,8 @@ export function createSettingsPanel(React, uiDeps = {}) {
     }
     const entries = legacyEntriesForPage(page)
     const requestedTab = String(route?.tab || '')
-    const selectedEntry = entries.find((entry) => entry.tab === requestedTab) || entries[0] || null
+    const selectedEntry = entries.find(item => item.tab === requestedTab && item.subHint === route?.subHint)
+      || entries.find(item => item.tab === requestedTab) || entries[0] || null
     const openPage = (nextPage) => {
       if (nextPage === 'appearance') {
         setAppearance(true)
@@ -277,32 +274,34 @@ export function createSettingsPanel(React, uiDeps = {}) {
       const legacyTab = selectedEntry?.tab || route?.tab || (page === 'extensions' ? 'ext' : '')
       return h(Page, {
         title: PAGE_LABELS[page] || page,
-        description: '这里保留原有分类、保存行为和错误恢复方式，修改会写回 Roost 使用的同一份设置。',
+        description: selectedEntry ? legacyEntryLabel(selectedEntry) : '管理本地扩展',
         actions: h(React.Fragment, null,
           h(Button, { onClick: () => openPage('overview') }, '返回设置概览'),
           page === 'advanced'
             ? h(Button, { onClick: openModelSettings }, '打开 DSH 原始模型设置')
             : null),
       },
-        page === 'upgrade' && h(UpdateNotice, { updates: services?.componentUpdates, navigate, expanded: true }),
-        h('div', { className: 'rpp-row rpp-note' },
-          h(Status, { tone: 'info' }, `分类：${selectedEntry ? legacyEntryLabel(selectedEntry) : '扩展'}`),
-          h('span', null, '保存后会读回当前设置，失败时保留页面中的修改。')),
+        entries.length > 1 && h(Tabs, {
+          label: PAGE_LABELS[page],
+          items: entries.map(item => ({ id: item.id, label: legacyEntryLabel(item) })),
+          value: selectedEntry?.id,
+          onChange: id => navigate?.({ ...PRODUCT_LEGACY_TAB_MAP[id], scope: route?.scope }),
+        }),
         h('div', { className: 'rpp-settings-legacy' },
           h(legacy.LegacyPage, {
             tab: legacyTab,
             subHint: selectedEntry?.subHint || route?.subHint,
             embedded: true,
             navigate,
-            title: PAGE_LABELS[page] || page,
+            title: '',
           })))
     }
 
     return h(Page, {
       title: '设置',
-      description: '管理外观、表达方式、扩展、更新与备份。',
+      description: '管理外观、消息审核、扩展和本地数据。',
       actions: h(React.Fragment, null,
-        h(Button, { onClick: openModelSettings }, '打开 DSH 模型设置'),
+        h(Button, { onClick: openModelSettings }, '模型设置'),
         h(Button, {
           onClick: () => navigate?.({
             section: 'connections',
@@ -327,7 +326,7 @@ export function createSettingsPanel(React, uiDeps = {}) {
         typeof legacy?.LegacyPage === 'function'
           ? h(legacy.LegacyPage, { tab: 'personalize', embedded: true, navigate })
           : h(Notice, { tone: 'warn', title: '外观设置暂时无法加载' }, '请重新打开设置。')),
-      h(LoginItem, { bridge: services?.desktopLoginItem, metadata: services?.desktopMetadata }),
+      h(LoginItem, { bridge: services?.desktopLoginItem }),
       h(MemorySyncPanel, { api: services?.api }),
       h(Section, {
         index: '01',
@@ -354,25 +353,6 @@ export function createSettingsPanel(React, uiDeps = {}) {
       },
         h(LegacyCapabilityIndex, { navigate: target => target.page === 'appearance'
           ? revealAppearance() : navigate?.(target) })),
-      h(Section, {
-        index: '03',
-        title: '主题与桌面约定',
-        description: '产品样式跟随 DSH 浅/深主题和系统偏好。',
-      },
-        h('div', { className: 'rpp-surface rpp-card' },
-          h(KeyValue, {
-            rows: [
-              ['浅色', '跟随 DSH 主题；DSH 未指定时跟随系统'],
-              ['深色', '跟随与浅色相同的主题来源'],
-              ['文字层级', '通过字号、墨色和留白区分，不依赖粗体'],
-              ['小窗口', '1024×720 下内容独立滚动，标题与操作自动换行'],
-              ['模型供应商', '在 DSH 原始模型设置中管理供应商与凭据'],
-            ],
-          })),
-        entries.length
-          ? null
-          : h(Notice, { tone: 'info', title: '这是设置概览' },
-              '所有设置分区和原有功能入口都可从上方或能力总表进入。')),
       h('div', { className: 'rpp-footer-note' },
         '机器人设置会写回 Roost 配置。如需重新测试，请前往对应页面。'))
   }
