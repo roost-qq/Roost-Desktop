@@ -62,7 +62,7 @@ import type { ResolvedPiAiProviderProfile } from './config.ts'
 import { requestImageTarget, toPiContext } from './context.ts'
 import { resolveImageRequestBudget } from './image-policy.ts'
 import { conversationUpdates, createModels, getSupportedThinkingLevels } from './models.ts'
-import { toStreamChunks } from './stream.ts'
+import { retryAfterMs, toStreamChunks } from './stream.ts'
 import { bindThinkingToPrefix } from './prefix-binding.ts'
 import type { PrefixDigests } from './prefix-binding.ts'
 import type { PiAiRequestHeaderContext } from './types.ts'
@@ -75,6 +75,29 @@ const ANTHROPIC_TOOL_UPDATE_PLACEHOLDER: ToolSchema = {
   name: 'DeferredToolPlaceholder',
   description: 'Reserved placeholder that keeps deferred tool loading active; never call this tool.',
   parameters: { type: 'object', properties: {} },
+}
+
+/** pi-ai adapters that reject a custom fetch implementation. */
+const CUSTOM_FETCH_UNSUPPORTED_APIS: ReadonlySet<string> = new Set(['google-generative-ai', 'google-vertex'])
+
+/**
+ * Capture the provider's Retry-After header at the fetch boundary. pi-ai
+ * flattens HTTP failures to a message string, so the header is otherwise lost
+ * before the Harness classifies the failure.
+ */
+function createRetryAfterCapture(): { fetch: typeof globalThis.fetch; retryAfterMs: () => number | undefined } {
+  let captured: number | undefined
+  return {
+    fetch: async (input, init) => {
+      const response = await globalThis.fetch(input, init)
+      if (!response.ok) {
+        const delay = retryAfterMs(response.headers)
+        if (delay !== undefined) captured = delay
+      }
+      return response
+    },
+    retryAfterMs: () => captured,
+  }
 }
 
 /** One resolution's frozen view: the profiles and the collection built from them. */
@@ -441,6 +464,7 @@ export class PiAiAdapter extends LlmAdapter {
       : AbortSignal.any([options.signal, consumer.signal])
     const streamIdleTimeoutMs = profile.streamIdleTimeoutMs
     using watchdog = idleWatchdog(upstream, streamIdleTimeoutMs, 'LLM_STREAM_IDLE_TIMEOUT')
+    const retryAfter = CUSTOM_FETCH_UNSUPPORTED_APIS.has(model.api) ? undefined : createRetryAfterCapture()
 
     try {
       const containsImage = options.messages.some(message => contentHasImage(message.content))
@@ -477,8 +501,16 @@ export class PiAiAdapter extends LlmAdapter {
         ...options.sessionId === undefined ? {} : { sessionId: String(options.sessionId) },
         signal: watchdog.signal,
         headers: requestHeaders(profile.headers, options, model.baseUrl, this.config.prepareHeaders),
+        ...retryAfter === undefined ? {} : { fetch: retryAfter.fetch },
       })
-      const iterator = toStreamChunks(events, model.contextWindow, options.signal, model.id, digest)[Symbol.asyncIterator]()
+      const iterator = toStreamChunks(
+        events,
+        model.contextWindow,
+        options.signal,
+        model.id,
+        digest,
+        retryAfter?.retryAfterMs,
+      )[Symbol.asyncIterator]()
       let exhausted = false
       try {
         while (true) {

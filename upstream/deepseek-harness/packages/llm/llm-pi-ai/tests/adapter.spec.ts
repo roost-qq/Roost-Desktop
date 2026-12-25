@@ -475,6 +475,42 @@ describe('PiAiAdapter provider routing', () => {
     expect(server.paths).toEqual(['/chat/completions'])
   })
 
+  it('carries provider Retry-After from a rejected HTTP response into the finish failure', async () => {
+    const server = await mockServer([{
+      status: 429,
+      headers: { 'retry-after': '2' },
+      body: JSON.stringify({ error: { message: 'rate limited' } }),
+    }])
+    const ctx = await harness(server.url)
+    const result = await assemble(ctx, { model: 'deepseek-flash', messages: [] })
+    expect(result.finish).toMatchObject({
+      kind: 'error',
+      failure: { code: 'RATE_LIMIT', providerRetryAfterMs: 2_000 },
+    })
+    expect(server.paths).toEqual(['/chat/completions'])
+  })
+
+  it('carries Retry-After on an Anthropic-protocol route as well', async () => {
+    const server = await mockServer([{
+      status: 429,
+      headers: { 'retry-after': '3' },
+      body: JSON.stringify({ error: { type: 'rate_limit_error', message: 'rate limited' } }),
+    }])
+    vi.stubEnv('PI_TEST_KEY', 'test-key')
+    const ctx = new Context()
+    await ctx.plugin(LlmRuntime)
+    await ctx.plugin(LlmPiAi, {
+      providers: {
+        gateway: { apiKeyEnv: 'PI_TEST_KEY', api: 'anthropic-messages', baseURL: server.url, models: [{ id: 'gateway-model' }] },
+      },
+    })
+    const result = await assemble(ctx, { provider: 'gateway', model: 'gateway-model', messages: [] })
+    expect(result.finish).toMatchObject({
+      kind: 'error',
+      failure: { code: 'RATE_LIMIT', providerRetryAfterMs: 3_000 },
+    })
+  })
+
   it('classifies a gateway 500 that relays an upstream 401 as SERVER with the rendered message', async () => {
     vi.stubEnv('PI_TEST_KEY', 'test-key')
     // The Anthropic SDK renders the whole JSON body after the gateway's own status.
