@@ -61,7 +61,7 @@ function userMessage(text: string) {
 function turnEndKinds(agent: Agent): (string | undefined)[] {
   return agent.session.snapshotEvents().map(event => (
     event.type === 'turn/end' ? event.data.reason.kind : undefined
-  )).filter((kind): kind is string => kind !== undefined)
+  )).filter(kind => kind !== undefined)
 }
 
 describe('pending input after an exhausted model-request retry', () => {

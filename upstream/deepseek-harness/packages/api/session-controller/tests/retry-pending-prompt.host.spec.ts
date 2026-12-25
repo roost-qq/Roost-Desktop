@@ -2,7 +2,7 @@
 import { Context } from '@deepseek-ai/cordis'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
-import { createUserMessage, LlmError, resolveRetryPolicy } from '@deepseek-ai/dsh-llm'
+import { LlmError, resolveRetryPolicy } from '@deepseek-ai/dsh-llm'
 import type { ResolvedRetryPolicy } from '@deepseek-ai/dsh-llm'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -81,7 +81,7 @@ describe('prompt admission after an exhausted retry', () => {
     expect(userTexts(adapter, 2)).toContain('second during retry')
     expect(agent.session.snapshotEvents().map(event => (
       event.type === 'turn/end' ? event.data.reason.kind : undefined
-    )).filter((kind): kind is string => kind !== undefined)).toEqual(['error', 'completed'])
+    )).filter(kind => kind !== undefined)).toEqual(['error', 'completed'])
     expect(agent.inbox.nextTurn).toEqual([])
     expect(agent.status).toBe('idle')
   })
