@@ -288,6 +288,46 @@ test('packages are compared with the source lock instead of trusting declared pr
   assert.equal(report.status, 'blocked');
 });
 
+test('C++ discovery prefers stable and tries Insiders only after a successful empty query', async (t) => {
+  const root = await makeFixture();
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await createCompleteFixture(root);
+  const stable = commandResult('C:\\VS\\Release');
+  const insiders = commandResult('C:\\VS\\Insiders');
+  const empty = { ...commandResult(''), status: 'empty' };
+  const failed = { ...empty, status: 'failed', exitCode: 9, error: 'vswhere failed' };
+  const args = [
+    '-latest', '-products', '*', '-requires',
+    'Microsoft.VisualStudio.Component.VC.Tools.x86.x64', '-property', 'installationPath',
+  ];
+  for (const [name, first, second, selected, calls] of [
+    ['stable and Insiders', stable, insiders, stable.stdout, 1],
+    ['Insiders only', empty, insiders, insiders.stdout, 2],
+    ['no compiler', empty, empty, null, 2],
+    ['initial query failed', failed, insiders, null, 1],
+    ['Insiders query failed', empty, failed, null, 2],
+  ]) {
+    await t.test(name, async () => {
+      const queries = [];
+      const report = await runPreflight({
+        rootDir: root, platform: 'win32', arch: 'x64',
+        commandRunner: passingCommandRunner,
+        execFileRunner: async (_file, query) => {
+          queries.push(query);
+          return query.includes('-prerelease') ? second : first;
+        },
+        programFilesX86: join(root, 'fake-program-files'),
+      });
+      const cxx = report.toolchain.windowsCxx;
+      assert.deepEqual(queries, [args, [...args, '-prerelease']].slice(0, calls));
+      assert.deepEqual(cxx.arguments, queries.at(-1));
+      assert.equal(cxx.installationPath, selected);
+      assert.equal(cxx.status, selected ? 'passed' : 'blocked');
+      if (first === failed || second === failed) assert.equal(cxx.reason, failed.error);
+    });
+  }
+});
+
 test('missing vswhere blocks the report even when PATH tools match', async (t) => {
   const root = await makeFixture();
   t.after(() => rm(root, { recursive: true, force: true }));

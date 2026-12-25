@@ -14,6 +14,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
+import { findVisualStudioSync } from './visual-studio.mjs'
 
 /** Only packages with this name prefix may declare `dsh.native`. */
 const NATIVE_PACKAGE_PREFIX = '@deepseek-ai/dsh-'
@@ -149,9 +150,13 @@ function toolchainEnvironment(arch, environment) {
   const component = arch === 'arm64' ? 'Microsoft.VisualStudio.Component.VC.Tools.ARM64' : 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64'
   // Windows names are case-insensitive, but a copied environment object no longer is.
   const programFiles = Object.entries(environment).find(([name]) => name.toLowerCase() === 'programfiles(x86)')?.[1]
-  const located = programFiles === undefined ? undefined : spawnSync(join(programFiles, 'Microsoft Visual Studio', 'Installer', 'vswhere.exe'),
-    ['-latest', '-products', '*', '-requires', component, '-property', 'installationPath'], { encoding: 'utf8', env: environment, windowsHide: true })
-  const installation = located?.status === 0 ? located.stdout.trim() : ''
+  const installation = programFiles === undefined ? '' : findVisualStudioSync(component, args => {
+    const located = spawnSync(join(programFiles, 'Microsoft Visual Studio', 'Installer', 'vswhere.exe'),
+      args, { encoding: 'utf8', env: environment, windowsHide: true, timeout: 30_000 })
+    if (located.error) throw located.error
+    if (located.status !== 0) throw new Error(`desktop native build: vswhere failed (${String(located.status)})`)
+    return located.stdout
+  })
   if (installation === '') throw new Error(`desktop native build: win32-${arch} needs Visual Studio C++ build tools (${component})`)
   const vcvarsall = join(installation, 'VC', 'Auxiliary', 'Build', 'vcvarsall.bat')
   const target = vcvarsallTarget(process.arch, arch)

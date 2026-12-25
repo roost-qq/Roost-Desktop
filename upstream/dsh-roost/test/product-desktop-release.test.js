@@ -47,9 +47,9 @@ test('About reads the desktop version locally and links to official desktop rele
     reads.push(String(url))
     return Response.json({ ok: true })
   }
-  globalThis.dshDesktop = { productMetadata: async () => ({ kind: 'roost', productRelease: '0.4.0-beta.4' }) }
+  globalThis.dshDesktop = { productMetadata: async () => ({ kind: 'roost', productRelease: '0.4.0-beta.5' }) }
   render(h(SettingsPanel, { legacy, route: createProductLegacyRoute('about') }))
-  assert.ok(await screen.findByText('0.4.0-beta.4'))
+  assert.ok(await screen.findByText('0.4.0-beta.5'))
   const link = screen.getByRole('link', { name: /查看新版与安装包/ })
   assert.equal(link.href, 'https://github.com/roost-qq/Roost-Desktop/releases')
   assert.match(link.rel, /noopener/)

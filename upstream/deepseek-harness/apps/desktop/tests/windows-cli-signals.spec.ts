@@ -10,6 +10,7 @@ import { pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
 import ts from 'typescript'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { findVisualStudio } from '../scripts/visual-studio.mjs'
 
 const execute = promisify(execFile)
 const require = createRequire(import.meta.url)
@@ -25,8 +26,8 @@ describe.skipIf(process.platform !== 'win32')('Windows Electron console signals'
     const programFiles = process.env['ProgramFiles(x86)']
     if (programFiles === undefined || process.env.ComSpec === undefined) throw new Error('Windows compiler environment is unavailable')
     const vswhere = join(programFiles, 'Microsoft Visual Studio', 'Installer', 'vswhere.exe')
-    const vs = (await execute(vswhere, ['-latest', '-products', '*', '-requires',
-      'Microsoft.VisualStudio.Component.VC.Tools.x86.x64', '-property', 'installationPath'], { windowsHide: true })).stdout.trim()
+    const vs = await findVisualStudio(async args => (await execute(vswhere, args, { windowsHide: true })).stdout)
+    if (!vs) throw new Error('Windows console probe requires Visual Studio C++ Build Tools')
     const quote = (value: string) => '"' + value.replaceAll('%', '%%') + '"'
     probe = join(root, 'console-probe.exe')
     const compile = join(root, 'compile.cmd')

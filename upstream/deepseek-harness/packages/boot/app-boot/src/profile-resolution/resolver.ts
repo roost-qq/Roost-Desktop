@@ -52,7 +52,8 @@ type EsmResolve = (
  * answered below the interception layer. `interception` answers at the interception layer from the
  * entry's declaring manifest; `after` anchors Node's chain above the layer for a CommonJS subpath the
  * entry lacks. `native-after-interception` resumes Node's chain from `parent`: the interception layer for a
- * name without an entry, or the layer above it after an `interception` subpath miss.
+ * name without an entry, the layer above it after an `interception` subpath miss, or the declaring
+ * manifest of a package that must resolve from the installation.
  */
 type ResolutionRoute =
   | { readonly kind: 'interception'; readonly entry: RuntimeResolutionEntry; readonly after: string }
@@ -575,6 +576,22 @@ class ResolutionRouter {
     const memo = layer.kind === 'profile' && (cjs === undefined || cjs.cacheable)
     const name = barePackageName(request)
     if (name === undefined) return undefined
+    const target = resolution.entries.get(name)
+    if (target?.installationOnly) {
+      // The declaring manifest anchors both loaders outside any stale profile copy.
+      const state = {
+        route: { kind: 'native-after-interception' as const, parent: target.declarer },
+        packageDir: target.packageDir,
+      }
+      if (memo) requests.set(request, state)
+      return state
+    }
+    if (flavor === 'esm') {
+      const plugin = this.routeBundlePlugin(request, name, parentRoutes, resolution)
+      if (plugin !== undefined) return plugin
+      const local = this.routeLocalPackage(request, name, parentRoutes, resolution)
+      if (local !== undefined) return local
+    }
 
     if (parentRoutes.selfReferenceName === undefined || !memo) {
       parentRoutes.selfReferenceName = selfReferenceName(parent)
@@ -587,7 +604,6 @@ class ResolutionRouter {
 
     if (layer.kind === 'linked') return this.routeLinked(request, name, parent, resolution, flavor, cjs)
 
-    const target = resolution.entries.get(name)
     const candidates: string[] = []
     const localSearchPaths: string[] = []
     for (const searchPath of createRequire(parent).resolve.paths(name) as string[]) {
@@ -677,11 +693,10 @@ class ResolutionRouter {
   }
 
   private routeLocalPackage(
-    request: string, parentRoutes: ParentRoutes, resolution: CompiledResolution,
+    request: string, name: string, parentRoutes: ParentRoutes, resolution: CompiledResolution,
   ): ResolutionRouteState | undefined {
-    const name = barePackageName(request)
     const { layer } = parentRoutes
-    if (name === undefined || layer.kind !== 'profile' || !layer.active || !resolution.localPackageNames.has(name)) return undefined
+    if (layer.kind !== 'profile' || !layer.active || !resolution.localPackageNames.has(name)) return undefined
     const state = { route: { kind: 'native' as const } }
     parentRoutes.requests.set(request, state)
     return state
@@ -693,11 +708,10 @@ class ResolutionRouter {
    * another importer and keeps its own lookup.
    */
   private routeBundlePlugin(
-    request: string, parentRoutes: ParentRoutes, resolution: CompiledResolution,
+    request: string, name: string, parentRoutes: ParentRoutes, resolution: CompiledResolution,
   ): ResolutionRouteState | undefined {
-    const name = barePackageName(request)
     const { layer, parent } = parentRoutes
-    if (name === undefined || layer.kind !== 'profile' || !resolution.profile.includes(parent)) return undefined
+    if (layer.kind !== 'profile' || !resolution.profile.includes(parent)) return undefined
     const bundleDir = resolution.bundlePlugins.get(name)
     if (bundleDir === undefined) return undefined
     // The row resolves again as an import of the bundle it is bound to. The importer is the bundle's real manifest:
@@ -718,10 +732,6 @@ class ResolutionRouter {
     if (parentRoutes === false) return undefined
     const cached = parentRoutes.requests.get(request)
     if (cached !== undefined) return cached
-    const plugin = this.routeBundlePlugin(request, parentRoutes, resolution)
-    if (plugin !== undefined) return plugin
-    const local = this.routeLocalPackage(request, parentRoutes, resolution)
-    if (local !== undefined) return local
     return this.routeScoped(request, parentRoutes, resolution, 'esm')
   }
 

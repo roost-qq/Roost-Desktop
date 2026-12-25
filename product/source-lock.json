@@ -3,17 +3,11 @@
   "recordedDate": "2026-12-25",
   "qualification": "phase1-user-accepted;phase2-0.2.0-beta.1-final-artifact-verified-user-accepted-20261208;phase3-maintenance;desktop-kernel-1;phase4-user-accepted;phase5-user-accepted;lan-memory-user-accepted;persona-reconnect-accepted;standalone-desktop-preview",
   "integration": {
-    "baselineProductRelease": "0.3.0-beta.4",
-    "baselineSource": "eeef150da5af7c12a087d681bcbd406eb97d8e09",
-    "baselineInstallerSha256": "a3da97fe1564948e0939e7d867ca06edb2b4614313f07f162261ce6168204183",
-    "candidateProductRelease": "0.4.0-beta.4",
-    "candidateStatus": "final-artifact-verified-user-accepted",
-    "release": {
-      "repository": "roost-qq/Roost-Desktop",
-      "tag": "v0.4.0-beta.4",
-      "installerSha256": "fc330f4b1892ccbde556c2f883cc32976098c692d3e379b8b9aff2520415fb20",
-      "appAsarSha256": "b817283f4365ad0aab7f657823ba6df9a59083d8acc56ecaedc6a318876f4f4e"
-    },
+    "baselineProductRelease": "0.4.0-beta.4",
+    "baselineSource": "462c99c9aac65af83eca67c2f4de9b8498836921",
+    "baselineInstallerSha256": "fc330f4b1892ccbde556c2f883cc32976098c692d3e379b8b9aff2520415fb20",
+    "candidateProductRelease": "0.4.0-beta.5",
+    "candidateStatus": "validation-in-progress",
     "componentVersionsFrozen": true,
     "updateMode": "manual",
     "signingMode": "unsigned"

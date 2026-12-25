@@ -59,8 +59,11 @@ function Find-VcVarsAll {
   }
   $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
   $roots = @()
+  $canQueryPreview = $false
   if (Test-Path -LiteralPath $vswhere) {
     $roots = @(& $vswhere -all -products * -property installationPath 2>$null)
+    $canQueryPreview = $LASTEXITCODE -eq 0
+    if (-not $canQueryPreview) { $roots = @() }
   }
   $roots += @(
     'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools',
@@ -68,8 +71,18 @@ function Find-VcVarsAll {
     'C:\Program Files\Microsoft Visual Studio\2022\Community'
   )
   foreach ($root in $roots) {
+    if ([string]::IsNullOrWhiteSpace($root)) { continue }
     $candidate = Join-Path $root 'VC\Auxiliary\Build\vcvarsall.bat'
     if (Test-Path -LiteralPath $candidate) { return $candidate }
+  }
+  if ($canQueryPreview) {
+    $previewRoots = @(& $vswhere -all -products * -property installationPath -prerelease 2>$null)
+    if ($LASTEXITCODE -ne 0) { throw "vswhere failed with exit code $LASTEXITCODE." }
+    foreach ($root in $previewRoots) {
+      if ([string]::IsNullOrWhiteSpace($root)) { continue }
+      $candidate = Join-Path $root 'VC\Auxiliary\Build\vcvarsall.bat'
+      if (Test-Path -LiteralPath $candidate) { return $candidate }
+    }
   }
   throw 'vcvarsall.bat not found; pass -VcVarsAll with the Visual Studio developer environment script.'
 }

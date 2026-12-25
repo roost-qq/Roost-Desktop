@@ -4,7 +4,7 @@ export interface RoostDesktopProduct {
   readonly appId: 'com.roost.desktop'
   readonly productName: 'Roost Desktop'
   /** Product release independent of the upstream DSH source version. */
-  readonly productRelease: '0.4.0-beta.4'
+  readonly productRelease: '0.4.0-beta.5'
   readonly updateMode: 'manual'
 }
 
@@ -13,7 +13,7 @@ export const ROOST_DESKTOP_PRODUCT: RoostDesktopProduct
 
 /** Runtime metadata contract consumed by the Roost Desktop main process. */
 export const ROOST_DESKTOP_METADATA: Readonly<{
-  productRelease: '0.4.0-beta.4'
+  productRelease: '0.4.0-beta.5'
   updateMode: 'manual'
 }>
 

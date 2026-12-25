@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 
+import { findVisualStudio } from './visual-studio.mjs'
 import { scrubWindowsSigningEnvironment } from './windows-sign.mjs'
 
 const run = promisify(execFile)
@@ -65,10 +66,9 @@ async function probeWindowsInstallerToolchain(environment: NodeJS.ProcessEnv): P
   }
   else {
     try {
-      const located = await run(vswhere, ['-latest', '-products', '*',
-        '-requires', 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64', '-property', 'installationPath'],
-      { windowsHide: true, timeout: 30_000 })
-      if (located.stdout.trim() === '') {
+      const located = await findVisualStudio(async args =>
+        (await run(vswhere, args, { windowsHide: true, timeout: 30_000 })).stdout)
+      if (located === '') {
         failures.push({ tool: 'vswhere', detail: 'Visual Studio C++ build tools are not installed, so the installer helper cannot compile' })
       }
     }

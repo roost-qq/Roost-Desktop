@@ -258,6 +258,7 @@ describe('manifest round-trip', () => {
 
 describe('resolveBundleDir', () => {
   it('always loads Roost from the installation even with a stale override', () => {
+    onTestFinished(() => { vi.unstubAllEnvs() })
     const anchor = stageInstallation({ 'dsh-roost': { patch: '[]\n' } })
     vi.stubEnv('ROOST_DESKTOP_MANAGED', '1')
     vi.stubEnv('ROOST_DESKTOP_KERNEL_ROOT', tmp())

@@ -126,6 +126,74 @@ function withoutSelection(resolution: RuntimeResolution): RuntimeResolution {
   return { profilesDir, profileDir, localPackageNames, entries, linkedRoots }
 }
 
+describe('integrated Roost Desktop package', () => {
+  const name = 'dsh-roost'
+  const manifest = {
+    exports: { '.': { import: './index.js', require: './index.cjs' }, './client': './feature.js' },
+    dsh: { bundle: { patch: './cordis.patch.yml' } },
+  }
+
+  afterEach(() => { vi.unstubAllEnvs() })
+
+  it.each(['undeclared', 'file', 'link', 'incomplete', 'unmanaged'])('selects the Host and Client together (%s)', async kind => {
+    const managed = kind !== 'unmanaged'
+    vi.stubEnv('ROOST_DESKTOP_MANAGED', managed ? '1' : undefined)
+    const w = world()
+    pkg(w.installDir, 'desktop-runtime', 1, { dependencies: { [name]: '*', storage: '*' } })
+    const bundled = join(w.installDir, 'node_modules', name)
+    pkg(bundled, name, 1, manifest)
+    file(join(bundled, 'cordis.patch.yml'), '- insert:\n  - id: roost\n    name: dsh-roost\n')
+    const dir = join(w.root, 'profiles', 'desktop')
+    const local = join(dir, 'node_modules', name)
+    const storage = join(dir, 'node_modules', 'storage')
+    pkg(storage, 'storage', 2)
+    const declared = kind === 'file' || kind === 'link'
+    file(join(dir, 'package.json'), JSON.stringify({
+      name: 'dsh-profile-desktop',
+      dependencies: { storage: '*', ...declared ? { [name]: `${kind}:../../legacy` } : {} },
+      dsh: { profile: { bundles: [name] } },
+    }))
+    if (kind === 'link') {
+      const legacy = join(w.root, 'legacy')
+      pkg(legacy, name, 2, manifest)
+      link(legacy, local)
+    } else if (kind === 'incomplete') {
+      file(join(local, 'package.json'), '{')
+    } else {
+      pkg(local, name, 2, manifest)
+    }
+    const saved = readFileSync(join(local, 'package.json'), 'utf8')
+    const profile = loadProfileDirectory('desktop', dir, w.installAnchor)
+    expect(profile.layers[0]?.packageDir).toBe(bundled)
+    const resolution = await createRuntimeResolution({ installAnchor: w.installAnchor, profile, home: w.root })
+    expect(resolution.localPackageNames).toEqual(['storage'])
+    expect(resolution.linkedRoots).toEqual([])
+    const registration = install(resolution)
+    const tree = pathToFileURL(dir).href + '/'
+    const selected = managed ? bundled : local
+    expect(registration.packageDir(name, tree)).toBe(selected)
+    expect(registration.packageDir('dsh-roost/client', tree)).toBe(selected)
+    expect(fileURLToPath(resolveFrom(name, tree))).toBe(join(selected, 'index.js'))
+    expect(fileURLToPath(resolveFrom('dsh-roost/client', tree))).toBe(join(selected, 'feature.js'))
+    expect(createRequire(tree).resolve(name)).toBe(join(selected, 'index.cjs'))
+    expect(createRequire(tree).resolve('dsh-roost/client')).toBe(join(selected, 'feature.js'))
+    expect(fileURLToPath(resolveFrom('storage', tree))).toBe(join(storage, 'index.js'))
+    expect(readFileSync(join(local, 'package.json'), 'utf8')).toBe(saved)
+  })
+
+  it('rejects a missing integrated package even when a profile copy is available', async () => {
+    vi.stubEnv('ROOST_DESKTOP_MANAGED', '1')
+    const w = world()
+    const local = join(w.profileDir, 'node_modules', name)
+    pkg(local, name, 2, manifest)
+    file(join(local, 'cordis.patch.yml'), '[]\n')
+    file(join(w.profileDir, 'package.json'), JSON.stringify({ dsh: { profile: { bundles: [name] } } }))
+    const profile = loadProfileDirectory('desktop', w.profileDir, w.installAnchor)
+    expect(profile.skippedBundles[0]?.reason).toContain('cannot resolve profile bundle')
+    await expect(w.compute([])).rejects.toThrow('missing dsh-roost')
+  })
+})
+
 describe('binding bundle plugins', () => {
   const insert = (...rows: object[]): PatchOptions[] => [{ insert: rows }] as PatchOptions[]
   // Every case reads its patches from a profile bundle that declares `plain`, `@scope/pkg`, `inner`, and `absent` as

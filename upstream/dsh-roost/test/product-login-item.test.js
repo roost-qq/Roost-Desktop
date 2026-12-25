@@ -98,7 +98,7 @@ test('missing or unsupported login item service hides the startup switch', async
   const dev = await open({ get: async () => 'unsupported' })
   assert.equal(status(), undefined)
   dev.unmount()
-  await open(undefined, { productRelease: '0.4.0-beta.4' })
+  await open(undefined, { productRelease: '0.4.0-beta.5' })
   assert.equal(status(), undefined)
   assert.equal(toggle(), null)
 })

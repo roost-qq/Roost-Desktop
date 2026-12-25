@@ -1,0 +1,10 @@
+{
+  "repository": "roost-qq/Roost-Desktop",
+  "tag": "v0.4.0-beta.5",
+  "status": "final-artifact-verified",
+  "sourceLockSha256": "956299f428f1c8794f4d6a90a16ab4c4163e5cbef5e5648e29e66a9886ca7f72",
+  "installer": "roost-desktop-0.4.0-beta.5-win-x64-unsigned.exe",
+  "installerSizeBytes": 264817386,
+  "installerSha256": "9040a6da06357201ce1035595abbef206631a69345e773d38cba5523871c0c09",
+  "appAsarSha256": "9c092d1de2ee4b4e7c31e4ec7e41bbc17e047d5b1b96f6381b94b2b108a58936"
+}

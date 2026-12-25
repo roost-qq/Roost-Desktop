@@ -1159,12 +1159,15 @@ export async function runPreflight(options = {}) {
       reason: 'vswhere.exe was not found at the standard Visual Studio Installer path.',
     };
   } else {
-    const result = await execFileRunner(vswherePath, vswhereArguments, {
-      cwd: rootDir,
-      env: options.env ?? process.env,
-      timeoutMs: options.commandTimeoutMs ?? 10_000,
-    });
-    const installationPath = result.stdout
+    let args = vswhereArguments;
+    let result = await execFileRunner(vswherePath, args, commandOptions);
+    // -prerelease also includes stable installations. Prefer stable even if Insiders is newer.
+    if (result.exitCode === 0 && (result.status === 'empty' || result.status === 'passed') &&
+        !result.stdout?.trim() && !result.error && !result.timedOut) {
+      args = [...vswhereArguments, '-prerelease'];
+      result = await execFileRunner(vswherePath, args, commandOptions);
+    }
+    const installationPath = result.status === 'passed' && result.stdout
       ? result.stdout.split(/\r?\n/).map((line) => line.trim()).find(Boolean) ?? null
       : null;
     windowsCxx = {
@@ -1172,7 +1175,7 @@ export async function runPreflight(options = {}) {
       available: true,
       vswherePath,
       installationPath,
-      arguments: vswhereArguments,
+      arguments: args,
       exitCode: result.exitCode,
       reason:
         result.status === 'passed' && installationPath

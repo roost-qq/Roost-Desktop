@@ -16,8 +16,9 @@
  * Module resolution is two-anchor by construction: a bundle name resolves
  * first from the dsh installation (the launcher's own package), then from the
  * profile directory. Pnpm-managed entries in the profile's `node_modules`
- * resolve first. The runtime resolution supplies packages carried by the
- * installation and selected bundles to Node's ESM and CommonJS resolvers.
+ * resolve first except for the integrated Roost Desktop package. The runtime
+ * resolution supplies packages carried by the installation and selected
+ * bundles to Node's ESM and CommonJS resolvers.
  * @module @deepseek-ai/dsh-app-boot/profile
  */
 
@@ -141,6 +142,8 @@ export interface RuntimeResolutionEntry {
   readonly declarer: string
   /** Whether every profile or only the active profile receives this entry. */
   readonly scope: 'installation' | 'profile'
+  /** Bind the package and its subpaths to the installation before checking profile or bundle overrides. */
+  readonly installationOnly?: true
 }
 
 /** The bundle that the rows of one plugin package name are bound to. */
@@ -286,7 +289,7 @@ function symlinksUnder(modules: string): string[] {
  * Active profile `node_modules` entries linked outside the shared profiles tree and the active profile.
  * Missing targets and files are not linked roots; invalid link chains retain Node's diagnostic.
  */
-function linkedProfileRoots(profile: Profile, profilesDir: string): LinkedRoot[] {
+function linkedProfileRoots(profile: Profile, profilesDir: string, integrated: string | undefined): LinkedRoot[] {
   const modules = join(profile.dir, 'node_modules')
   const links = symlinksUnder(modules)
   if (links.length === 0) return []
@@ -301,6 +304,8 @@ function linkedProfileRoots(profile: Profile, profilesDir: string): LinkedRoot[]
   const excludedTrees = [tree, realModuleDirectory(profile.dir) + sep]
   const roots: LinkedRoot[] = []
   for (const linkPath of links) {
+    const name = relative(modules, linkPath).split(sep).join('/')
+    if (name === integrated) continue
     let realPath: string
     try {
       realPath = realModuleDirectory(linkPath)
@@ -311,7 +316,7 @@ function linkedProfileRoots(profile: Profile, profilesDir: string): LinkedRoot[]
     }
     if (excludedTrees.some(prefix => realPath + sep === prefix || realPath.startsWith(prefix))
       || !statSync(realPath).isDirectory()) continue
-    roots.push({ name: relative(modules, linkPath).split(sep).join('/'), realPath })
+    roots.push({ name, realPath })
   }
   return roots.sort((left, right) => left.name.localeCompare(right.name))
 }
@@ -341,6 +346,11 @@ function readPackageManifest(anchor: string): ProfileManifest {
 function profileDependencyNames(manifest: ProfileManifest): string[] {
   return [...Object.keys(manifest.dependencies ?? {}), ...Object.keys(manifest.peerDependencies ?? {}),
     ...Object.keys(manifest.optionalDependencies ?? {})]
+}
+
+/** The managed Desktop ships the Roost bundle, Host and Client together. */
+function installationOnlyPackage(): string | undefined {
+  return process.env.ROOST_DESKTOP_MANAGED === '1' ? 'dsh-roost' : undefined
 }
 
 /** Resolve the installation packages that the runtime resolver supplies to every profile. */
@@ -411,6 +421,7 @@ export interface RuntimeResolutionOptions {
  * Compute the runtime resolution without writing module-resolution files.
  * @param options - installation anchor, optional loaded profile, and Harness home.
  * @returns the complete immutable runtime resolution.
+ * @throws if a managed Roost Desktop installation lacks its integrated package.
  */
 export async function createRuntimeResolution(
   options: RuntimeResolutionOptions,
@@ -421,13 +432,17 @@ export async function createRuntimeResolution(
   const { packageNames, packageDirs, declarers, versions } = collectInstallationScopePackages(
     installAnchor, new Set(profile?.skippedBundles.map(skipped => skipped.packageName)),
   )
+  const integrated = installationOnlyPackage()
+  if (integrated !== undefined && !packageNames.has(integrated)) {
+    throw new Error(`Roost Desktop is missing ${integrated}. Reinstall Roost Desktop to restore the integrated package.`)
+  }
   const profileDeclarers = new Map<string, string>()
   const profileVersions = new Map<string, string | undefined>()
-  const localPackageNames = profile === undefined ? [] : installedProfilePackageNames(profile, manifest)
+  const localPackageNames = profile === undefined ? [] : installedProfilePackageNames(profile, manifest, integrated)
   const profilePackages: ReadonlyMap<string, string> = profile === undefined
     ? new Map<string, string>()
     : collectProfileScopePackages(profile, packageNames, profileDeclarers, profileVersions)
-  const linkedRoots = profile === undefined ? [] : linkedProfileRoots(profile, profilesDir)
+  const linkedRoots = profile === undefined ? [] : linkedProfileRoots(profile, profilesDir, integrated)
   const bundlePlugins = profile === undefined ? { plugins: [], warnings: [] } : mergeBundlePlugins(profile)
   // The Promise return type is the pre-stable API; construction has no asynchronous step.
   return await Promise.resolve(new ProfileRuntimeResolution({ installAnchor, profileDir: profile?.dir, home }, {
@@ -439,6 +454,7 @@ export async function createRuntimeResolution(
       ...[...packageDirs].map(([name, packageDir]) => Object.freeze({
         name, packageDir, version: versions.get(name),
         declarer: declarers.get(name) as string, scope: 'installation' as const,
+        ...name === integrated ? { installationOnly: true as const } : {},
       })),
       ...[...profilePackages].map(([name, packageDir]) => Object.freeze({
         name, packageDir, version: profileVersions.get(name),
@@ -580,10 +596,12 @@ function readOptionalProfileManifest(profile: Profile | undefined): ProfileManif
 }
 
 /** Return installed direct dependencies that Node resolves before profile fallback. */
-function installedProfilePackageNames(profile: Profile, manifest: ProfileManifest | undefined): string[] {
+function installedProfilePackageNames(
+  profile: Profile, manifest: ProfileManifest | undefined, integrated: string | undefined,
+): string[] {
   if (manifest === undefined) return []
   return profileDependencyNames(manifest)
-    .filter(name => existsSync(join(profile.dir, 'node_modules', name, 'package.json')))
+    .filter(name => name !== integrated && existsSync(join(profile.dir, 'node_modules', name, 'package.json')))
 }
 
 /** Collect the first resolvable package directory for each dependency name. */
@@ -743,6 +761,7 @@ function packageDirFromAnchor(anchor: string, packageName: string): string | und
  * profile directory. The installation-first order is the contract that
  * `@deepseek-ai/dsh-base` (and every other in-box bundle) always comes from
  * the same installation as the running dsh, never from a profile-local copy.
+ * Managed Roost Desktop never falls back to a profile copy of its integrated bundle.
  * Resolution does not require the package to export `./package.json`.
  * @param binName - the diagnostic prefix on the thrown error.
  * @param packageName - the bundle's package name from `dsh.profile.bundles`.
@@ -753,7 +772,8 @@ function packageDirFromAnchor(anchor: string, packageName: string): string | und
 export function resolveBundleDir(
   binName: string, packageName: string, installAnchor: string, profileDir: string,
 ): string {
-  for (const anchor of [installAnchor, join(profileDir, 'package.json')]) {
+  const anchors = packageName === installationOnlyPackage() ? [installAnchor] : [installAnchor, join(profileDir, 'package.json')]
+  for (const anchor of anchors) {
     const dir = packageDirFromAnchor(anchor, packageName)
     if (dir !== undefined) return dir
   }

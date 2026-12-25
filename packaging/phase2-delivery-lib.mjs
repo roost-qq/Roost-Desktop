@@ -24,11 +24,11 @@ export const DESKTOP_RUNTIME_FILES = Object.freeze([
   }),
   Object.freeze({
     source: 'upstream/deepseek-harness/packages/core/agent-loop/src/agent.ts',
-    expectedSha256: '81340e5028713d72afdec06c61a1bd70cf51cf809f91efa04e80ea4574abf3d6',
+    expectedSha256: '5929aa7cb62a96115cb8588965f07c4422c8491f8d4648a24b1f3bbf81f24867',
   }),
   Object.freeze({
     source: 'upstream/deepseek-harness/packages/core/agent-loop/lib/index.js',
-    expectedSha256: '0348ade485fa8b2f49de1b065ddab12da84d111809e7ce732114fe226bc32706',
+    expectedSha256: 'd9ddd9a8abe78dd46bc40380431d5a34bd73a012d201d950fa8c91ec7bd64aab',
   }),
 ])
 

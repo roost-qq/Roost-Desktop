@@ -2,6 +2,14 @@
 
 Roost Desktop 是 Windows x64 桌面整合版。可以在一个窗口里接入模型和 QQ 机器人，管理工作区、会话、人格、记忆、权限和插件。
 
+## 0.4.0-beta.5 · 修复覆盖升级后加载旧组件的问题
+
+- 曾在面板单独安装过 `dsh-roost` 的用户，覆盖升级后可能仍在使用旧版组件，或看到「QQ 服务未安装」。本版固定使用安装包中的 Roost 1.5.0 和 QQ 服务 1.2.8。保留用户目录中的文件和其他插件。
+- 修复模型请求重试耗尽后，排队的下一条输入可能一直等待的问题。
+- Windows 构建优先选择带 C++ 工具的正式版 Visual Studio。没有匹配的正式版时，再查找 Preview 或 Insiders。
+
+**从 0.3 或更早版本升级**时，即使旧面板显示「内核已是最新」，仍需[下载完整 Windows 安装包](https://github.com/roost-qq/Roost-Desktop/releases/download/v0.4.0-beta.5/roost-desktop-0.4.0-beta.5-win-x64-unsigned.exe)。请先备份重要数据，从托盘退出旧版，再沿用原安装位置。无需删除用户目录或单独安装 `dsh-roost`。旧版的独立内核通道已停止更新。
+
 ## 0.4.0-beta.4 · 整版更新
 
 - 桌面版正常退出时记录当前 QQ 账号是否在线。下次启动会恢复同一台电脑上次在线的已配对机器人。手动停止、被手机接管、换号或无法确认状态时保持离线。旧版没有退出记录，首次升级可能需要在工作台点一次「重新连接」。
@@ -23,7 +31,7 @@ Roost Desktop 是 Windows x64 桌面整合版。可以在一个窗口里接入�
 
 ## 电脑和手机联动
 
-配套使用 [Roost Android 0.1.0-alpha.6](https://github.com/roost-qq/Roost-apk/releases/download/v0.1.0-alpha.6/roost-android-0.1.0-alpha.6-universal.apk)。只想让电脑回复时，手机向导可以选「先保存，稍后启动」。
+配套使用 [Roost Android 0.1.0-alpha.7](https://github.com/roost-qq/Roost-apk/releases/download/v0.1.0-alpha.7/roost-android-0.1.0-alpha.7-universal.apk)。只想让电脑回复时，手机向导可以选「先保存，稍后启动」。
 
 1. 电脑和手机接入同一可信局域网，配置同一个机器人的 AppID。电脑只启用这一个机器人并打开记忆功能。
 2. 在电脑 **设置 → 设置概览 → 手机联动** 选择与手机同网段的网卡，点 **配对手机**。手机进入 **设置 → 电脑联动**，扫码或手动输入，核对地址后点 **配对并同步**。配对码仅使用一次，5 分钟后失效。
@@ -128,18 +136,14 @@ foreach ($component in $lock.components) {
 
 ## 构建工具链
 
-真实构建目标为 Windows x64，需要：
+在 Windows x64 上构建前，请先恢复锁定归档并准备以下工具。
 
-- Visual Studio C++ 工具链及 `Microsoft.VisualStudio.Component.VC.Tools.x86.x64`；
-- Git；
-- Node.js `24.22.3`；
-- pnpm `11.28.5`；
-- 仓库根目录下按 `packaging/toolchain-lock.json` 准备的 `.tools` 目录；
-- 恢复源码所需的网络、pnpm 依赖安装及后续构建所需的缓存或网络条件。
+- Visual Studio C++ 组件 `Microsoft.VisualStudio.Component.VC.Tools.x86.x64`。构建脚本优先查找正式版，未找到匹配项时再查 Preview 或 Insiders。
+- Git、Node.js `24.22.3`、pnpm `11.28.5`。
+- 将支持 `Get-AuthenticodeSignature` 的 PowerShell 7 和 `tar` 加入 PATH。根目录的 `preflight` 将它们列为可选项，桌面打包会检查两者，包括 `--unsigned --dir`。
+- 按 `packaging/toolchain-lock.json` 准备并校验仓库根目录的 `.tools`。请勿将本机工具目录提交到仓库。
 
-`toolchain-lock.json` 记录 Node 归档和可执行文件 SHA-256、pnpm 版本与完整性值，以及本地 `.tools` 路径。请按锁准备并校验工具，不要把本机工具目录提交到仓库。`preflight` 会检查 Windows x64、源码及版本元数据、PATH 中的 Node/pnpm、Git 和 Visual Studio C++ 组件；PowerShell 7 与 `tar` 只做可选检查。
-
-公开副本不是“克隆后一键成功”的即装即用环境：要先恢复锁定归档、准备匹配的工具链和依赖，再按实际 Task 构建。
+首次安装依赖和构建需要联网或备齐缓存。如果设置了 `ROOST_DESKTOP_OFFLINE=1`，请将 `DSH_DESKTOP_NPM_METADATA_CACHE_DIR` 指向已有缓存的绝对路径，目录下应包含 `pnpm/v12/metadata`。仅有 pnpm 包存储时，`prepare:dsh` 仍可能报 `ERR_PNPM_NO_OFFLINE_META`。
 
 ## 构建 Task
 
@@ -176,7 +180,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\packaging\run-with-too
 
 1. 对照 `product/source-lock.json` 里记录的旧提交和新提交，将上游变化合并到本仓库的桌面实现。保留本地模型适配、工作区修复、用户数据目录、联动、被顶号后的离线等待以及安装和退出逻辑。
 2. 更新来源记录和版本号。核对新增资源、插件接口和运行时依赖。单独检查会话处理和模型选择的差异，变更时同步更新 `packaging/phase2-delivery-lib.mjs` 的源码校验值并回归测试。
-3. 运行 `package-roost` 后执行 `verify-roost-candidate`。打包时把 QQ 程序放在 `resources/roost-qq`，桌面启动时只将这个安装路径传给本机服务。用户的配置、数据、日志和插件都保存在 `ROOST_HOME`。不从用户数据目录选择或更新内置代码。
+3. 运行 `package-roost` 后执行 `verify-roost-candidate`。安装包会记录整份 `product/source-lock.json` 的 SHA-256，因此请保留该文件的构建时状态，将最终验证结果和成品校验值写入 [product/desktop-artifact.json](product/desktop-artifact.json)。打包时把 QQ 程序放在 `resources/roost-qq`，桌面启动时只将这个安装路径传给本机服务。用户的配置、数据、日志和插件都保存在 `ROOST_HOME`。不从用户数据目录选择或更新内置代码。
 4. 使用干净配置和旧版数据副本各测试一次。确认启动、私聊、群 @、审核、重连、双向联动和设置页可用。发布时只提供整版安装包和校验文件。`product/kernel.json` 冻结在旧版最后一次发布的内容，供 0.3 及更早的更新器读取。新版不读取、修改或发布这份清单。
 
 ### 整版升级、消息与手机联动回归
@@ -187,6 +191,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\packaging\run-with-too
 $app = 'upstream/deepseek-harness/apps/desktop/.desktop-build/targets/win-x64/unsigned-artifacts/win-unpacked'
 node --test upstream/dsh-roost/test/memory-link.test.js upstream/dsh-roost/test/product-memory-sync.test.js
 node --experimental-transform-types packaging/standalone-check.mjs $app reports/standalone.json
+node --experimental-transform-types packaging/desktop-profile-check.mjs $app reports/desktop-profile.json
 node --experimental-transform-types packaging/desktop-resume-check.mjs $app reports/resume.json
 node --experimental-transform-types packaging/phase5-inbound-check.mjs $app reports/early.json --early
 node --experimental-transform-types packaging/phase5-inbound-check.mjs $app reports/skip-first.json --skip-first
@@ -201,7 +206,7 @@ node packaging/roost-embedded-check.mjs reports/embedded-check
 
 最后两项分别验证独立网页和桌面内嵌面板。独立网页测试使用本地 Chromium，默认路径在脚本中，可以用第三个参数指定浏览器路径。内嵌测试要求输出目录尚不存在，会临时复制打包程序，用本机模拟插件索引检查导航、市场和刷新。
 
-以上检查覆盖旧版目录复用、重启、内置扩展解释器、私聊和群 @、快捷重连、手机联动、审核改写、两种后台任务权限、向导和设置页。单独在测试机验证覆盖安装、真实 QQ 和模型请求。
+其中 `desktop-profile-check.mjs` 会分别用干净配置、旧版包、残留目录、同版本替代包和损坏包启动两次，确认实际加载安装包内的 Roost，同时检查第三方插件和用户文件。其他检查覆盖旧版目录复用、重启、内置扩展解释器、私聊和群 @、快捷重连、手机联动、审核改写、两种后台任务权限、向导和设置页。单独在测试机验证覆盖安装、真实 QQ 和模型请求。
 
 ## 许可证和第三方说明
 
