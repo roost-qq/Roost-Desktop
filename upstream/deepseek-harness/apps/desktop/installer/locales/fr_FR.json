@@ -1,6 +1,9 @@
 {
   "nsisLanguage": "FRENCH",
   "strings": {
+    "INSTALLER_CLOSE_INSTALL": "Roost Desktop est en cours d’exécution. Fermer l’application et poursuivre l’installation ? Les réponses en cours risquent d’être interrompues. Annulez pour la laisser ouverte.",
+    "INSTALLER_CLOSE_UNINSTALL": "Roost Desktop est en cours d’exécution. Fermer l’application et poursuivre la désinstallation ? Les réponses en cours risquent d’être interrompues. Annulez pour la laisser ouverte.",
+    "INSTALLER_CLOSE_RETRY": "Impossible de confirmer la fermeture de Roost Desktop. Répondez aux demandes d’enregistrement éventuelles dans l’application puis choisissez Réessayer.",
     "INSTALLER_UPDATE_WAIT": "Installation de la mise à jour en cours. L’application redémarrera automatiquement.",
     "INSTALLER_INSTALL": "Installer maintenant",
     "INSTALLER_FINISH": "Terminer",

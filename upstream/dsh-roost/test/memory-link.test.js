@@ -283,10 +283,10 @@ async function invite(desktop) {
   assert.match(code, /^\d{6}$/);
   assert.equal('invitation' in await desktop.panel(), false);
   const token = secret();
-  function send(op, fields = {}, ready = () => {}) {
+  function send(op, fields = {}, ready = () => {}, endpoint = Number(port)) {
     return new Promise((resolve, reject) => {
       // The test pins the invitation's certificate before sending any request.
-      const socket = connect({ host, port: Number(port), rejectUnauthorized: false, minVersion: 'TLSv1.3' });
+      const socket = connect({ host, port: endpoint, rejectUnauthorized: false, minVersion: 'TLSv1.3' });
       let body = Buffer.alloc(0);
       socket.setTimeout(3000, () => socket.destroy(new Error('Timed out')));
       socket.once('error', reject);
@@ -382,6 +382,108 @@ test('pinned TLS pair, first sync, host payload, wait wake, pause/resume, restar
   assert.equal(createMemory().listFull('').global.some(f => f.text === '双向同步'), true);
 });
 
+test('manual presence has no memory traffic and switching ports preserves the paired certificate and outbox', async t => {
+  const { start, batch, turn } = setup(t);
+  let resets = 0;
+  const pc = start({ settings: { reset: () => resets++, status: () => ({}) } });
+  const { send, code } = await invite(pc);
+  await send('pair', { code });
+  assert.equal(resets, 1);
+  const mobile = { v: 1, state: 'online', automatic: false, pending: 2 };
+  const presence = await send('presence', { mobile });
+  assert.equal(presence.ok, true);
+  assert.equal('facts' in presence, false);
+  assert.equal((await pc.panel('sync')).pending, false);
+  assert.equal((await pc.panel()).phoneMode, 'manual');
+  assert.equal((await pc.panel()).phonePending, 2);
+  assert.equal((await pc.panel()).last, 0);
+  await send('sync', { ...batch([], [turn('moving')]), mobile });
+  const moved = await pc.panel('relocate', '127.0.0.1');
+  assert.equal(moved.paired, true);
+  assert.equal(moved.received, 1);
+  assert.equal((await send('presence', { mobile }, undefined, moved.port)).ok, true);
+  assert.equal(resets, 1);
+  await pc.panel('unpair');
+  assert.equal(resets, 2);
+  pc.close();
+  assert.equal(resets, 3);
+});
+
+test('both handoff directions require a fresh sync, a confirmed stop and one matching nonce', async t => {
+  const { start, state, batch } = setup(t);
+  let live = 'offline', starts = 0, stops = 0, confirmed = false, reads = 0;
+  const pc = start({ handoff: {
+    status: () => live, refresh: async () => { reads++; },
+    start: async () => { starts++; live = 'online'; return true; },
+    stop: async () => { stops++; if (confirmed) live = 'offline'; return confirmed; },
+  } });
+  const { send, code } = await invite(pc);
+  await send('pair', { code });
+  const mobile = { v: 1, state: 'online', automatic: true, pending: 0 };
+  const offline = { ...mobile, state: 'offline' };
+  await send('presence', { mobile });
+  assert.equal((await pc.panel()).handoffReady, true);
+  assert.equal((await pc.panel('takeover')).switching, true);
+  const { desktop } = await send('sync', { ...batch(), mobile });
+  assert.equal(reads, 4, 'presence, status, takeover and sync each inspect the live QQ account');
+  assert.equal(desktop.target, 'desktop');
+  const attempt = { mobile: offline, target: desktop.target, nonce: desktop.nonce };
+  assert.equal((await send('handoff', { ...attempt, mobile })).error, 'handoff');
+  assert.equal((await send('handoff', { ...attempt, target: 'phone' })).error, 'handoff');
+  assert.equal(starts, 0);
+  assert.equal((await send('handoff', attempt)).ok, true);
+  assert.equal((await send('handoff', attempt)).error, 'handoff');
+  assert.equal(starts, 1);
+  const ask = async () => {
+    const { desktop: grant } = await send('sync', { ...batch(), mobile: offline, takeover: 'phone' });
+    assert.equal(grant.target, 'phone');
+    return { mobile: offline, target: 'phone', nonce: grant.nonce };
+  };
+  const expired = await ask();
+  state.at += 18001;
+  assert.equal((await send('handoff', expired)).error, 'handoff');
+  assert.equal(stops, 0);
+  const changed = await ask();
+  pc.settingsChanged();
+  assert.equal((await send('handoff', changed)).error, 'handoff');
+  assert.equal(stops, 0);
+  assert.equal((await send('handoff', await ask())).error, 'handoff');
+  assert.equal(stops, 1);
+  confirmed = true;
+  const next = await ask();
+  const reply = await send('handoff', next);
+  assert.equal(reply.nonce, next.nonce);
+  assert.equal(reply.stopped, true);
+  assert.equal(reply.desktop.state, 'offline');
+  assert.equal(stops, 2);
+  assert.equal((await send('handoff', next)).error, 'handoff');
+  assert.equal(stops, 2);
+});
+
+test('a silent or disconnected phone cannot cause a desktop start on a later sync', async t => {
+  const { start, state, batch } = setup(t);
+  let starts = 0;
+  const pc = start({ handoff: { status: () => 'offline', start: () => { starts++; return true; } } });
+  const { send, code } = await invite(pc);
+  await send('pair', { code });
+  const mobile = { v: 1, state: 'online', automatic: true, pending: 0 };
+  await send('presence', { mobile });
+  assert.equal((await pc.panel('takeover')).pending, true);
+  state.at += 45001;
+  const expired = await pc.panel();
+  assert.equal(expired.switching, false);
+  assert.equal(expired.pending, false);
+  assert.equal((await send('sync', { ...batch(), mobile })).desktop.nonce, undefined);
+  await pc.panel('takeover');
+  const { desktop } = await send('sync', { ...batch(), mobile });
+  assert.equal(desktop.target, 'desktop');
+  assert.equal((await pc.panel('pause')).paused, true);
+  await pc.panel('resume');
+  const reply = await send('handoff', { nonce: desktop.nonce, target: 'desktop', mobile: { ...mobile, state: 'offline' } });
+  assert.equal(reply.error, 'handoff');
+  assert.equal(starts, 0);
+});
+
 test('persona consent, profile isolation, revoked offers, conflicts and restoration use the paired TLS session', async t => {
   const { dir, state, now, batch, turn, start } = setup(t);
   const personas = createPersonas({ dataDir: dir });
@@ -402,6 +504,12 @@ test('persona consent, profile isolation, revoked offers, conflicts and restorat
   assert.ok(!JSON.stringify(ordinary).includes('原人格'));
   assert.equal((await pc.panel()).received, 1);
   assert.equal((await pc.panel('persona-on')).personaAllowed, true);
+  const pending = await ask('pc', { pending: true });
+  assert.equal(pending.status, 'pending');
+  assert.equal(pending.flush, true);
+  const flushed = await send('sync', { ...batch([add('原人格记忆')]), flush: true, personaHead: '' });
+  assert.equal(flushed.waiting, 0);
+  assert.equal(flushed.ack.length, 1);
   const desktop = await ask('pc');
   assert.equal(desktop.status, 'pull');
   assert.deepEqual(desktop.card, { label: '小雨', selfName: '雨', text: '原人格\n## 世界书\n雨 | 喜欢小雨' });

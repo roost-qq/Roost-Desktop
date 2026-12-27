@@ -920,6 +920,40 @@
   color: var(--dsw-alias-label-primary);
 }
 
+.root[data-product-sidebar]:not(.collapsed) .footArea {
+  border-top: 1px solid var(--dsw-alias-border-l3);
+  padding-top: 6px;
+}
+
+.root[data-product-sidebar] .panelEntryWide .panelRow {
+  min-height: clamp(32px, 4.5vh, 40px);
+  padding-right: 10px;
+}
+
+.root[data-product-sidebar] .panelEntryWide .panelRow[aria-current='page'] {
+  font-weight: 600;
+}
+
+.root[data-product-sidebar] .panelEntryWide:has([data-product-panel='roost-product-connections']),
+.root[data-product-sidebar] .panelEntryWide:has([data-product-panel='roost-product-settings']) {
+  margin-top: 12px;
+}
+
+.root[data-product-sidebar] .panelEntryWide:has(:is([data-product-panel='roost-product-connections'], [data-product-panel='roost-product-settings']))::before {
+  content: '';
+  position: absolute;
+  inset: -8px 10px auto;
+  border-top: 1px solid var(--dsw-alias-border-l3);
+  pointer-events: none;
+}
+
+.root[data-product-sidebar] .brand:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+.footerStatus [data-part='meta'],
+.footerStatus [data-part='label'],
 .footerStatus [data-part='detail'] {
   min-width: 0;
   overflow: hidden;

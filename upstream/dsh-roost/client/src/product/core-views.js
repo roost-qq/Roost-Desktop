@@ -3,7 +3,7 @@ import { createModelPanel } from './model-panel.js'
 
 export function createCoreViews(React, uiDeps = {}) {
   const ui = uiDeps.Page ? uiDeps : createUi(React)
-  const { Page, Section, Button, Notice, Empty, Status } = ui
+  const { Page, Button, Notice, Empty } = ui
   const h = React.createElement
   const model = createModelPanel(React, ui)
 
@@ -42,10 +42,12 @@ export function createCoreViews(React, uiDeps = {}) {
 
     return h(Page, {
       title: '模型',
-      description: '供应商、凭据和能力目录由 DSH 管理；这里设置 Roost 的默认模型、用途、会话例外和思考强度。',
+      icon: 'models',
+      description: '选择回复模型和思考强度，也可以按用途或会话单独设置。',
       actions: h(Button, {
+        icon: 'settings', busy: openState?.tone === 'info',
         onClick: openDshSettings,
-      }, '打开 DSH 供应商设置'),
+      }, '供应商与凭据设置'),
     },
       openState
         ? h(Notice, { tone: openState.tone, title: openState.title }, openState.message || '')
@@ -54,9 +56,7 @@ export function createCoreViews(React, uiDeps = {}) {
         api: services?.api,
         requestScope: services?.requestScope,
         services,
-      }),
-      h('div', { className: 'rpp-footer-note' },
-        '模型能力未知时，Roost 会保留已有设置。目录读取和选择不会自动探测；只有点击测试才会真实请求模型，并可能消耗额度。'))
+      }))
   }
 
   function SessionsPanel({ panelId, section, route, navigate, services, legacy }) {
@@ -93,30 +93,23 @@ export function createCoreViews(React, uiDeps = {}) {
       const LegacyPage = legacy?.LegacyPage
       return h(Page, {
         title: 'QQ 与 DSH 会话映射',
-        description: '查看 QQ 会话与 DSH 会话的对应关系，并可按映射解除上下文。这里不会自动切换、创建或改写 DSH 当前会话。',
-        actions: h(Button, { variant: 'primary', onClick: openSessions }, '回到 DSH 当前会话'),
+        icon: 'sessions',
+        description: '解除映射后，下一条 QQ 消息会开启新会话。已有记录会保留。',
+        actions: h(Button, { icon: 'back', busy: bridge?.tone === 'info', onClick: openSessions }, '回到 DSH 当前会话'),
       },
-        h(Section, {
-          index: '01',
-          title: '会话映射管理',
-          description: route?.scope?.id
-            ? `你从 QQ 会话 ${route.scope.id} 进入。映射列表显示全部记录，不会冒充选中该 DSH 会话。`
-            : '查看全部 QQ 会话到 DSH 会话的映射。',
-        },
-          h('div', { className: 'rpp-surface rpp-card rpp-stack' },
-            h(Status, { tone: 'info' }, '解除映射只会让下一条消息新建 DSH 会话'),
+        h('div', { className: 'rpp-session-frame rpp-stack' },
+            bridge && h(Notice, { tone: bridge.tone, title: bridge.label }, bridge.message || ''),
+            route?.scope?.id && h('div', { className: 'rpp-note' },
+              '来自 QQ 会话 ' + route.scope.id + '。下方显示全部映射，尚未切换当前会话。'),
             typeof LegacyPage === 'function'
               ? h(LegacyPage, {
                   tab: 'chats',
                   subHint: route?.subHint,
                   embedded: true,
                   navigate,
-                  title: 'QQ 与 DSH 会话映射',
+                  title: '',
                 })
-              : h(Empty, { title: '会话映射管理暂不可用' },
-                  '请确认完整 Roost 组件已经加载。这里不会用当前 DSH 会话冒充目标映射。'))),
-        h('div', { className: 'rpp-footer-note' },
-          '映射管理与 DSH 当前会话是两种不同操作；返回 DSH 会话不会自动打开映射中的指定会话。'))
+              : h(Empty, { title: '会话映射管理暂不可用' }, '请检查 Roost 服务状态。')))
     }
 
     const renderSessions = services?.sessionHost?.renderSessions
@@ -133,32 +126,19 @@ export function createCoreViews(React, uiDeps = {}) {
 
     return h(Page, {
       title: '会话',
-      description: '在 DSH 中查看并继续现有会话。这个页面不会自动创建会话、发送消息或调用模型。',
-      actions: h(Button, { variant: 'primary', onClick: openSessions }, '回到 DSH 会话'),
+      icon: 'sessions',
+      description: '继续当前会话，或查看 QQ 消息对应的会话。',
+      actions: h(Button, { variant: 'primary', busy: bridge?.tone === 'info', onClick: openSessions }, '回到 DSH 会话'),
     },
-      h(Section, {
-        index: '01',
-        title: '打开现有会话',
-        description: '回到 DSH 当前会话继续处理；进入这里不会切换或改写会话内容。',
-      },
-        h('div', { className: 'rpp-surface rpp-card rpp-stack' },
-          h('div', { className: 'rpp-row' },
-            h(Status, {
-              tone: typeof renderSessions === 'function'
-                ? 'good'
-                : typeof services?.navigation?.openSessions === 'function' ? 'info' : 'unknown',
-            }, typeof renderSessions === 'function'
-              ? '可以在当前页面查看会话'
-              : typeof services?.navigation?.openSessions === 'function' ? '可以回到 DSH 会话' : '会话入口暂不可用'),
-            route?.scope?.id ? h(Status, { tone: 'info' }, `目标会话：${route.scope.id}`) : null),
-          bridge
-            ? h(Notice, { tone: bridge.tone, title: bridge.label }, bridge.message || '')
-            : null,
-          h(Button, { onClick: openSessions }, '打开原会话'),
-          h('div', { className: 'rpp-note' },
-            '返回原会话只是切换界面位置，不会发送消息。'))),
-      h('div', { className: 'rpp-footer-note' },
-        '会话内容与模型调用仍由 DSH 和你的明确操作控制。'))
+      bridge && h(Notice, { tone: bridge.tone, title: bridge.label }, bridge.message || ''),
+      h('div', { className: 'rpp-surface rpp-card rpp-row-between' },
+        h('div', null,
+          h('h3', null, 'QQ 与 DSH 会话映射'),
+          h('div', { className: 'rpp-note' }, route?.scope?.id
+            ? '目标会话 ' + route.scope.id : '查看机器人会话和上下文的对应关系。')),
+        h(Button, { trailingIcon: 'next', onClick: () => navigate?.({
+          section: 'sessions', page: 'conversation', tab: 'chats', scope: route?.scope,
+        }) }, '查看映射')))
   }
 
   function PluginsPanel({ legacy, navigate } = {}) {
@@ -166,13 +146,16 @@ export function createCoreViews(React, uiDeps = {}) {
 
     const renderPluginPage = (body, { authRequired, refresh, openExternal } = {}) => h(Page, {
       title: '插件管理',
+      icon: 'plugins',
       description: authRequired ? '需要登录' : null,
       actions: h(React.Fragment, null,
-        h(Button, { variant: 'quiet', onClick: () => navigate?.({ section: 'settings', page: 'automation', tab: 'plugin-filters' }) }, '插件过滤'),
-        h(Button, { variant: 'quiet', onClick: () => navigate?.({ section: 'settings', page: 'automation', tab: 'commands' }) }, '指令管理'),
-        h(Button, { variant: 'quiet', onClick: () => navigate?.({ section: 'settings', page: 'advanced', tab: 'ext-market' }) }, '扩展市场'),
-        refresh ? h(Button, { icon: 'refresh', onClick: refresh }, '刷新') : null,
-        openExternal ? h(Button, { onClick: openExternal }, '在浏览器打开') : null),
+        h('div', { className: 'rpp-plugin-tools', role: 'group', 'aria-label': '管理插件' },
+          h(Button, { variant: 'quiet', onClick: () => navigate?.({ section: 'settings', page: 'automation', tab: 'plugin-filters' }) }, '插件过滤'),
+          h(Button, { variant: 'quiet', onClick: () => navigate?.({ section: 'settings', page: 'automation', tab: 'commands' }) }, '指令管理'),
+          h(Button, { variant: 'primary', onClick: () => navigate?.({ section: 'settings', page: 'advanced', tab: 'ext-market' }) }, '扩展市场')),
+        (refresh || openExternal) && h('div', { className: 'rpp-plugin-tools', role: 'group', 'aria-label': '页面操作' },
+          refresh ? h(Button, { icon: 'refresh', onClick: refresh }, '刷新') : null,
+          openExternal ? h(Button, { trailingIcon: 'external', onClick: openExternal }, '在浏览器打开') : null)),
     },
       h('div', { className: 'roost-root', 'data-roost-native-frame': 'plugins' }, body))
 

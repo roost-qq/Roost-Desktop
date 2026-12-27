@@ -1,6 +1,9 @@
 {
   "nsisLanguage": "GERMAN",
   "strings": {
+    "INSTALLER_CLOSE_INSTALL": "Roost Desktop läuft. Jetzt schließen und mit der Installation fortfahren? Laufende Antworten können unterbrochen werden. Mit Abbrechen bleibt die App geöffnet.",
+    "INSTALLER_CLOSE_UNINSTALL": "Roost Desktop läuft. Jetzt schließen und mit der Deinstallation fortfahren? Laufende Antworten können unterbrochen werden. Mit Abbrechen bleibt die App geöffnet.",
+    "INSTALLER_CLOSE_RETRY": "Es konnte nicht bestätigt werden, dass Roost Desktop beendet wurde. Beantworten Sie mögliche Speicherabfragen in der App und wählen Sie Wiederholen.",
     "INSTALLER_UPDATE_WAIT": "Das Update wird installiert. Anschließend startet die App automatisch neu.",
     "INSTALLER_INSTALL": "Jetzt installieren",
     "INSTALLER_FINISH": "Fertigstellen",

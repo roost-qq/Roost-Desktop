@@ -1,5 +1,6 @@
 import { createUi } from './ui.js'
 import { createMemorySyncPanel } from './memory-sync-panel.js'
+import { createMaintenancePanel } from './maintenance-panel.js'
 import {
   PRODUCT_LEGACY_TAB_MAP,
   PRODUCT_PAGES,
@@ -99,11 +100,13 @@ export function legacyEntriesForPage(page) {
 export function createSettingsPanel(React, uiDeps = {}) {
   const ui = uiDeps.Page ? uiDeps : createUi(React)
   const MemorySyncPanel = createMemorySyncPanel(React, ui)
+  const Maintenance = createMaintenancePanel(React, ui)
   const {
     Page,
     Section,
     Status,
     Button,
+    Search,
     Notice,
     Tabs,
     Empty,
@@ -178,10 +181,17 @@ export function createSettingsPanel(React, uiDeps = {}) {
   }
 
   function LegacyCapabilityIndex({ navigate }) {
+    const [filter, setFilter] = React.useState('')
+    const terms = filter.trim().toLowerCase().split(/\s+/).filter(Boolean)
+    let count = 0
     const groups = Object.entries(PRODUCT_LEGACY_TAB_MAP).reduce((result, [id, target]) => {
       const section = target.section || 'settings'
+      const entry = { id, ...target }
+      const label = [SECTION_LABELS[section], PAGE_LABELS[entry.page], legacyEntryLabel(entry), id].join(' ').toLowerCase()
+      if (!terms.every(term => label.includes(term))) return result
+      count++
       if (!result[section]) result[section] = []
-      result[section].push({ id, ...target })
+      result[section].push(entry)
       return result
     }, {})
     const cards = Object.entries(groups).map(([section, entries]) => {
@@ -203,7 +213,14 @@ export function createSettingsPanel(React, uiDeps = {}) {
           h(Status, { tone: 'info' }, `${entries.length} 个入口`)),
         h('div', { className: 'rpp-row' }, buttons))
     })
-    return h('div', { className: 'rpp-stack' }, cards)
+    return h('div', { className: 'rpp-settings-lookup' },
+      h(Search, { label: '搜索功能入口', placeholder: '查找功能，例如审核、备份、个性化', value: filter, onChange: setFilter, count }),
+      terms.length
+        ? count ? h('div', { className: 'rpp-grid' }, cards)
+          : h(Empty, { title: '没有匹配的入口' }, h(Button, { onClick: () => setFilter('') }, '清空搜索'))
+        : h('details', { className: 'rpp-settings-index' },
+            h('summary', null, '全部功能入口'),
+            h('div', { className: 'rpp-grid' }, cards)))
   }
 
   function SettingsPanel({ panelId, section, route, navigate, services, legacy }) {
@@ -211,6 +228,8 @@ export function createSettingsPanel(React, uiDeps = {}) {
       ? route.page
       : PRODUCT_PAGES.settings[0]
     const [appearance, setAppearance] = React.useState(page === 'appearance')
+    const [opening, setOpening] = React.useState(false)
+    const [modelError, setModelError] = React.useState(false)
     const inlineRef = React.useRef(null)
     const reveal = React.useRef(false)
     const focusAppearance = () => {
@@ -257,9 +276,17 @@ export function createSettingsPanel(React, uiDeps = {}) {
     }
     const openModelSettings = async () => {
       const bridge = services?.navigation?.openModelSettings
-      if (typeof bridge !== 'function') return
-      await bridge(services?.navigationAdapters)
+      if (opening) return
+      setModelError(false)
+      if (typeof bridge !== 'function') { setModelError(true); return }
+      setOpening(true)
+      try {
+        const result = await bridge(services?.navigationAdapters)
+        if (result === false || result?.ok === false || (result?.kind && result.kind !== 'ok')) setModelError(true)
+      } catch { setModelError(true) }
+      finally { setOpening(false) }
     }
+    const problem = modelError && h(Notice, { tone: 'warn', title: '暂时无法打开模型设置' }, '请从系统设置进入模型页。')
 
     if (page !== 'overview' && page !== 'appearance' && (selectedEntry || page === 'extensions')) {
       if (typeof legacy?.LegacyPage !== 'function') {
@@ -274,13 +301,15 @@ export function createSettingsPanel(React, uiDeps = {}) {
       const legacyTab = selectedEntry?.tab || route?.tab || (page === 'extensions' ? 'ext' : '')
       return h(Page, {
         title: PAGE_LABELS[page] || page,
+        icon: 'settings',
         description: selectedEntry ? legacyEntryLabel(selectedEntry) : '管理本地扩展',
         actions: h(React.Fragment, null,
-          h(Button, { onClick: () => openPage('overview') }, '返回设置概览'),
+          h(Button, { icon: 'back', onClick: () => openPage('overview') }, '返回设置概览'),
           page === 'advanced'
-            ? h(Button, { onClick: openModelSettings }, '打开 DSH 原始模型设置')
+            ? h(Button, { icon: 'models', busy: opening, onClick: openModelSettings }, '供应商与凭据设置')
             : null),
       },
+        problem,
         entries.length > 1 && h(Tabs, {
           label: PAGE_LABELS[page],
           items: entries.map(item => ({ id: item.id, label: legacyEntryLabel(item) })),
@@ -299,9 +328,10 @@ export function createSettingsPanel(React, uiDeps = {}) {
 
     return h(Page, {
       title: '设置',
+      icon: 'settings',
       description: '管理外观、消息审核、扩展和本地数据。',
       actions: h(React.Fragment, null,
-        h(Button, { onClick: openModelSettings }, '模型设置'),
+        h(Button, { icon: 'models', busy: opening, onClick: openModelSettings }, '模型设置'),
         h(Button, {
           onClick: () => navigate?.({
             section: 'connections',
@@ -310,6 +340,7 @@ export function createSettingsPanel(React, uiDeps = {}) {
           }),
         }, '高级机器人管理')),
     },
+      problem,
       h(Tabs, {
         items: SETTINGS_PAGES,
         value: appearance ? 'appearance' : 'overview',
@@ -326,12 +357,14 @@ export function createSettingsPanel(React, uiDeps = {}) {
         typeof legacy?.LegacyPage === 'function'
           ? h(legacy.LegacyPage, { tab: 'personalize', embedded: true, navigate })
           : h(Notice, { tone: 'warn', title: '外观设置暂时无法加载' }, '请重新打开设置。')),
-      h(LoginItem, { bridge: services?.desktopLoginItem }),
-      h(MemorySyncPanel, { api: services?.api }),
+      h('div', { className: 'rpp-settings-quick' },
+        h(MemorySyncPanel, { api: services?.api }),
+        h(LoginItem, { bridge: services?.desktopLoginItem }),
+        h(Maintenance, { api: services?.api })),
+      h(LegacyCapabilityIndex, { navigate: target => target.page === 'appearance'
+        ? revealAppearance() : navigate?.(target) }),
       h(Section, {
-        index: '01',
-        title: '产品设置',
-        description: `共 ${PRODUCT_PAGES.settings.length} 个设置分区。`,
+        title: '按类别浏览',
       },
         h('div', { className: 'rpp-grid-3 rpp-catalog' },
           SETTINGS_PAGES.filter((item) => item.id !== 'overview').map((item) => {
@@ -345,16 +378,7 @@ export function createSettingsPanel(React, uiDeps = {}) {
                 itemEntries.map(legacyEntryLabel).join('、') || '安装扩展后可在此进入'),
               h(Button, { variant: 'quiet', trailingIcon: 'arrow', 'aria-label': `打开${item.label}`,
                 onClick: item.id === 'appearance' ? revealAppearance : () => openPage(item.id) }, '打开'))
-          }))),
-      h(Section, {
-        index: '02',
-        title: '能力入口总表',
-        description: '按功能查找对应的设置页。',
-      },
-        h(LegacyCapabilityIndex, { navigate: target => target.page === 'appearance'
-          ? revealAppearance() : navigate?.(target) })),
-      h('div', { className: 'rpp-footer-note' },
-        '机器人设置会写回 Roost 配置。如需重新测试，请前往对应页面。'))
+          }))))
   }
 
   return {

@@ -787,6 +787,33 @@ test('footer status broadcasts fresh reads and marks stale timestamps in Chinese
   assert.doesNotMatch(staleModel.detail, /stale/i)
 })
 
+test('footer shows connection and model blockers without leaking internal paths or claiming readiness', () => {
+  const snapshot = {
+    service: { state: 'ready', source: '/setup', checkedAt: 100 },
+    qq: { online: true, state: 'online' },
+    directLink: { state: 'ready', subscribed: false },
+    model: { state: 'configured', provider: 'p', model: 'm', source: '/config.model+/quick model.get', credentials: 'missing' },
+  }
+  const service = () => footerPresentation('service', snapshot, 110)
+  const model = () => footerPresentation('models', snapshot, 110)
+  assert.match(service().label, /订阅未就绪/)
+  assert.doesNotMatch(service().detail, /setup/)
+  snapshot.directLink.subscribed = true
+  assert.equal(service().tone, 'ready')
+  snapshot.qq.takenOver = true
+  assert.match(service().label, /接管/)
+  snapshot.qq.stale = true
+  assert.match(service().label, /过期/)
+  assert.match(model().label, /缺少凭据/)
+  snapshot.model.credentials = 'configured'
+  snapshot.model.tested = 'failed'
+  assert.equal(model().tone, 'error')
+  snapshot.model.tested = 'untested'
+  assert.equal(model().tone, 'neutral')
+  snapshot.model.tested = 'passed'
+  assert.doesNotMatch(model().detail, /config|quick/)
+})
+
 test('managed bridge is absent in ordinary mode and disposed with the product integration', async () => {
   const previousBridge = globalThis.__ROOST_PRODUCT_NAVIGATION_BRIDGE__
   delete globalThis.__ROOST_PRODUCT_NAVIGATION_BRIDGE__

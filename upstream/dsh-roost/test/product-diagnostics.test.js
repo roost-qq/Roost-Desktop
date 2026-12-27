@@ -5,6 +5,8 @@ import {
   buildDiagnosticHealth,
   buildDiagnosticVersions,
   buildDiagnosticsInput,
+  diagnosticCards,
+  readLatestReview,
   readDesktopMetadataProjection,
   redactDiagnosticText,
 } from '../client/src/product/diagnostics-panel.js'
@@ -15,6 +17,36 @@ const secretToken = `sk-${'a'.repeat(28)}`
 const secretAppSecret = `app-${'b'.repeat(36)}`
 const privateLog = 'CHAT_BODY_MUST_NOT_EXPORT'
 const memoryBody = 'MEMORY_BODY_MUST_NOT_EXPORT'
+
+test('read-only diagnosis separates registration, subscription, model and review without exposing review bodies', async () => {
+  const requests = []
+  const snapshot = {
+    service: { installed: true, running: true },
+    qq: { online: false, takenOver: true, state: 'offline' },
+    directLink: { connected: false, state: 'checking' },
+    model: { state: 'configured', tested: 'untested' },
+    response: { enabled: false, reviewEnabled: true },
+  }
+  const review = await readLatestReview({ async get(path) {
+    requests.push(path)
+    return { kind: 'ok', value: { ok: true, items: [{ decision: 'blocked', at: 202, text: privateLog, chatId: secretToken }] } }
+  } })
+  assert.deepEqual(requests, ['/review/log?limit=1'])
+  assert.deepEqual(review, { at: 202, decision: 'blocked' })
+  const cards = diagnosticCards(snapshot, review)
+  assert.deepEqual(cards.map(c => c.status.label), ['运行中', '其他设备已接管', '未接通', '已配置，待验证', '已暂停', '已开启'])
+  assert.deepEqual(cards.at(-1).route, { section: 'settings', page: 'automation', tab: 'review' })
+  assert.match(cards.at(-1).detail, /拦截/)
+  assert.doesNotMatch(JSON.stringify([cards, buildDiagnosticsInput({ snapshot })]), /CHAT_BODY|sk-|blocked|reviewEnabled/)
+  const changed = diagnosticCards({ ...snapshot,
+    directLink: { stale: true, connected: true }, model: { state: 'configured', tested: 'failed' },
+  }, { decision: 'released' })
+  assert.equal(changed[2].status.label, '待确认')
+  assert.equal(changed[3].status.label, '测试未通过')
+  assert.match(changed.at(-1).detail, /已放行/)
+  assert.doesNotMatch(changed.at(-1).detail, /拦截/)
+  assert.equal(buildDiagnosticHealth({ directLink: { stale: true, connected: true } }).connected, undefined)
+})
 
 test('desktop diagnostics download masks legacy links and managed session fields', () => {
   const markers = ['fixture-key', 'fixture-password', 'fixture-session', 'fixture-ticket']

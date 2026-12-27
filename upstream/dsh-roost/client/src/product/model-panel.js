@@ -172,6 +172,7 @@ function testFeedback(result, provider) {
     MODEL_FORBIDDEN: '没有访问权限',
     MODEL_QUOTA: '模型额度不足',
     MODEL_RATE_LIMIT: '请求过于频繁',
+    MODEL_EMPTY_REPLY: '未收到有效回复',
   }[failure.code] || '连接测试失败'
   const alternative = failure.code === 'MODEL_AUTH' && provider === 'deepseek-official'
     ? '若使用账号登录，请选择标有「DeepSeek 账号」的模型。' : ''
@@ -209,6 +210,7 @@ export function createModelPanel(React, uiDeps = {}) {
     Status,
     Button,
     Field,
+    Search,
     Notice,
     Empty,
     formatterDate,
@@ -229,6 +231,7 @@ export function createModelPanel(React, uiDeps = {}) {
   }) {
     const [info, setInfo] = React.useState(null)
     const [catalog, setCatalog] = React.useState({ status: 'loading', list: [], error: '', checkedAt: 0 })
+    const [filter, setFilter] = React.useState('')
     const [chats, setChats] = React.useState([])
     const [chatsError, setChatsError] = React.useState('')
     const [modelRead, setModelRead] = React.useState({
@@ -1090,7 +1093,9 @@ export function createModelPanel(React, uiDeps = {}) {
           return
         }
         const value = payloadOf(result)
-        if (value?.ok === true) {
+        if (value?.ok === true && Object.hasOwn(value, 'text') && (typeof value.text !== 'string' || !value.text.trim())) {
+          reportTest('failed', testFeedback({ code: 'MODEL_EMPTY_REPLY', ok: false }, target.provider))
+        } else if (value?.ok === true) {
           reportTest('passed', {
             tone: 'good',
             label: '连接成功' + (Number(value.ms) > 0 ? ' · ' + Number(value.ms) + ' ms' : ''),
@@ -1362,7 +1367,13 @@ export function createModelPanel(React, uiDeps = {}) {
       ? modelRead
       : null
 
-    return h('div', { className: 'rpp-stack' },
+    const terms = filter.trim().toLowerCase().split(/\s+/).filter(Boolean)
+    const matching = terms.length ? catalog.list.filter(item => {
+      const label = [item.model, item.provider, modelLabel(item), providerLabel(item.provider)].join(' ').toLowerCase()
+      return terms.every(term => label.includes(term))
+    }) : catalog.list
+
+    return h('div', { className: compact ? 'rpp-stack' : 'rpp-stack rpp-model-page' },
       modelReadIssue
         ? h(Notice, {
             tone: modelReadIssue.tone,
@@ -1398,11 +1409,11 @@ export function createModelPanel(React, uiDeps = {}) {
       !compact ? h(Section, {
         index: '01',
         title: '当前生效值',
-        description: '读取顺序由 Roost 服务计算：会话 > 用途 > Roost 默认 > DSH 全局。',
-        actions: h(Button, { busy: loadBusy, disabled: Boolean(busy), onClick: reload }, '重新读取'),
+        description: '优先使用会话设置，其次是用途、Roost 默认和 DSH 全局设置。',
+        actions: h(Button, { icon: 'refresh', busy: loadBusy, disabled: Boolean(busy), onClick: reload }, '重新读取'),
       },
         h('div', { className: 'rpp-surface rpp-card' },
-          h('div', { className: 'rpp-grid' },
+          h('div', { className: 'rpp-model-summary' },
             h('div', null,
               h('div', { className: 'rpp-note' }, 'Roost 默认'),
               h('div', { style: { marginTop: 4 } }, keyOf(info?.defaultSel) || '跟随 DSH 全局')),
@@ -1636,10 +1647,12 @@ export function createModelPanel(React, uiDeps = {}) {
       h(compact ? 'details' : Section, compact ? {} : {
         index: '05',
         title: '可用模型与测试',
-        description: '目录失败时可手填受校验的供应商和模型名称；测试只在用户点击后执行，并与目标、思考强度和能力目录版本绑定。',
+        description: '只有点击测试时才请求模型，供应商可能计费。',
       },
         compact ? h('summary', null, '列表里没有想用的模型？手动填写') : null,
-        h('div', { className: 'rpp-surface rpp-card rpp-stack' },
+        h(compact ? React.Fragment : 'details', compact ? {} : { className: 'rpp-settings-index' },
+          !compact && h('summary', null, '手动填写供应商和模型'),
+          h('div', { className: 'rpp-surface rpp-card rpp-stack' },
           h('div', { className: 'rpp-grid' },
             h(Field, {
               label: '手填供应商',
@@ -1682,10 +1695,14 @@ export function createModelPanel(React, uiDeps = {}) {
               busy: loadBusy,
               disabled: Boolean(busy),
               onClick: reload,
-            }, '重新读取目录') : null)),
-        compact ? null : catalog.list.length
-          ? h('div', { className: 'rpp-surface rpp-list' },
-              catalog.list.map((item) => {
+            }, '重新读取目录') : null))),
+        !compact && catalog.list.length > 0 && h(Search, {
+          label: '搜索模型', placeholder: '搜索模型名称、ID 或供应商', value: filter,
+          onChange: setFilter, count: matching.length,
+        }),
+        compact ? null : matching.length
+          ? h('div', { className: 'rpp-surface rpp-list rpp-model-list' },
+              matching.map((item) => {
                 const value = keyOf(item)
                 const itemEfforts = Array.isArray(item.reasoning?.efforts) ? item.reasoning.efforts : []
                 const itemFingerprint = modelTargetFingerprint(item, itemEfforts[0], catalog.checkedAt)
@@ -1782,7 +1799,9 @@ export function createModelPanel(React, uiDeps = {}) {
                             : null))
                     : null)
               }))
-          : h(Empty, { title: catalog.status === 'loading' ? '正在读取模型目录' : '模型目录为空' })))
+          : catalog.list.length ? h(Empty, { title: '没有匹配的模型' },
+              h(Button, { onClick: () => setFilter('') }, '清空搜索'))
+            : h(Empty, { title: catalog.status === 'loading' ? '正在读取模型目录' : '模型目录为空' })))
   }
 
   return {

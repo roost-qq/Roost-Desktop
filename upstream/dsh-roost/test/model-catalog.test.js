@@ -210,6 +210,35 @@ test('测速：流里报错要抛出来，参数缺失 / 宿主没 stream 也不
   await assert.rejects(() => pingModel(() => failing, { provider: '', model: 'm1' }), /provider/);
 });
 
+test('测速不接受空流、空白和只有思考的结果，不会自动重试或误报密钥失效', async () => {
+  for (const chunks of [
+    [],
+    [{ type: 'text-delta', text: { malformed: true } }],
+    [{ type: 'text-delta', text: '  \n' }, { type: 'finish', reason: { kind: 'stop' } }],
+    [{ type: 'reasoning-delta', text: 'hidden' }, { type: 'finish', reason: { kind: 'max-tokens' } }],
+  ]) {
+    let count = 0;
+    const llm = { async *stream() { count++; yield* chunks; } };
+    await assert.rejects(pingModel(() => llm, { provider: 'deepseek-official', model: 'test' }), error => {
+      const result = modelTestFailure(error, 'deepseek-official');
+      assert.equal(result.code, 'MODEL_EMPTY_REPLY');
+      assert.doesNotMatch(result.message, /API Key|密钥|hidden/);
+      return true;
+    });
+    assert.equal(count, 1);
+  }
+});
+
+test('仅返回思考用量的空回复仍然如实记账一次', async () => {
+  const usage = [];
+  const llm = { async *stream() {
+    yield { type: 'finish', reason: { kind: 'max-tokens' }, usage: { outputTokens: 200 } };
+  } };
+  await assert.rejects(pingModel(() => llm, { provider: 'p', model: 'm', onUsage: entry => usage.push(entry) }),
+    { code: 'MODEL_EMPTY_REPLY' });
+  assert.deepEqual(usage.map(item => item.output), [200]);
+});
+
 test('测速保留结构化错误信息，403 与凭证失效分开处理', async () => {
   const requestId = '01111111-2222-4333-8444-555555555555';
   const failure = { code: 'AUTH', status: 403, requestId, message: 'private-provider-message' };

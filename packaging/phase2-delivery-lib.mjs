@@ -90,7 +90,8 @@ export const PACKAGED_SOURCE_FILES = Object.freeze([
   }),
 ])
 
-const REQUIRED_PHASE2_DESKTOP_MODULES = ['desktop-onboarding.js', 'desktop-model-test.js', 'desktop-first-reply.js', 'desktop-resume.js']
+const REQUIRED_PHASE2_DESKTOP_MODULES = ['desktop-onboarding.js', 'desktop-model-test.js', 'desktop-first-reply.js', 'desktop-resume.js',
+  'desktop-maintenance.js', 'desktop-handoff.js', 'memory-link.js', 'memory-link-data.js', 'linked-persona.js', 'linked-settings.js']
 const PHASE2_SOURCE_COVERAGE_VERSION = 2
 
 export function normalizeAsarPath(path) {
@@ -115,10 +116,10 @@ export function packagedSourceFiles(projectRoot) {
     )
   }
   const desktopModules = readdirSync(sourceDirectory)
-    .filter(name => /^desktop-.+\.js$/u.test(name))
+    .filter(name => /^desktop-.+\.js$/u.test(name) || REQUIRED_PHASE2_DESKTOP_MODULES.includes(name))
     .sort()
   const moduleMappings = desktopModules.map(name => Object.freeze({
-    role: `desktop-module:${name}`,
+    role: name.startsWith('desktop-') ? `desktop-module:${name}` : `linked-module:${name}`,
     source: `upstream/dsh-roost/src/${name}`,
     asar: `dsh/node_modules/dsh-roost/src/${name}`,
   }))

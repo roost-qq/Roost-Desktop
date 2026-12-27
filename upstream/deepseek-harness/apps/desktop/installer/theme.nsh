@@ -96,13 +96,13 @@ Function InstallerResolveTheme
     ${EndIf}
     !ifdef ROOST_DESKTOP_MANUAL_PRODUCT
         ${If} $InstallerTheme == "dark"
-            StrCpy $InstallerPrimary 0xFFD6E452
-            StrCpy $InstallerPrimaryHover 0xFFE5EF81
-            StrCpy $InstallerPrimaryPressed 0xFFBCCA48
+            StrCpy $InstallerPrimary 0xFF86DBC6
+            StrCpy $InstallerPrimaryHover 0xFFA1E8D7
+            StrCpy $InstallerPrimaryPressed 0xFF65C0AA
         ${Else}
-            StrCpy $InstallerPrimary 0xFF245641
-            StrCpy $InstallerPrimaryHover 0xFF306D52
-            StrCpy $InstallerPrimaryPressed 0xFF193E32
+            StrCpy $InstallerPrimary 0xFF156859
+            StrCpy $InstallerPrimaryHover 0xFF187B69
+            StrCpy $InstallerPrimaryPressed 0xFF0F5147
         ${EndIf}
     !endif
 FunctionEnd

@@ -1,6 +1,9 @@
 {
   "nsisLanguage": "JAPANESE",
   "strings": {
+    "INSTALLER_CLOSE_INSTALL": "Roost Desktop は実行中です。今すぐ終了してインストールを続けますか？返信が途中で中断されることがあります。実行を続けるには［キャンセル］を選んでください。",
+    "INSTALLER_CLOSE_UNINSTALL": "Roost Desktop は実行中です。今すぐ終了してアンインストールを続けますか？返信が途中で中断されることがあります。実行を続けるには［キャンセル］を選んでください。",
+    "INSTALLER_CLOSE_RETRY": "Roost Desktop の終了を確認できません。アプリに保存の確認が表示されている場合は対応してから、［再試行］を選んでください。",
     "INSTALLER_UPDATE_WAIT": "アップデートをインストールしています。完了するとアプリが自動的に再起動します。",
     "INSTALLER_INSTALL": "今すぐインストール",
     "INSTALLER_FINISH": "完了",

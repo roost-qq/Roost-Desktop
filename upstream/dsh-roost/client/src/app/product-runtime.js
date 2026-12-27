@@ -208,7 +208,8 @@ function createFooterStatuses(React, services) {
     const route = kind === 'service'
       ? { section: 'connections', page: 'overview', tab: 'connect' }
       : { section: 'models', page: 'selection', tab: 'model' }
-    const title = [presentation.label, presentation.detail].filter(Boolean).join(' · ')
+    const action = kind === 'service' ? '查看连接' : '查看模型'
+    const title = [presentation.label, presentation.detail, action].filter(Boolean).join(' · ')
     return React.createElement('button', {
       type: 'button',
       className: 'roost-footer-status-link',
@@ -244,9 +245,21 @@ function useStatusClock(React, snapshot) {
   const [now, setNow] = React.useState(Date.now)
   React.useEffect(() => {
     if (!snapshot) return undefined
-    const timer = globalThis.setInterval(() => setNow(Date.now()), 30_000)
-    timer?.unref?.()
-    return () => globalThis.clearInterval(timer)
+    const doc = globalThis.document
+    let timer
+    const syncClock = () => {
+      globalThis.clearInterval(timer)
+      if (doc?.hidden) return
+      setNow(Date.now())
+      timer = globalThis.setInterval(() => setNow(Date.now()), 30_000)
+      timer?.unref?.()
+    }
+    syncClock()
+    doc?.addEventListener?.('visibilitychange', syncClock)
+    return () => {
+      doc?.removeEventListener?.('visibilitychange', syncClock)
+      globalThis.clearInterval(timer)
+    }
   }, [snapshot])
   return now
 }
@@ -261,7 +274,9 @@ function statusIsStale(value, now = Date.now()) {
 export function footerPresentation(kind, snapshot, now = Date.now()) {
   if (kind === 'service') {
     const service = snapshot?.service
-    const stale = statusIsStale(service, now)
+    const { qq, directLink, response } = snapshot || {}
+    const stale = statusIsStale(service, now) || (service?.state === 'ready'
+      && [qq, directLink, response].some(part => statusIsStale(part, now)))
     const labels = {
       ready: '服务正常',
       stopped: '服务已停',
@@ -269,23 +284,38 @@ export function footerPresentation(kind, snapshot, now = Date.now()) {
       stale: '服务状态过期',
       unknown: '服务状态未知',
     }
-    return Object.freeze({
-      label: stale ? '服务状态过期' : labels[service?.state] || '服务状态未知',
-      detail: statusDetail(service, '服务', now),
-      tone: statusTone(service, stale),
+    if (stale) return Object.freeze({ label: labels.stale, detail: '状态已过期 · 查看连接', tone: 'attention' })
+    const result = (label, tone = 'attention') => Object.freeze({
+      label, detail: statusDetail(service, now), tone,
     })
+    if (service?.state === 'ready') {
+      if (qq?.takenOver) return result('已由其他设备接管')
+      if (qq?.state === 'unconfigured') return result('QQ 待配置')
+      if (qq?.retrying || qq?.state === 'checking') return result('QQ 正在连接')
+      if (qq?.state === 'offline') return result('QQ 已离线', 'error')
+      if (directLink?.state === 'error' || directLink?.state === 'offline') return result('直连已断开', 'error')
+      if (directLink?.subscribed === false || directLink?.state === 'checking') return result('消息订阅未就绪')
+      if (response?.enabled === false) return result('自动回复已暂停', 'neutral')
+      if (qq?.online && directLink?.subscribed === true) return result('QQ 在线 · 已订阅', 'ready')
+      if (qq || directLink) return result('QQ 状态待确认')
+    }
+    return result(labels[service?.state] || labels.unknown, statusTone(service, false))
   }
   const model = snapshot?.model
   const stale = statusIsStale(model, now)
   const selection = model?.provider && model?.model
     ? `${model.provider}/${model.model}`
     : ''
+  const issue = model?.credentials === 'missing' ? '模型缺少凭据'
+    : model?.tested === 'failed' ? '模型测试失败' : ''
+  if (!stale && issue) return Object.freeze({ label: issue, detail: selection || '请检查模型设置', tone: 'error' })
+  const untested = model?.tested === 'untested' && Boolean(selection)
   return Object.freeze({
     label: stale
       ? `模型状态过期${selection ? ` · ${selection}` : ''}`
-      : selection ? `模型 ${selection}` : '模型未配置',
-    detail: statusDetail(model, '模型', now),
-    tone: statusTone(model, stale),
+      : selection ? `模型 ${selection}` : model?.state === 'partial' ? '仅配置了部分会话' : '模型未配置',
+    detail: !stale && untested ? '已选择 · 尚未测试' : statusDetail(model, now),
+    tone: !stale && untested ? 'neutral' : statusTone(model, stale),
   })
 }
 
@@ -296,17 +326,16 @@ function statusTone(value, stale = false) {
   return 'neutral'
 }
 
-function statusDetail(value, fallback, now = Date.now()) {
-  if (!value) return `${fallback} · 暂未读取`
-  const source = value.source || fallback
+function statusDetail(value, now) {
+  if (!value) return '暂未读取'
   const checkedAt = Number(value.checkedAt) > 0
     ? new Date(Number(value.checkedAt)).toLocaleTimeString('zh-CN', {
         hour: '2-digit',
         minute: '2-digit',
         hour12: false,
       })
-    : '时间未知'
-  return `${source} · ${checkedAt}${statusIsStale(value, now) ? ' · 已过期' : ''}`
+    : ''
+  return [checkedAt && `${checkedAt} 检查`, statusIsStale(value, now) && '已过期'].filter(Boolean).join(' · ') || '尚未检查'
 }
 
 export function createProductIntegration({

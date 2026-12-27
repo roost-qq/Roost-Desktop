@@ -260,7 +260,7 @@ test('real sessions factory renders QQ mapping management instead of misusing th
   }, { LegacyPage })
   assert.match(markup, /QQ 与 DSH 会话映射/)
   assert.match(markup, /data-legacy-tab="chats"/)
-  assert.match(markup, /不会冒充选中该 DSH 会话/)
+  assert.match(markup, /来自 QQ 会话 qq-group-1。下方显示全部映射，尚未切换当前会话/)
   assert.equal(calls.length, 1)
   assert.equal(calls[0].tab, 'chats')
   assert.equal(calls[0].embedded, true)
@@ -330,6 +330,9 @@ test('wizard check fingerprints bind the real safe target and change with model 
 test('home status distinguishes enabled response and explicit, inherited or stale model selection', () => {
   const home = createHomePages(fakeReact)
   assert.equal(home.statusTone({ state: 'enabled' }), 'good')
+  assert.deepEqual(modelStatusSummary({
+    state: 'configured', tested: 'untested',
+  }), { tone: 'info', label: '已配置，待验证' })
   assert.deepEqual(modelStatusSummary({
     provider: 'deepseek-official', credentials: 'missing', state: 'unconfigured', selection: 'inherited',
   }), { tone: 'warn', label: 'DeepSeek 官方 API 缺少密钥' })

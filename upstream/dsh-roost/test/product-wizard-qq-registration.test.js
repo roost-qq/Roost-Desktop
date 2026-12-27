@@ -681,7 +681,8 @@ test('one click per configured step saves and checks without model calls, QQ sen
     assert.equal(rig.progress.steps.directLink.check.status, 'passed')
     assert.equal(rig.saves.length, 4)
     fireEvent.click(button('确认规则并继续'))
-    await screen.findByText('最后，发一条 QQ 消息试试')
+    await screen.findByText('自动回复已暂停')
+    assert.equal(screen.queryByText('最后，发一条 QQ 消息试试'), null)
     assert.equal(rig.progress.steps.permissions.check.status, 'passed')
     assert.deepEqual(rig.saves.map(({ next }) => next.currentStep), [
       'model', 'qq', 'directLink', 'permissions', 'completion',
@@ -842,6 +843,80 @@ test('QQ card offers takeover reconnect, does not claim delivery, and waits for 
   assert.equal(screen.queryByText('重新连接'), null)
   assert.deepEqual(posts, [{ path: '/desktop/qq-reconnect', body: {}, header: '1' }])
   home.unmount()
+})
+
+test('workbench refreshes subscriptions, service, chat list and link summary, pausing while hidden', async () => {
+  const { HomePanel } = createHomePages(React)
+  const calls = [], nav = []
+  let hidden = false, fullReads = 0, tick
+  const oldTimeout = window.setTimeout
+  const original = Object.getOwnPropertyDescriptor(document, 'hidden')
+  const setup = { installed: true, running: true, hasCreds: true }
+  const status = { roost: { state: 'online', subscribed: true, lastAt: 1 } }
+  const qqHealth = { ok: true, bots: [{ id: 'main', online: true }] }
+  let chat = '旧消息', failStatus = false
+  const services = {
+    desktopStatus: { read: async () => {
+      fullReads++
+      return shapeDesktopStatus({ setup, status, qqHealth })
+    } },
+    api: { get: async path => {
+      calls.push(path)
+      if (path === '/account/bots') return qqHealth
+      if (path === '/status') return failStatus ? { kind: 'unavailable' } : status
+      if (path === '/setup') return setup
+      if (path === '/chats') return { chats: [{ title: chat }] }
+      if (path === '/desktop/memory-sync') return { paired: true, online: true, role: 'phone', phonePending: 3,
+        invitation: 'private-pair-code', ip: 'private-ip' }
+      throw new Error('unexpected read')
+    } },
+  }
+  Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden })
+  window.setTimeout = (fn, delay, ...args) => {
+    if ([1500, 8000, 20000].includes(delay)) { tick = fn; return -1 }
+    return oldTimeout(fn, delay, ...args)
+  }
+  const visible = async () => act(async () => document.dispatchEvent(new window.Event('visibilitychange')))
+  const home = render(React.createElement(HomePanel, { services, navigate: target => nav.push(target) }))
+  try {
+    await screen.findByText('可以接收消息')
+    await screen.findByText('旧消息')
+    await screen.findByText('手机接收 QQ · 3 条待同步')
+    assert.doesNotMatch(home.container.innerHTML, /private-pair-code|private-ip/)
+    status.roost.subscribed = false
+    status.roost.lastAt++
+    chat = '新消息'
+    await act(async () => { await tick() })
+    assert.ok(screen.getByText('等待直连接通'))
+    assert.ok(screen.getByText('新消息'))
+    assert.equal(screen.queryByText('可以接收消息'), null)
+    hidden = true
+    await visible()
+    const count = calls.length
+    await act(async () => { await tick(); window.dispatchEvent(new window.Event('focus')) })
+    assert.equal(calls.length, count)
+    status.roost.subscribed = true
+    hidden = false
+    await visible()
+    assert.ok(screen.getByText('可以接收消息'))
+    failStatus = true
+    await act(async () => { await tick() })
+    assert.equal(screen.queryByText('可以接收消息'), null)
+    failStatus = false
+    setup.running = false
+    await act(async () => { await tick() })
+    assert.ok(screen.getByText('已停止'))
+    assert.equal(screen.queryByText('可以接收消息'), null)
+    assert.equal(fullReads, 1)
+    fireEvent.click(screen.getByText('手机联动'))
+    fireEvent.click(screen.getByText('一键诊断'))
+    assert.deepEqual(nav, [{ section: 'settings', page: 'overview' }, { section: 'diagnostics', page: 'sources' }])
+  } finally {
+    home.unmount()
+    window.setTimeout = oldTimeout
+    if (original) Object.defineProperty(document, 'hidden', original)
+    else delete document.hidden
+  }
 })
 
 test('an unread owner state defers the reminder and a bound owner suppresses it', async () => {
@@ -1017,7 +1092,7 @@ test('wizard QQ registration verifies online automatically and retries without r
 
     await waitFor(() => {
       assert.equal(rig.setupBotBodies.length, 1)
-      assert.ok(screen.getByText('保存：已完成'))
+      assert.ok(screen.getByText('已配置'))
     }, { timeout: 3_000 })
     assert.deepEqual(rig.setupBotBodies[0], {
       name: 'main',
@@ -1051,7 +1126,7 @@ test('wizard QQ registration verifies online automatically and retries without r
       accountReadsAfter > accountReadsBefore,
       `expected an explicit account read, calls=${JSON.stringify(rig.calls)}`,
     )
-    assert.ok(await screen.findByText('保存：已完成'))
+    assert.ok(await screen.findByText('已配置'))
     assert.equal(rig.progress.steps.qq.saved, true)
     assert.equal(rig.setupBotBodies.length, 1)
     assert.ok(!JSON.stringify(rig.saves).includes('fixture-app-secret'))
@@ -1083,7 +1158,7 @@ test('wizard QQ step embeds manual password entry and marks the step saved only 
 
     await waitFor(() => {
       assert.equal(rig.setupBotBodies.length, 1)
-      assert.ok(screen.getByText('保存：已完成'))
+      assert.ok(screen.getByText('已配置'))
     })
     assert.deepEqual(rig.setupBotBodies[0], {
       name: 'main',

@@ -1336,6 +1336,7 @@ test('对齐：后端每条路由在前端都有入口', async () => {
     readFileSync(new URL('../client/src/shared/api.js', import.meta.url), 'utf8'),
     readFileSync(new URL('../client/src/app/product-routes.js', import.meta.url), 'utf8'),
     readFileSync(new URL('../client/src/product/memory-sync-panel.js', import.meta.url), 'utf8'),
+    readFileSync(new URL('../client/src/product/maintenance-panel.js', import.meta.url), 'utf8'),
     readFileSync(new URL('../client/src/product/qq-reconnect.js', import.meta.url), 'utf8'),
   ].join('\n');
   const proxy = readFileSync(new URL('../../deepseek-harness/apps/desktop/src/roost-web-proxy.ts', import.meta.url), 'utf8');
@@ -1414,6 +1415,7 @@ test('对齐：前端调用的每个路径后端都存在', async () => {
     readFileSync(new URL('../client/src/shared/panel-transactions.js', import.meta.url), 'utf8'),
     readFileSync(new URL('../client/src/shared/api.js', import.meta.url), 'utf8'),
     readFileSync(new URL('../client/src/product/memory-sync-panel.js', import.meta.url), 'utf8'),
+    readFileSync(new URL('../client/src/product/maintenance-panel.js', import.meta.url), 'utf8'),
     readFileSync(new URL('../client/src/product/qq-reconnect.js', import.meta.url), 'utf8'),
   ].join('\n');
 

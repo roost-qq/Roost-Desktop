@@ -185,6 +185,30 @@ describe('Roost product navigation policy', () => {
     await panel.dispose()
   })
 
+  it('moves focus without activating product routes and uses the same leave barrier on the brand', async () => {
+    const { selectPanel, view } = await bench()
+    const home = view.getByRole('button', { name: 'home' })
+    const last = view.getByRole('button', { name: 'diagnostics' })
+    home.focus()
+    fireEvent.keyDown(home, { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(view.getByRole('button', { name: 'sessions' }))
+    fireEvent.keyDown(document.activeElement!, { key: 'End' })
+    expect(document.activeElement).toBe(last)
+    fireEvent.keyDown(last, { key: 'Home' })
+    expect(document.activeElement).toBe(home)
+    fireEvent.keyDown(home, { key: 'ArrowUp' })
+    expect(document.activeElement).toBe(last)
+    expect(selectPanel).not.toHaveBeenCalled()
+    const commit = deferred<{ committed: boolean }>()
+    const requestPanel = vi.fn(() => commit.promise)
+    ;(globalThis as Record<string, unknown>).__ROOST_PRODUCT_NAVIGATION_BRIDGE__ = { requestPanel }
+    fireEvent.click(view.getByRole('button', { name: 'Roost · home' }))
+    expect(requestPanel.mock.calls).toHaveLength(1)
+    expect(selectPanel).not.toHaveBeenCalled()
+    commit.resolve({ committed: true })
+    await waitFor(() => { expect(selectPanel).toHaveBeenCalledExactlyOnceWith(ROOST_PRODUCT_PANEL_IDS.home) })
+  })
+
   it('hides the Workspace tree on management pages and keeps it on Sessions', async () => {
     const { selectPanel, view } = await bench()
     fireEvent.click(view.getByRole('button', { name: 'home' }))

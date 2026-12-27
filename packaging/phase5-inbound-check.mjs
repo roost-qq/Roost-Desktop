@@ -256,6 +256,19 @@ async function exercise(transport, { buildMessage, HostBridge, createHostServer 
       })
       assert.equal(response.status, 404, 'Old desktop updater must be absent: ' + removed)
     }
+    if (reconnect) {
+      const path = '/desktop/maintenance'
+      const headers = { 'x-roost-maintenance': '1' }
+      await request(path, { action: 'inspect' }, {}, 403)
+      const off = await request(path, { action: 'automatic', enabled: false }, headers)
+      assert.equal(off.automatic, false)
+      assert.equal((await request(path, { action: 'recent' }, headers)).checked, 0)
+      const space = await request(path, { action: 'inspect' }, headers)
+      assert.ok(space.ok && [space.work, space.cache, space.chats].every(Number.isSafeInteger))
+      await request(path, { action: 'clear' }, headers, 400)
+      await request(path, { action: 'clear', confirm: 'cache-only', path: workspace }, headers, 400)
+      assert.equal((await request(path, { action: 'clear', confirm: 'cache-only' }, headers)).ok, true)
+    }
     let explicitLogins = 0
     const startOwned = async () => {
       const displace = reconnect ? marker + '.displace-' + explicitLogins : null

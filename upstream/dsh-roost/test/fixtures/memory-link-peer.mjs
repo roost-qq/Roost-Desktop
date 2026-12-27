@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { createLinkedMemory } from '../../src/memory-link-data.js';
 import { createMemoryLink } from '../../src/memory-link.js';
+import { createSettingsBridge } from '../../src/linked-settings.js';
 import { createPersonaBridge } from '../../src/linked-persona.js';
 import { createPersonas } from '../../src/personas.js';
 import { createMemory } from '../../src/memory.js';
@@ -29,7 +30,12 @@ export async function testPeer() {
   let id = 'test-pc';
   personas.save(id, '---\nlabel: 测试小茶\nselfName: 茶\ntools: [admin]\n---\n桌面设定 🍵\n## 说话示例\n今天喝茶吗？');
   const persona = createPersonaBridge({ personas, current: () => ({ id }), activate(next) { id = next; } });
+  let preferences = { group: { replyPrivate: true, responseDefault: 'off' } };
+  const settings = createSettingsBridge({ botOf: () => '123456789', profileOf: () => id,
+    config: () => preferences, patch: value => { preferences = { ...preferences, ...value }; },
+    sessions: () => people, personas });
   const desktop = createMemoryLink({
+    settings,
     dataDir: dir, botOf: () => '123456789', profileOf: () => id, scopeOf: () => 'scope', persona,
     memory: createLinkedMemory({ memory, sessions: () => people }),
     adapters: () => [{ name: 'test', ip: '127.0.0.1', mask: '255.0.0.0' }],
@@ -57,6 +63,12 @@ export async function testPeer() {
       case 'sync': case 'pause': case 'resume': case 'unpair':
         await desktop.panel(action);
         break;
+      case 'send-rules': case 'receive-rules':
+        await desktop.panel('settings-offer', '', { kind: 'rules', direction: action === 'send-rules' ? 'pc' : 'phone' });
+        break;
+      case 'apply-rules':
+        await desktop.panel('settings-apply', '', { id: settings.status().id });
+        break;
       case 'clear': desktop.clear(chat.chatId); break;
       case 'status': break;
       default: throw new Error('Unknown test action');
@@ -64,6 +76,7 @@ export async function testPeer() {
     const s = await desktop.panel();
     return { paired: s.paired, received: s.received, pending: s.pending, enabled: s.enabled,
       persona: persona.read().card.text, tools: personas.read(id).tools, active: s.personaActive, conflict: s.personaConflict,
+      privateEnabled: preferences.group.replyPrivate, groupDefault: preferences.group.responseDefault,
       hasPhoneTurn: desktop.context(chat, payload).includes('手机上的回复'),
       facts: memory.listFull('').global.filter(f => !f.archivedAt).map(f => f.text),
       archived: memory.listFull('').global.filter(f => f.archivedAt).map(f => f.text) };

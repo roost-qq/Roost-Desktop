@@ -77,9 +77,7 @@ Function un.BeginCleanup
   SetOutPath $TEMP
   cleanupRetry:
   !ifdef ROOST_DESKTOP_MANUAL_PRODUCT
-    ${IfNot} ${isUpdated}
-      !insertmacro RoostWaitForExit
-    ${EndIf}
+    !insertmacro RoostConfirmAndWait "$INSTDIR"
   !endif
   System::Call '$PLUGINSDIR\window-frame.dll::UninstallPayload(p $UnSession, w "$INSTDIR", w "${APP_EXECUTABLE_FILENAME}", w "${UNINSTALL_FILENAME}") i.r0 ?c'
   ${If} $0 != 0

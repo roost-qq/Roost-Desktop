@@ -1,6 +1,9 @@
 {
   "nsisLanguage": "SIMPCHINESE",
   "strings": {
+    "INSTALLER_CLOSE_INSTALL": "Roost Desktop 正在运行。是否立即关闭应用并继续安装？未完成的回复可能会中断。选择“取消”将保留应用运行。",
+    "INSTALLER_CLOSE_UNINSTALL": "Roost Desktop 正在运行。是否立即关闭应用并继续卸载？未完成的回复可能会中断。选择“取消”将保留应用运行。",
+    "INSTALLER_CLOSE_RETRY": "暂时无法确认 Roost Desktop 已退出。请处理应用中可能出现的保存提示，然后点“重试”继续。",
     "INSTALLER_UPDATE_WAIT": "正在安装更新，更新完成后将自动重启应用。",
     "INSTALLER_INSTALL": "立即安装",
     "INSTALLER_FINISH": "完成",

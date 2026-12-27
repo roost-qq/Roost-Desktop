@@ -34,6 +34,7 @@ function fixture(t) {
             async *stream({ model }) {
                 calls.push(model);
                 if (source.fail) throw new Error('private-error');
+                if (source.empty) return;
                 yield { type: 'text-delta', text: 'ok' };
             },
         },
@@ -141,9 +142,13 @@ test('desktop /quick records actual stream success and failure for the selected 
     assert.equal((await status()).test, 'untested');
     assert.equal((await quick('model.set', { default: b })).ok, true);
     assert.equal((await status()).test, 'passed');
+    source.empty = true;
+    assert.equal((await quick('model.ping', b)).code, 'MODEL_EMPTY_REPLY');
+    assert.equal((await status()).test, 'failed');
+    source.empty = false;
     source.fail = true;
     assert.equal((await quick('model.ping', b)).ok, false);
     assert.equal((await status()).test, 'failed');
-    assert.deepEqual(calls, ['model-b', 'model-b']);
+    assert.deepEqual(calls, ['model-b', 'model-b', 'model-b']);
     assert.doesNotMatch(readFileSync(file, 'utf8'), /private-error/);
 });

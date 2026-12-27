@@ -1,6 +1,9 @@
 {
   "nsisLanguage": "PORTUGUESEBR",
   "strings": {
+    "INSTALLER_CLOSE_INSTALL": "O Roost Desktop está em execução. Fechar o aplicativo agora e continuar a instalação? Respostas em andamento podem ser interrompidas. Selecione Cancelar para manter o aplicativo aberto.",
+    "INSTALLER_CLOSE_UNINSTALL": "O Roost Desktop está em execução. Fechar o aplicativo agora e continuar a desinstalação? Respostas em andamento podem ser interrompidas. Selecione Cancelar para manter o aplicativo aberto.",
+    "INSTALLER_CLOSE_RETRY": "Não foi possível confirmar o encerramento do Roost Desktop. Responda às solicitações para salvar alterações e selecione Repetir.",
     "INSTALLER_UPDATE_WAIT": "Instalando a atualização. O aplicativo será reiniciado automaticamente ao concluir.",
     "INSTALLER_INSTALL": "Instale agora",
     "INSTALLER_FINISH": "Concluir",

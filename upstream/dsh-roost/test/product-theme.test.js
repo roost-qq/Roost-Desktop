@@ -23,3 +23,12 @@ test('1024x720 and zoomed layouts retain scrolling and wrapping', () => {
   assert.match(PRODUCT_CSS, /\.rpp-actions\s*\{[^}]*flex:\s*1 0 100%/)
 })
 
+test('small panels, keyboard focus, and reduced motion keep controls usable in both color schemes', () => {
+  assert.match(PRODUCT_CSS, /--rpp-accent: #116958/)
+  assert.match(PRODUCT_CSS, /--rpp-accent: #76d5bc/)
+  assert.match(PRODUCT_CSS, /@container roost \(max-width: 700px\)[\s\S]*\.rpp-settings-quick \{ grid-template-columns: minmax\(0,1fr\)/)
+  assert.match(PRODUCT_CSS, /\.rpp-root summary:focus-visible/)
+  assert.match(PRODUCT_CSS, /@media \(prefers-reduced-motion: reduce\)[\s\S]*transition: none/)
+  assert.match(PRODUCT_CSS, /\.rpp-button\[aria-busy="true"\].*cursor: progress/)
+})
+

@@ -171,6 +171,22 @@ test('wizard restores a failed connection, allows a key change and leaves the ne
   }
 })
 
+test('a legacy ping with empty text cannot validate the wizard or cause a second billable call', async () => {
+  const rig = fixture({ initial: account, wizardModel: { revision: 'a', test: 'passed' } })
+  try {
+    await screen.findByText('连接测试已通过')
+    await act(async () => {})
+    await rig.testConnection({ ok: true, text: '   ' })
+    await screen.findByText('未收到有效回复')
+    assert.equal(rig.state.rejected, true)
+    assert.equal((await rig.save()).ok, false)
+    assert.equal(rig.calls('model.ping').length, 1)
+    assert.deepEqual(rig.state.results, [{ ...account, status: 'failed' }])
+  } finally {
+    rig.dispose()
+  }
+})
+
 test('an explicit non-auth failure overrides a prior pass until a successful retest', async () => {
   const rig = fixture({ initial: account, wizardModel: { revision: 'a', test: 'passed' } })
   try {

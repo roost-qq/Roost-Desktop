@@ -19,7 +19,7 @@
  * pointing at carries no bar.
  */
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { PointerEvent as ReactPointerEvent } from 'react'
+import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
 import clsx from 'clsx'
 import {
   FishLogo, IconAppsAddOutlineRegular, IconNewChatOutlineMedium, IconNewChatOutlineRegular,
@@ -32,7 +32,7 @@ import type {
   SidebarSectionOwnerProps,
 } from './contract/slots.ts'
 import { FIXED_PANEL_ID } from './panel-pins.ts'
-import { isRoostProductManagementPanel, isRoostProductPanelId, ROOST_PRODUCT_PANEL_ITEMS } from './roost-product-nav.tsx'
+import { isRoostProductManagementPanel, isRoostProductPanelId, ROOST_PRODUCT_PANEL_IDS, ROOST_PRODUCT_PANEL_ITEMS } from './roost-product-nav.tsx'
 import { createScrollHandoff } from './scroll-handoff.ts'
 import css from './SidebarRoot.module.css'
 
@@ -47,6 +47,19 @@ function localBuildVersion(): string | undefined {
   return version
     + (commit === undefined ? '' : `-${commit}`)
     + (process.env.DSH_CLIENT_GIT_DIRTY === 'true' ? '-dirty' : '')
+}
+
+// Moving focus must not leave a dirty form. Only button activation commits a route.
+function focusProductPanel(event: ReactKeyboardEvent<HTMLElement>): void {
+  if (event.defaultPrevented || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return
+  if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
+  const rows = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button[data-product-panel]'))
+  const index = rows.findIndex(row => row === event.target)
+  if (index < 0) return
+  const next = event.key === 'Home' ? 0 : event.key === 'End' ? rows.length - 1
+    : (index + (event.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length
+  event.preventDefault()
+  rows[next]?.focus()
 }
 
 type PanelRowProps =
@@ -76,6 +89,7 @@ function PanelRow({
         <button
           type="button"
           className={css.panelRow}
+          data-product-panel={isRoostProductPanelId(id) ? id : undefined}
           aria-label={label}
           aria-describedby={trailing}
           aria-current={active ? 'page' : undefined}
@@ -175,6 +189,7 @@ export function SidebarRoot({
   const visiblePanels = productNavigation
     ? panels.filter(panel => isRoostProductPanelId(panel.id))
     : panels
+  const home = productNavigation ? visiblePanels.find(panel => panel.id === ROOST_PRODUCT_PANEL_IDS.home) : undefined
   const hideWorkspaces = productNavigation && isRoostProductManagementPanel(activePanelId)
   const hasEntryActions = useEntryActions(registered => registered)
   const shortcut = useShortcuts(rows => rows.find(row => row.id === 'sidebar.left.toggle'))
@@ -300,6 +315,7 @@ export function SidebarRoot({
       )}
       style={wide ? { width: !drawer && collapsed ? lastWideWidth.current : width } : undefined}
       data-sidebar-animating={animating || undefined}
+      data-product-sidebar={productNavigation || undefined}
       onPointerEnter={trackPointer}
       onPointerMove={trackPointer}
       onPointerLeave={() => { setPointerInside(false) }}
@@ -308,7 +324,7 @@ export function SidebarRoot({
           traffic lights and keeps the toggle at the sidebar's top-right. */}
       {darwinDesktop && <div className={css.topStrip} data-window-drag>{toggle}</div>}
       <div className={css.logoRow} data-window-drag>
-        {/* Expanded, the brand doubles as a New Session shortcut while the
+        {/* Roost links its brand to Home. Otherwise it doubles as a New Session shortcut while the
             access snapshot allows `session/create` — except on
             macOS, where it stays part of the logo row's window-drag surface
             (the drag-row controls rule would subtract a button);
@@ -338,17 +354,19 @@ export function SidebarRoot({
               </span>
             </span>
           )
-          return darwinDesktop || !canStartSession
+          return darwinDesktop || (!home && !canStartSession)
             ? <span className={clsx(css.brand, css.wide)}>{identity}</span>
             : (
               <button
                 type="button"
                 className={clsx(css.brand, css.wide)}
-                aria-label={t('session.new.label')}
-                aria-keyshortcuts={newShortcut?.aria}
+                aria-label={home ? `Roost · ${home.label}` : t('session.new.label')}
+                title={home?.label}
+                aria-keyshortcuts={home ? undefined : newShortcut?.aria}
                 onClick={(event) => {
                   if ((event.target as Element).closest('[data-copy-version]') !== null) return
-                  openNewSession()
+                  if (home) void navigateProductPanel(home.id)
+                  else openNewSession()
                 }}
               >
                 {identity}
@@ -394,7 +412,8 @@ export function SidebarRoot({
           data-sidebar-scrollport={wide ? '' : undefined}
         >
           {visiblePanels.length > 0 && (
-            <nav className={css.panelList} aria-label={t('panels.label')}>
+            <nav className={css.panelList} aria-label={t('panels.label')}
+              onKeyDown={productNavigation ? focusProductPanel : undefined}>
               {visiblePanels.filter(({ id }) => productNavigation || id === FIXED_PANEL_ID || !hasEntryActions || !unpinned.includes(id)).map(({ id, label }) => (
                 <PanelRow
                   key={id}

@@ -49,6 +49,9 @@ import { createQuota, shouldCharge, QUOTA_DEFAULTS } from './quota.js';
 import { createSetup } from './setup.js';
 import { createDesktopOnboarding } from './desktop-onboarding.js';
 import { createDesktopResume } from './desktop-resume.js';
+import { createDesktopHandoff } from './desktop-handoff.js';
+import { createSettingsBridge } from './linked-settings.js';
+import { releaseService, desktopStorage } from './desktop-maintenance.js';
 import { createDesktopFirstReply, FIRST_REPLY_HINT, firstReplyText } from './desktop-first-reply.js';
 import { createDesktopModelTest } from './desktop-model-test.js';
 import { configuredBot, createMemoryLink } from './memory-link.js';
@@ -6820,8 +6823,23 @@ export function apply(ctx) {
         const reconnectQQ = isDesktopManaged() ? createDesktopReconnect({
             setup, botOf: () => configuredBot(process.env.ROOST_HOME),
         }) : null;
-        // Only the default persona is portable. Keep per-chat bindings and isolation local.
+        const desktopReleases = desktopTarget ? releaseService(dataDir()) : null;
+        const desktopHandoff = desktopTarget ? createDesktopHandoff({
+            setup, botOf: () => configuredBot(process.env.ROOST_HOME),
+            subscribed: () => Boolean(roostRef?.subscribed && directUrl()),
+            active: () => turnAborts.size > 0, reconnect: reconnectQQ,
+        }) : null;
         const memoryLink = isDesktopManaged() ? createMemoryLink({
+            handoff: desktopHandoff,
+            settings: createSettingsBridge({
+                botOf: () => configuredBot(process.env.ROOST_HOME), setup, personas,
+                profileOf: () => linkedFingerprint('profile', cfg.persona?.current || 'default',
+                    personaScope.state().enabled, personaScope.state().policy),
+                config: () => cfg, patch: value => { cfg = patchConfig(value); },
+                sessions: () => sessions.list().map(c => ({
+                    chatId: unscopeKey(c.chatId), kind: c.kind || kindFromPreset(c.preset),
+                })),
+            }),
             dataDir: dataDir(),
             botOf: () => configuredBot(process.env.ROOST_HOME),
             persona: createPersonaBridge({
@@ -9698,7 +9716,9 @@ export function apply(ctx) {
                 log.info(`同一条消息重复投递，已忽略：${hint.slice(0, 30)}`);
                 return;
             }
-            const verdict = roostDecider.check(evt);
+            const verdict = desktopTarget && evt?.chat?.kind === 'c2c' && cfg.group?.replyPrivate === false
+                ? { go: false, reason: '已在回复规则中暂停 QQ 私聊', mode: 'none' }
+                : roostDecider.check(evt);
             if (!verdict.go) {
                 /**
                  * 只旁听：判定已经明确说「不回」，但记忆要留下。
@@ -26850,6 +26870,25 @@ export function apply(ctx) {
                         return send(res, 403, { ok: false });
                     return send(res, 200, await reconnectQQ());
                 }),
+                route('/desktop/maintenance', async (req, res) => {
+                    if (!desktopReleases || req.headers?.['x-roost-maintenance'] !== '1')
+                        return send(res, 403, { ok: false });
+                    if (req.method !== 'POST') return send(res, 405, { ok: false });
+                    const body = await bodyOf(req);
+                    try {
+                        if (['recent', 'check', 'automatic'].includes(body?.action))
+                            return send(res, 200, await desktopReleases.run(body.action, body.enabled));
+                        const storage = desktopStorage({ dir: dataDir(), workspace: process.env.ROOST_DESKTOP_WORKSPACE_ROOT,
+                            avatars, media: mediaCache });
+                        if (body?.action === 'inspect') return send(res, 200, await storage.inspect());
+                        if (body?.action === 'clear' && body.confirm === 'cache-only' &&
+                            Object.keys(body).every(k => k === 'action' || k === 'confirm'))
+                            return send(res, 200, await storage.clear());
+                    } catch {
+                        return send(res, 503, { ok: false, message: '操作未完成，请检查网络或本机存储。' });
+                    }
+                    return send(res, 400, { ok: false });
+                }),
                 route('/desktop/memory-sync', async (req, res) => {
                     if (!memoryLink)
                         return send(res, 403, { ok: false, message: '仅桌面版支持手机联动。' });
@@ -26860,7 +26899,7 @@ export function apply(ctx) {
                     if (req.headers?.['x-roost-link'] !== '1')
                         return send(res, 403, { ok: false });
                     const body = await bodyOf(req);
-                    const result = await memoryLink.panel(body?.action, body?.ip);
+                    const result = await memoryLink.panel(body?.action, body?.ip, body?.payload);
                     return send(res, result.ok ? 200 : 409, result);
                 }),
                 route('/desktop/onboarding', async (req, res) => {

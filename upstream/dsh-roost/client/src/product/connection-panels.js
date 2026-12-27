@@ -736,6 +736,8 @@ export function createConnectionPanels(React, uiDeps = {}) {
           ownerBound ? '已绑定主人' : '主人可选')) : h('div', { className: 'rpp-grid' },
         h(StatusCard, {
           title: 'Roost 直连',
+          compact: true,
+          icon: 'connections',
           status: linkStatus,
           source: '/roost/pair',
           checkedAt: pair ? Date.now() : 0,
@@ -746,6 +748,8 @@ export function createConnectionPanels(React, uiDeps = {}) {
           pair?.host?.error ? h('div', { className: 'rpp-error' }, pair.host.error) : null),
         h(StatusCard, {
           title: '主人绑定',
+          compact: true,
+          icon: 'permissions',
           status: {
             tone: owners.length ? 'good' : 'warn',
             label: owners.length ? `已绑定 ${owners.length} 个主人` : '尚未绑定主人',
@@ -904,6 +908,8 @@ export function createConnectionPanels(React, uiDeps = {}) {
 
     return h(StatusCard, {
       title: 'QQ 账号',
+      compact: true,
+      icon: 'account',
       status: { tone, label },
       source: '/account/bots（账号在线状态）',
       checkedAt: state.checkedAt,

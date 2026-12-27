@@ -3,8 +3,9 @@ import { glyph } from './artwork.js'
 import { inspectWizardStep } from './wizard-checks.js'
 import { createConnectionPanels, createQqService } from './connection-panels.js'
 import { createModelPanel } from './model-panel.js'
-import { accountState } from '../../../src/desktop-status.js'
+import { shapeDesktopStatus } from '../../../src/desktop-status.js'
 import { createReconnectButton } from './qq-reconnect.js'
+import { ReleaseNoticeFactory } from './maintenance-panel.js'
 
 export const WIZARD_STEPS = Object.freeze([
   Object.freeze({ id: 'environment', label: '环境确认', summary: '检查本机安装' }),
@@ -283,8 +284,10 @@ export function wizardRows(progress, observed, modelRejected = false) {
       return row('info', '待测试', record.check.status === 'checked'
         ? undefined : '旧记录无法确认当前模型是否可用，请测试连接。')
     }
+    if (id === 'permissions' && live.target?.enabled === false) return row('warn', '响应已暂停')
     if (id === 'model' || record.check.status === 'passed') {
-      return { ...row('good', '已通过'), verified: true }
+      const status = { environment: '已安装', model: '已验证', qq: '当前在线', directLink: '已订阅', permissions: '响应已开启' }
+      return { ...row('good', status[id]), verified: true }
     }
     return row('info', '已保存')
   })
@@ -315,6 +318,23 @@ function statusLabel(part, labels = {}) {
     checking: '检查中',
   }[part.state] || '状态暂未读取'
   return part.stale ? `已过期 · ${label}` : label
+}
+
+// Only keep a short projection. Pairing codes, device addresses and history
+// belong in the settings page, never in workbench state.
+export function phoneLinkSummary(link) {
+  if (!link || typeof link.paired !== 'boolean') return '联动状态待确认'
+  if (!link.paired) return link.inviting ? '等待手机扫码' : '配对手机，同步记忆与人设'
+  if (link.paused) return '同步已暂停'
+  if (link.enabled === false) return '联动未启动，检查网络设置'
+  if (!link.online) return link.role === 'desktop' ? '电脑接收 QQ · 等待手机连接' : '等待手机连接'
+  const role = { desktop: '电脑接收 QQ', phone: '手机接收 QQ', both: '两端均在线', offline: 'QQ 离线' }
+  const hint = Object.hasOwn(role, link.role) ? role[link.role] : '手机在线'
+  const pending = Number.isSafeInteger(link.phonePending) && link.phonePending > 0
+  const action = link.switching ? '交接中' : link.personaConflict ? '人设待确认'
+    : pending ? link.phonePending + ' 条待同步' : link.pending ? '等待同步'
+      : link.handoffReady ? '可接回电脑' : link.phoneMode === 'manual' ? '手机手动同步' : ''
+  return action ? hint + ' · ' + action : hint
 }
 
 export function boundedRecentChats(value, limit = 6) {
@@ -348,6 +368,9 @@ export function modelStatusSummary(part) {
     return { tone: 'warn', label: part.provider === 'deepseek-account' ? 'DeepSeek 账号未登录' : 'DeepSeek 官方 API 缺少密钥' }
   }
   if (!part?.stale && part?.tested === 'failed') return { tone: 'bad', label: '连接测试未通过' }
+  if (!part?.stale && part?.state === 'configured' && part.tested === 'untested') {
+    return { tone: 'info', label: '已配置，待验证' }
+  }
   return {
     tone: statusTone(part),
     label: part?.stale
@@ -396,6 +419,7 @@ export function createHomePages(React, uiDeps = {}) {
   } = ui
   const h = React.createElement
   const ReconnectButton = createReconnectButton(React, Button)
+  const ReleaseNotice = ReleaseNoticeFactory(React, ui)
   const connections = createConnectionPanels(React, ui)
   const models = createModelPanel(React, ui)
 
@@ -429,6 +453,7 @@ export function createHomePages(React, uiDeps = {}) {
   function HomePanel({ services, navigate, route }) {
     const [showOwnerTip, setShowOwnerTip] = React.useState(false)
     const [reminders, setReminders] = React.useState([])
+    const [linkSummary, setLinkSummary] = React.useState('查看配对与同步状态')
     const scan = React.useRef(null)
     const [snapshot, setSnapshot] = React.useState({
       status: 'loading',
@@ -444,6 +469,7 @@ export function createHomePages(React, uiDeps = {}) {
     })
     const generation = React.useRef(0)
     const chatGeneration = React.useRef(0)
+    const chatPending = React.useRef(false)
 
     const readStatus = React.useCallback(async () => {
       const current = ++generation.current
@@ -460,7 +486,7 @@ export function createHomePages(React, uiDeps = {}) {
           throw new Error('暂时无法读取桌面状态')
         }
         let sources
-        const value = await services.desktopStatus.read({ key: 'home:desktop-status' }, input => { sources = input })
+        const value = await services.desktopStatus.read({ key: 'home:desktop-status', signal: controller.signal }, input => { sources = input })
         if (current !== generation.current) return
         setSnapshot({
           status: 'ready',
@@ -491,7 +517,11 @@ export function createHomePages(React, uiDeps = {}) {
         if (current !== generation.current) return
         setSnapshot((previous) => ({
           status: previous.value ? 'stale' : 'error',
-          value: previous.value,
+          value: previous.value && {
+            ...previous.value,
+            ...Object.fromEntries(['service', 'qq', 'directLink', 'model', 'response']
+              .map(key => [key, { ...previous.value[key], stale: true }])),
+          },
           checkedAt: previous.checkedAt,
           error: String(error?.message || error),
         }))
@@ -506,9 +536,11 @@ export function createHomePages(React, uiDeps = {}) {
       }
     }, [readStatus])
 
-    const readRecentChats = React.useCallback(async () => {
+    const readRecentChats = React.useCallback(async (background = false, signal) => {
+      if (background === true && chatPending.current) return
+      chatPending.current = true
       const current = ++chatGeneration.current
-      setRecentChats((previous) => ({
+      if (background !== true) setRecentChats((previous) => ({
         ...previous,
         status: previous.value.length ? 'stale-loading' : 'loading',
         error: '',
@@ -521,8 +553,9 @@ export function createHomePages(React, uiDeps = {}) {
           key: 'home:recent-chats-request',
           timeoutMs: 10000,
           scope: route?.scope,
+          signal,
         })
-        if (current !== chatGeneration.current) return
+        if (current !== chatGeneration.current || signal?.aborted) return
         const value = payloadOf(result)
         const outcome = outcomeOf(result)
         if (outcome.kind !== 'ok') {
@@ -540,12 +573,14 @@ export function createHomePages(React, uiDeps = {}) {
           error: '',
         })
       } catch (error) {
-        if (current !== chatGeneration.current) return
+        if (current !== chatGeneration.current || signal?.aborted) return
         setRecentChats((previous) => ({
           ...previous,
           status: previous.value.length ? 'stale' : 'error',
           error: String(error?.message || error),
         }))
+      } finally {
+        if (current === chatGeneration.current) chatPending.current = false
       }
     }, [route?.scope, services])
 
@@ -553,64 +588,88 @@ export function createHomePages(React, uiDeps = {}) {
       void readRecentChats()
       return () => {
         chatGeneration.current += 1
+        chatPending.current = false
         services?.requestScope?.cancel?.('home:recent-chats-request')
       }
     }, [readRecentChats, services])
 
     const value = snapshot.value
-    // During startup the QQ process and subscription can become ready in
-    // either order. Keep the workbench read-only, including after takeover.
+    // A healthy QQ connection does not imply this process is still subscribed.
+    // Refresh only live sources, without rechecking credentials or replaying
+    // onboarding. Skip suspended windows and avoid overlapping slow requests.
+    const live = React.useRef(null)
+    React.useEffect(() => { live.current = value }, [value])
     React.useEffect(() => {
-      if (!value?.qq?.configured || !services?.api?.get || typeof window === 'undefined') return
-      let closed = false, pending = false
-      const refresh = async () => {
-        if (document.hidden || closed || pending) return
-        pending = true
-        const seq = generation.current
-        let result
+      if (!services?.api?.get || typeof window === 'undefined' || snapshot.status.includes('loading')) return
+      let closed = false, active, linkRead, timer, attempts = 0
+      let lastChats = Date.now(), lastSync = 0
+      const read = async (path, key, signal) => {
         try {
-          result = payloadOf(await services.api.get('/account/bots', { key: 'home:qq', timeoutMs: 4000 }))
-        } catch {} finally { pending = false }
-        if (closed || seq !== generation.current) return
-        const status = accountState({ hasCreds: true }, result)
-        if (status.known && status.online && (!value?.service?.running || !value?.qq?.online)) {
-          void readStatus()
-          return
-        }
-        if (status.online && !value?.directLink?.connected) {
-          try {
-            const latest = payloadOf(await services.api.get('/status', { key: 'home:direct', timeoutMs: 4000 }))
-            if (closed || seq !== generation.current) return
-            if (latest?.roost?.subscribed === true) {
-              void readStatus()
-              return
-            }
-          } catch { /* A later read can confirm the subscription. */ }
-        }
-        setSnapshot(prev => {
-          const qq = prev.value?.qq
-          if (!qq?.configured || prev.status !== 'ready') return prev
-          if (!status.known && (qq.stale || prev.value.service?.running === false)) return prev
-          const next = status.known ? {
-            ...qq, state: status.state, online: status.online, onlineBots: status.onlineCount,
-            bots: status.total, takenOver: status.takenOver, retrying: status.retrying,
-            quotaWaiting: status.quotaWaiting, checkedAt: Date.now(), stale: false,
-          } : { ...qq, stale: true, state: 'stale' }
-          return { ...prev, value: { ...prev.value, qq: next } }
-        })
+          const data = payloadOf(await services.api.get(path, { key: 'home:' + key, timeoutMs: 5000, signal }))
+          return data?.ok === false || data?.stale ? null : data
+        } catch { return null }
       }
-      const timer = window.setInterval(refresh, value.qq.state === 'checking' || (value.qq.online && !value.directLink?.connected) ? 1500 : 5000)
-      window.addEventListener('focus', refresh)
-      document.addEventListener('visibilitychange', refresh)
+      const refreshLink = async () => {
+        linkRead?.abort()
+        linkRead = new AbortController()
+        const { signal } = linkRead
+        lastSync = Date.now()
+        const link = await read('/desktop/memory-sync', 'link', signal)
+        if (!closed && !signal.aborted) setLinkSummary(phoneLinkSummary(link))
+      }
+      const schedule = (next) => {
+        const waiting = next?.qq?.state === 'checking' || (next?.qq?.online && !next.directLink?.connected)
+        if (!waiting) attempts = 0
+        const delay = waiting && attempts++ < 4 ? 1500 : next?.service?.running ? 8000 : 20000
+        timer = window.setTimeout(() => refresh(), delay)
+      }
+      const refresh = async (foreground = false) => {
+        if (closed || active || document.hidden) return
+        window.clearTimeout(timer)
+        if (snapshot.status !== 'ready') { void readStatus(); return }
+        const controller = new AbortController()
+        active = controller
+        const { signal } = controller
+        const seq = generation.current
+        const previous = live.current
+        if (foreground || Date.now() - lastSync >= 15000) void refreshLink()
+        const [status, setup, qqHealth] = await Promise.all([
+          read('/status', 'direct', signal), read('/setup', 'setup', signal), read('/account/bots', 'qq', signal),
+        ])
+        if (closed || signal.aborted || seq !== generation.current) return
+        const { qq, directLink, service } = shapeDesktopStatus({ status, setup, qqHealth, previous })
+        const next = { ...previous, qq, directLink, service }
+        setSnapshot(prev => prev.status === 'ready' ? { ...prev, value: next } : prev)
+        if (foreground || Date.now() - lastChats >= 15000 || directLink.lastAt > (previous?.directLink?.lastAt || 0)) {
+          lastChats = Date.now()
+          await readRecentChats(true, signal)
+        }
+        if (closed || signal.aborted || seq !== generation.current) return
+        active = null
+        schedule(next)
+      }
+      const visibility = () => {
+        if (!document.hidden) { void refresh(true); return }
+        window.clearTimeout(timer)
+        linkRead?.abort()
+        active?.abort()
+        active = null
+      }
+      if (!document.hidden) {
+        void refreshLink()
+        schedule(live.current)
+      }
+      window.addEventListener('focus', visibility)
+      document.addEventListener('visibilitychange', visibility)
       return () => {
         closed = true
-        window.clearInterval(timer)
-        window.removeEventListener('focus', refresh)
-        document.removeEventListener('visibilitychange', refresh)
-        services?.requestScope?.cancel?.('home:qq')
-        services?.requestScope?.cancel?.('home:direct')
+        window.clearTimeout(timer)
+        linkRead?.abort()
+        active?.abort()
+        window.removeEventListener('focus', visibility)
+        document.removeEventListener('visibilitychange', visibility)
       }
-    }, [services, readStatus, value?.qq?.configured, value?.qq?.state, value?.qq?.online, value?.service?.running, value?.directLink?.connected])
+    }, [services, readStatus, readRecentChats, snapshot.status])
     const qq = value?.qq
     const reconnect = qq?.configured && !qq.quotaWaiting && (qq.stale || !qq.online)
       && (qq.state !== 'checking' || qq.retrying)
@@ -634,20 +693,25 @@ export function createHomePages(React, uiDeps = {}) {
         scope: target.scope,
       })
     }
-    const checkedAtLabel = snapshot.checkedAt ? `上次检查 · ${formatterDate(snapshot.checkedAt)}` : '等待检查结果'
+    const checkedAtLabel = snapshot.checkedAt ? `上次完整检查 · ${formatterDate(snapshot.checkedAt)}` : '等待检查结果'
+    const subscriptionUnknown = snapshot.status !== 'ready' || value?.directLink?.stale
+      || value?.directLink?.subscribed === null || value?.directLink?.state === 'unknown'
     const shortcuts = [
       ['connections', 'pairing', '直连与主人', '管理配对与主人权限'],
-      ['diagnostics', 'sources', '打开诊断', '查找连接问题，导出脱敏报告'],
+      ['diagnostics', 'sources', '一键诊断', '检查 QQ、直连、模型及发送前审核'],
+      ['settings', 'overview', '手机联动', linkSummary, 'phone'],
       ['settings', 'overview', '打开设置', '管理偏好、扩展与备份'],
     ]
     return h(Page, {
       title: '工作台',
+      icon: 'home',
       dashboard: true,
       description: checkedAtLabel,
       actions: h(React.Fragment, null,
         h(Button, { icon: 'refresh', busy: snapshot.status.includes('loading'), onClick: readStatus, title: '只读检查，不调用模型或发送消息' }, '重新检查'),
         h(Button, { variant: 'primary', trailingIcon: 'arrow', onClick: () => go('home', 'wizard') }, '配置向导')),
     },
+      h(ReleaseNotice, { api: services?.api }),
       reminders.length > 0 && h(Notice, { tone: 'warn', title: '以下设置需要确认' },
         reminders.map(row => h('div', { key: row.id, className: 'rpp-row-between' },
           h('span', null, row.reason),
@@ -665,7 +729,7 @@ export function createHomePages(React, uiDeps = {}) {
       h('div', { className: 'rpp-dashboard-layout' },
       h(Section, {
         title: '运行状态',
-        description: '只读检查，不调用模型或发送消息。',
+        description: '连接状态自动刷新，不调用模型或发送消息。',
       },
         h('div', { className: 'rpp-report-grid' },
           h(StatusCard, {
@@ -695,6 +759,8 @@ export function createHomePages(React, uiDeps = {}) {
             compact: true,
             title: 'QQ 账号',
             icon: 'account',
+            source: qq?.source || '机器人账号状态',
+            checkedAt: qq?.checkedAt,
             status: {
               tone: statusTone(value?.qq),
               label: qq?.stale ? '待确认' : statusLabel(qq, {
@@ -713,9 +779,11 @@ export function createHomePages(React, uiDeps = {}) {
               rows: [
                 ['机器人', qq?.bots == null ? '—' : `${qq.bots} 个`],
                 ['主人', qq?.owners == null ? '—' : qq.owners > 0 ? `${qq.owners} 人` : '未绑定'],
-                ['消息', qq?.stale || !qq ? '待确认' : qq.takenOver ? '可在本机接回'
-                  : qq.online ? (value?.directLink?.connected ? '可以接收消息' : '等待直连接通')
-                    : qq.configured ? (value?.service?.running === false ? '服务已停，点「重新连接」接收消息' : '等待连接') : '请先添加账号'],
+                ['消息', !qq || qq.stale || qq.state === 'unknown' || value?.service?.stale || snapshot.status !== 'ready' ? '待确认'
+                  : qq.takenOver ? '可在本机接回' : !qq.configured ? '请先添加账号'
+                    : value?.service?.running === false ? '服务已停，点「重新连接」接收消息'
+                      : !qq.online ? '等待连接' : subscriptionUnknown ? '订阅待确认'
+                        : value?.service?.running && value?.directLink?.connected ? '可以接收消息' : '等待直连接通'],
               ],
             })),
           h(StatusCard, {
@@ -740,7 +808,8 @@ export function createHomePages(React, uiDeps = {}) {
               rows: [
                 ['传输', value?.directLink?.transport || '暂未读取'],
                 ['最近事件', value?.directLink?.lastAt ? formatterDate(value.directLink.lastAt) : '暂未读取'],
-                ['协议自测', '仅检查直连链路'],
+                ['订阅', subscriptionUnknown || !value?.directLink ? '待确认'
+                  : value.directLink.connected ? '已接通' : '未接通'],
               ],
             })),
           h(StatusCard, {
@@ -756,7 +825,7 @@ export function createHomePages(React, uiDeps = {}) {
               rows: [
                 ['模型', value?.model?.model || '暂未读取'],
                 ['思考强度', value?.model?.effort || '模型默认或暂未读取'],
-                ['凭据与调用', value?.model?.credentials === 'missing'
+                ['凭据与调用', value?.model?.stale ? '待确认' : value?.model?.credentials === 'missing'
                   ? '请补充凭据或更换模型'
                   : value?.model?.tested === 'failed' ? '上次连接测试未通过'
                     : value?.model?.tested === 'passed' ? '上次连接测试通过'
@@ -799,7 +868,7 @@ export function createHomePages(React, uiDeps = {}) {
           icon: 'refresh',
           variant: 'quiet',
           busy: recentChats.status.includes('loading'),
-          onClick: readRecentChats,
+          onClick: () => readRecentChats(),
         }, '重新读取'),
       },
         recentChats.error
@@ -834,9 +903,9 @@ export function createHomePages(React, uiDeps = {}) {
         title: '快捷操作',
       },
         h('div', { className: 'rpp-surface rpp-shortcuts' },
-          shortcuts.map(([section, page, label, hint]) => h('button', {
-            type: 'button', key: page, onClick: () => go(section, page),
-          }, glyph(h, section, 18),
+          shortcuts.map(([section, page, label, hint, icon]) => h('button', {
+            type: 'button', key: label, onClick: () => go(section, page),
+          }, glyph(h, icon || section, 18),
           h('span', null, label, h('span', { className: 'rpp-note' }, hint)),
           glyph(h, 'next'))))))),
       value?.errors?.length
@@ -847,6 +916,7 @@ export function createHomePages(React, uiDeps = {}) {
             h('div', { className: 'rpp-surface rpp-card rpp-stack' },
               value.errors.map((item, index) => h('div', { key: index, className: 'rpp-error' }, String(item)))))
         : null,
+      value && ['qq', 'directLink', 'service', 'model', 'response'].some(key => value[key]?.stale || value[key]?.state === 'unknown') &&
       h('div', { className: 'rpp-footer-note' },
         '“暂未读取”表示尚无结果。“已过期”显示上次结果，请重新检查。'))
   }
@@ -1236,9 +1306,12 @@ export function createHomePages(React, uiDeps = {}) {
     const currentRow = stepRows[currentIndex]
     const directLinkIndex = WIZARD_STEPS.findIndex(step => step.id === 'directLink')
     const linkVerified = stepRows[directLinkIndex].verified === true
+    const responsePaused = observed.permissions?.target?.enabled === false
+    const canTryReply = linkVerified && !responsePaused && stepRows.slice(0, -1).every(
+      row => row.verified || (row.id === 'model' && row.status === '待测试' && !row.reason))
     const checkLabel = currentReview?.unavailable ? '暂时无法读取当前状态'
       : currentRow.status === '需复查' ? '设置已变更，保存时会重新检查'
-        : currentRow.verified ? (stepId === 'model' ? '上次连接测试通过' : '检测通过')
+        : currentRow.verified ? (stepId === 'model' ? '上次连接测试通过' : currentRow.status)
           : currentRow.tone === 'bad' ? '检测未通过' : item.saved ? currentRow.status : ''
     const [title, description] = {
       environment: ['检查 Roost 安装', '向导会自动检查内置服务，接入 QQ 时再启动。'],
@@ -1246,7 +1319,7 @@ export function createHomePages(React, uiDeps = {}) {
       qq: ['接入 QQ 机器人', '用手机 QQ 扫码，或填写机器人的 AppID 和 AppSecret。无需个人 QQ 密码。'],
       directLink: ['连接机器人与桌面端', '桌面端需要直连才能收到 QQ 消息。无需绑定主人，点「下一步」即可自动检查直连。'],
       permissions: ['确认响应与权限', '向导会沿用当前规则。你可以先调整哪些消息需要回复、允许使用哪些工具。'],
-      completion: ['核对设置', '选择任意一项可返回修改。已跳过的步骤也可以稍后补齐。'],
+      completion: ['核对设置', '已配置表示设置已保存。模型已验证表示上次测试收到了回复。实际收发请在 QQ 中确认。'],
     }[stepId]
     const changeModelTest = React.useCallback(testing => {
       setFormBusy(testing)
@@ -1263,7 +1336,8 @@ export function createHomePages(React, uiDeps = {}) {
 
     return h(Page, {
       title: '配置向导',
-      description: repairing ? '只需确认当前设置，其他步骤会保留。' : '点「下一步」自动保存并检查，退出后可继续上次的进度。',
+      icon: 'wizard',
+      description: repairing ? '只需确认当前设置，其他步骤会保留。' : '下一步会自动保存并检查。退出后可接着配置。',
       actions: h(Button, {
         disabled: Boolean(busy || formBusy),
         onClick: () => navigate?.({ section: 'home', page: 'dashboard' }),
@@ -1344,15 +1418,19 @@ export function createHomePages(React, uiDeps = {}) {
                       h('span', null, row.label), h(Status, { tone: row.tone }, row.status), glyph(h, 'next')))),
                   stepRows.some(row => row.reason) && h(Notice, { tone: 'warn', title: '请检查标记的设置' },
                     stepRows.filter(row => row.reason).map(row => h('div', { key: row.id }, row.label + ' · ' + row.reason))),
-                  linkVerified && !stepRows.some(row => row.reason) &&
+                  responsePaused && h(Notice, { tone: 'warn', title: '自动回复已暂停' },
+                    '请在「响应与权限」中开启响应，再通过 QQ 测试回复。'),
+                  canTryReply &&
                     h(Notice, { tone: 'info', title: '最后，发一条 QQ 消息试试' },
-                      '请在 QQ 中私聊机器人，确认能收到回复。标为「待测试」的模型还没有做过连接测试。'),
+                      '请私聊机器人，再到群里 @ 它，确认两处都能收到回复。实际调用模型可能计费。'),
+                  linkVerified && !responsePaused && !canTryReply && !stepRows.some(row => row.reason) &&
+                    h(Notice, { tone: 'info', title: '回复条件尚未确认' }, '请检查上方未完成的项目，确认 QQ 已在线且响应已开启。'),
                   !linkVerified && h(Notice, { tone: 'warn', title: '还没有验证直连' },
                       h('div', { className: 'rpp-stack' },
                         h('span', null, '即使机器人已在线，直连未接通时，QQ 消息也不会进入桌面会话。主人可以稍后绑定。'),
                         h('div', null, h(Button, { disabled: locked || blocked, onClick: () => handleStep(directLinkIndex) }, '返回检查直连')))))),
               !complete && !modelRejected && (item.saved || checkLabel) ? h('div', { className: 'rpp-row' },
-                item.saved && currentRow.status !== '需复查' && h(Status, { tone: 'info' }, '保存：已完成'),
+                item.saved && currentRow.status !== '需复查' && h(Status, { tone: 'info' }, '已配置'),
                 checkLabel && h(Status, { tone: stepRows[currentIndex].tone }, checkLabel),
                 item.check?.checkedAt > 0 && h('span', { className: 'rpp-note' },
                   WIZARD_CHECK_SOURCES[stepId] + ' · ' + formatterDate(item.check.checkedAt))) : null)),
@@ -1365,7 +1443,7 @@ export function createHomePages(React, uiDeps = {}) {
               h(Button, { onClick: () => setDiscard(null) }, '继续编辑'),
               h(Button, { variant: 'danger', onClick: () => run(discard.action, discard.index, true) }, '放弃修改并继续'))),
           h('div', { className: 'rpp-row-between rpp-wizard-actions' },
-            h(Button, { disabled: locked || blocked || currentIndex === 0, onClick: () => run('visit', currentIndex - 1) }, '上一步'),
+            h(Button, { icon: 'back', disabled: locked || blocked || currentIndex === 0, onClick: () => run('visit', currentIndex - 1) }, '上一步'),
             h('div', { className: 'rpp-actions' },
               !complete && !repairing && h(Button, { disabled: locked || blocked, variant: 'quiet', onClick: () => run('skip') },
                 stepId === 'directLink' ? '暂时跳过直连' : '暂时跳过'),

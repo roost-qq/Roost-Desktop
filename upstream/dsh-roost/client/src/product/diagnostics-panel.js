@@ -77,7 +77,7 @@ export function buildDiagnosticHealth(snapshot) {
     running: service.running,
     listening: service.listening,
     configured: qq.configured,
-    connected: directLink.connected,
+    connected: directLink.stale || directLink.subscribed === null ? undefined : directLink.connected,
     state: service.state,
     checkedAt: Number(snapshot?.checkedAt) || Number(service.checkedAt) || undefined,
   })
@@ -193,40 +193,71 @@ export function buildDiagnosticsInput({
   })
 }
 
-function toneFor(state) {
-  if (['ready', 'online', 'configured', 'enabled'].includes(state)) return 'good'
-  if (['checking', 'loading'].includes(state)) return 'info'
-  if (['error', 'unconfigured'].includes(state)) return 'bad'
-  if (['offline', 'stopped', 'disabled', 'partial'].includes(state)) return 'warn'
-  return 'unknown'
+// Only the decision and time from the latest review belong in diagnostics.
+// Keep its text, chat identifiers and any failure details out of state/export.
+export async function readLatestReview(api) {
+  if (!api?.get) return null
+  const value = payloadOf(await api.get('/review/log?limit=1', { key: 'diagnostics:review', timeoutMs: 5000 }))
+  if (!Array.isArray(value?.items) || value.stale || value.ok === false) return null
+  if (!value.items.length) return { decision: 'none' }
+  const item = value.items[0]
+  if (!['pass', 'fixed', 'skipped', 'blocked', 'released', 'releasing'].includes(item?.decision)) return null
+  return { decision: item.decision, at: Number.isSafeInteger(item.at) && item.at > 0 ? item.at : 0 }
 }
 
-function cardOf(title, part, detail = null) {
-  const stateLabels = {
-    ready: '可用',
-    online: '在线',
-    configured: '已配置',
-    enabled: '已开启',
-    partial: '部分配置',
-    checking: '检查中',
-    offline: '离线',
-    stopped: '已停止',
-    disabled: '已暂停',
-    unconfigured: '未配置',
-    error: '读取失败',
+export function diagnosticCards(snapshot, latestReview) {
+  if (!snapshot) return []
+  const { service, qq, directLink, model, response } = snapshot
+  const cards = []
+  const add = (title, part, route, action, describe) => {
+    const [tone, label, detail] = !part || part.stale || part.state === 'stale'
+      ? ['stale', '待确认', '未读到最新状态，请稍后再诊断。'] : describe()
+    cards.push({ title, status: { tone, label }, detail, checkedAt: part?.checkedAt, route, action })
   }
-  return {
-    title,
-    status: {
-      tone: part?.stale ? 'stale' : toneFor(part?.state),
-      label: part?.stale
-        ? `已过期 · ${stateLabels[part.state] || '状态需要重新读取'}`
-        : stateLabels[part?.state] || '状态暂未读取',
-    },
-    source: part?.source || '来源暂未读取',
-    checkedAt: part?.checkedAt,
-    detail,
-  }
+  add('桌面服务', service, { section: 'connections', page: 'overview' }, '管理服务', () => {
+    if (service.installed === false) return ['bad', '未安装', '未找到内置服务，请检查桌面版安装。']
+    if (service.running === false) return ['warn', '已停止', '要在这台电脑收消息，请先启动服务。']
+    if (service.running) return ['good', '运行中', '接下来检查 QQ 账号和直连订阅。']
+    return ['unknown', '待确认', '请检查本机服务。']
+  })
+  add('QQ 账号', qq, { section: 'connections', page: 'registration' }, '管理账号', () => {
+    if (qq.state === 'unconfigured') return ['warn', '未配置', '请扫码或填写机器人凭证。']
+    if (qq.takenOver) return ['warn', '其他设备已接管', '要在电脑上接收消息，请先确认手机已停止，再手动重连。']
+    if (qq.quotaWaiting) return ['warn', '等待额度恢复', '暂时无法重新登录，请等待额度恢复。']
+    if (qq.retrying || qq.state === 'checking') return ['info', '连接中', '正在连接 QQ，请稍后再诊断。']
+    if (qq.online) return ['good', '在线', 'QQ 连接正常，桌面端还需要订阅消息。']
+    return qq.online === false ? ['warn', '离线', '请确认服务已启动，再检查机器人连接。']
+      : ['unknown', '待确认', '请查看当前账号的连接状态。']
+  })
+  add('Roost 直连', directLink, { section: 'connections', page: 'pairing' }, '检查直连', () => {
+    if (service?.running === false && !service.stale) return ['warn', '服务已停', '先启动服务，再检查订阅。']
+    if (directLink.subscribed === null) return ['unknown', '订阅待确认', '请在直连页检查本机订阅。']
+    if (directLink.connected) return ['good', '已订阅', '当前电脑已接通消息订阅。']
+    return ['warn', '未接通', 'QQ 在线时仍收不到消息，请检查配对和订阅状态。']
+  })
+  add('回复模型', model, { section: 'models', page: 'selection' }, '检查模型', () => {
+    if (model.credentials === 'missing') return ['bad', '缺少凭据', '请检查当前供应商的登录状态或 API Key。']
+    if (model.tested === 'failed') return ['bad', '测试未通过', '请查看模型页的测试结果，按提示处理后手动重试。']
+    if (model.tested === 'passed') return ['good', '上次测试通过', '当前配置已通过连接测试。本次诊断没有调用模型。']
+    if (model.state === 'configured') return ['info', '已配置，待验证', '可在模型页手动测试连接，供应商可能计费。']
+    return ['warn', '未确认默认模型', '请选择默认模型，并检查会话单独使用的模型。']
+  })
+  add('自动回复', response, { section: 'permissions', page: 'response' }, '检查响应规则', () => {
+    if (response.enabled === false) return ['warn', '已暂停', '可以收消息，但不会自动回复。请按需开启响应。']
+    if (response.enabled === true) return ['good', '已开启', '只回复符合规则的消息。群聊可尝试 @ 机器人。']
+    return ['unknown', '待确认', '请查看响应开关和权限规则。']
+  })
+  add('发送前审核', response, { section: 'settings', page: 'automation', tab: 'review' }, '查看审核记录', () => {
+    const decision = latestReview?.decision
+    const result = { pass: '通过', fixed: '已修改', skipped: '已跳过', blocked: '拦截', released: '已放行', releasing: '放行中' }[decision]
+    const last = result ? '最近一条记录' + (latestReview.at ? '（' + formatterDate(latestReview.at) + '）' : '') + '为' + result + '。'
+      : decision === 'none' ? '暂无审核记录。' : '暂时读不到审核记录。'
+    const enabled = response.reviewEnabled
+    const label = enabled === true ? '已开启' : enabled === false ? '已关闭' : '待确认'
+    if (decision === 'blocked') return ['warn', label, last + '请核对是否为要排查的消息。']
+    return ['info', label, last]
+  })
+  return cards
 }
 
 const SOURCE_TOOL_TITLES = Object.freeze({
@@ -266,6 +297,7 @@ export function createDiagnosticsPanel(React, uiDeps = {}) {
   function DiagnosticsPanel({ panelId, section, route, navigate, services, legacy }) {
     const page = route?.page === 'logs' ? 'logs' : 'sources'
     const [snapshot, setSnapshot] = React.useState(null)
+    const [latestReview, setLatestReview] = React.useState(null)
     const [support, setSupport] = React.useState(null)
     const [desktopMetadata, setDesktopMetadata] = React.useState(null)
     const [metadataState, setMetadataState] = React.useState({
@@ -292,7 +324,7 @@ export function createDiagnosticsPanel(React, uiDeps = {}) {
         error: '',
       }))
       try {
-        const [statusRead, supportRead, metadataRead] = await Promise.allSettled([
+        const [statusRead, supportRead, metadataRead, reviewRead] = await Promise.allSettled([
           typeof services?.desktopStatus?.read === 'function'
             ? services.desktopStatus.read({ key: 'diagnostics:desktop-status' })
             : Promise.resolve(null),
@@ -303,6 +335,7 @@ export function createDiagnosticsPanel(React, uiDeps = {}) {
               })
             : Promise.resolve(null),
           readDesktopMetadataProjection(services),
+          readLatestReview(services?.api),
         ])
         if (current !== generation.current) return
         const statusResult = statusRead.status === 'fulfilled' ? statusRead.value : null
@@ -316,7 +349,8 @@ export function createDiagnosticsPanel(React, uiDeps = {}) {
             }
         const supportValue = payloadOf(supportResult)
         const metadataValue = payloadOf(metadataResult)
-        if (statusResult) setSnapshot(statusResult)
+        setSnapshot(statusResult)
+        setLatestReview(reviewRead.status === 'fulfilled' ? reviewRead.value : null)
         setSupport(supportValue)
         if (metadataValue) setDesktopMetadata(metadataValue)
         const statusError = statusRead.status === 'rejected'
@@ -343,6 +377,8 @@ export function createDiagnosticsPanel(React, uiDeps = {}) {
         })
       } catch (error) {
         if (current !== generation.current) return
+        setSnapshot(null)
+        setLatestReview(null)
         setLoadState((previous) => ({
           status: previous.checkedAt ? 'stale' : 'error',
           error: String(error?.message || error),
@@ -361,6 +397,7 @@ export function createDiagnosticsPanel(React, uiDeps = {}) {
       return () => {
         generation.current += 1
         services?.requestScope?.cancel?.('diagnostics:desktop-metadata')
+        services?.requestScope?.cancel?.('diagnostics:review')
       }
     }, [page, readSources, services])
 
@@ -488,15 +525,7 @@ export function createDiagnosticsPanel(React, uiDeps = {}) {
               }, '返回分源诊断')))
     }
 
-    const cards = snapshot
-      ? [
-          cardOf('桌面服务', snapshot.service),
-          cardOf('QQ 账号', snapshot.qq),
-          cardOf('Roost 直连', snapshot.directLink),
-          cardOf('模型配置', snapshot.model),
-          cardOf('响应配置', snapshot.response),
-        ]
-      : []
+    const cards = diagnosticCards(snapshot, latestReview)
     const versionRows = [
       ['产品版本', versions.product || '暂未读取'],
       ['会话引擎', versions.dsh || '暂未读取'],
@@ -531,9 +560,10 @@ export function createDiagnosticsPanel(React, uiDeps = {}) {
 
     return h(Page, {
       title: '诊断',
-      description: '按桌面服务、QQ 账号、直连、模型和响应分别查看原因、时间与操作。导出前可完整预览，默认不包含日志、聊天、人设或记忆正文。',
+      icon: 'diagnostics',
+      description: '只读检查，不会重连 QQ、发送消息或调用模型。导出前可预览，报告不含聊天、审核、人设或记忆正文。',
       actions: h(React.Fragment, null,
-        h(Button, { busy: loadState.status.includes('loading'), onClick: readSources }, '重新检查各来源'),
+        h(Button, { busy: loadState.status.includes('loading'), onClick: readSources }, '一键诊断'),
         h(Button, { onClick: createPreview }, '生成脱敏预览'),
         h(Button, {
           variant: 'primary',
@@ -556,9 +586,9 @@ export function createDiagnosticsPanel(React, uiDeps = {}) {
       }),
       h(Section, {
         index: '01',
-        title: '链路状态',
+        title: '收发诊断',
         description: loadState.checkedAt
-          ? `本次有限读取：${formatDate(loadState.checkedAt)}。每个卡片保留自己的来源与时间。`
+          ? `上次检查 · ${formatDate(loadState.checkedAt)}。实际收发请在 QQ 私聊或群里 @ 机器人确认。`
           : '尚未完成只读检查。',
       },
         cards.length
@@ -567,27 +597,10 @@ export function createDiagnosticsPanel(React, uiDeps = {}) {
                 key: card.title,
                 title: card.title,
                 status: card.status,
-                source: card.source,
                 checkedAt: card.checkedAt,
-                action: h(Button, {
-                  onClick: () => navigate?.({
-                    section: card.title === '桌面服务' || card.title === 'QQ 账号' || card.title === 'Roost 直连'
-                      ? 'connections'
-                      : card.title === '模型配置' ? 'models' : 'permissions',
-                    page: card.title === '模型配置'
-                      ? 'selection'
-                      : card.title === '响应配置' ? 'response' : 'overview',
-                  }),
-                }, '打开相关页面'),
-              },
-                h(KeyValue, {
-                  rows: [
-                    ['状态文字', card.status.label],
-                    ['来源', card.source],
-                    ['检查时间', card.checkedAt ? formatDate(card.checkedAt) : '暂未读取'],
-                  ],
-                }))))
-          : h(Empty, { title: loadState.status === 'loading' ? '正在读取有限状态源' : '暂无可显示状态' })),
+                action: h(Button, { onClick: () => navigate?.(card.route) }, card.action),
+              }, h('div', { className: 'rpp-note' }, card.detail))))
+          : h(Empty, { title: loadState.status === 'loading' ? '正在检查收发状态' : '暂无可显示状态' })),
       snapshot?.errors?.length
         ? h(Section, {
             index: '02',

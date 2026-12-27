@@ -3,7 +3,7 @@ export function modelFailureCode(error) {
   const failure = error?.failure ?? error?.reason?.error ?? error?.reason?.failure ?? error;
   const code = failure?.code || error?.code;
   if (['MODEL_AUTH', 'MODEL_FORBIDDEN', 'MODEL_QUOTA', 'MODEL_RATE_LIMIT',
-    'MODEL_UNAVAILABLE', 'MODEL_TEST_FAILED'].includes(code)) return code;
+    'MODEL_UNAVAILABLE', 'MODEL_EMPTY_REPLY', 'MODEL_TEST_FAILED'].includes(code)) return code;
   const status = Number(failure?.status || error?.status || error?.httpStatus);
   if (status === 403 || code === 'HTTP_403' || code === 'FORBIDDEN') return 'MODEL_FORBIDDEN';
   if (status === 402 || ['QUOTA', 'ACCOUNT_QUOTA', 'HTTP_402'].includes(code)) return 'MODEL_QUOTA';
@@ -42,6 +42,7 @@ export function modelTestFailure(error, provider) {
     MODEL_QUOTA: '可用额度不足。请检查供应商的余额或用量限制。',
     MODEL_RATE_LIMIT: '请求过于频繁。请稍后再测试。',
     MODEL_UNAVAILABLE: '暂时无法连接模型服务。请检查网络和服务状态后重试。',
+    MODEL_EMPTY_REPLY: '没有收到模型回复正文，可能是思考用完了本次测试的输出额度。可更换模型或稍后再测试，本次请求可能已计费。',
     MODEL_TEST_FAILED: '模型连接测试失败。请检查所选供应商、服务地址和模型名称。',
   }[code];
   const id = error?.failure?.requestId ?? error?.requestId
@@ -194,7 +195,9 @@ export function shapeDesktopStatus({
     },
   });
 
-  const roostState = text(status?.roost?.state);
+  const reportedState = text(status?.roost?.state);
+  const roostState = reportedState === 'online' && setup?.running === false ? 'offline'
+    : reportedState === 'online' && status.roost.subscribed === false ? 'connecting' : reportedState;
   const directLink = section(previous.directLink, {
     checkedAt,
     now,
@@ -204,6 +207,8 @@ export function shapeDesktopStatus({
     value: {
       state: directLinkState(roostState),
       connected: roostState === 'online',
+      subscribed: typeof status?.roost?.subscribed === 'boolean'
+        ? roostState === 'online' && status.roost.subscribed : null,
       transport: text(status?.roost?.transport),
       transportPreference: text(status?.roost?.transportPref),
       lastError: text(status?.roost?.lastError),
@@ -282,6 +287,7 @@ export function shapeDesktopStatus({
         ? 'unknown'
         : responseEnabled ? 'enabled' : 'disabled',
       enabled: responseEnabled,
+      reviewEnabled: typeof config?.review?.enabled === 'boolean' ? config.review.enabled : null,
       permissionTiers: permissionConfig && typeof permissionConfig === 'object'
         ? Object.keys(permissionConfig)
         : [],

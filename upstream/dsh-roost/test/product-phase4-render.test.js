@@ -54,6 +54,34 @@ test('appearance opens inside Settings from the tabs, catalog and index without 
   assert.deepEqual(routes, [])
 })
 
+test('settings search filters local capabilities, supports Escape and opens the exact destination', async () => {
+  const { SettingsPanel } = createSettingsPanel(React)
+  const routes = []
+  const view = render(h(SettingsPanel, { route: { page: 'overview' }, navigate: value => routes.push(value) }))
+  try {
+    const search = view.getByRole('searchbox', { name: '搜索功能入口' })
+    fireEvent.change(search, { target: { value: '发送前审核' } })
+    assert.ok(view.getByText('1 项匹配'))
+    await click(view.getByRole('button', { name: '发送前审核' }))
+    assert.equal(routes.length, 1)
+    assert.equal(routes[0].tab, 'review')
+    assert.equal(routes[0].page, 'automation')
+    fireEvent.change(search, { target: { value: 'no-such-item' } })
+    assert.ok(view.getByText('没有匹配的入口'))
+    fireEvent.keyDown(search, { key: 'Escape' })
+    assert.equal(search.value, '')
+    assert.equal(view.queryByText('没有匹配的入口'), null)
+    const [first, second] = view.getAllByRole('tab')
+    first.focus()
+    fireEvent.keyDown(first, { key: 'ArrowRight' })
+    assert.equal(document.activeElement, second)
+    assert.equal(first.getAttribute('aria-selected'), 'true')
+    fireEvent.keyDown(second, { key: 'Home' })
+    assert.equal(document.activeElement, first)
+    assert.equal(routes.length, 1)
+  } finally { view.unmount() }
+})
+
 test('appearance deep links use the same settings layout and keep preferences after closing', async () => {
   const { SettingsPanel } = createSettingsPanel(React)
   const legacy = createLegacyClient(() => React)

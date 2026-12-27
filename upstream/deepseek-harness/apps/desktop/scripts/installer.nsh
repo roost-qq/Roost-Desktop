@@ -24,8 +24,32 @@ ManifestDPIAware true
     !include "${INSTALLER_SOURCE_DIR}\theme.nsh"
     !include "${INSTALLER_SOURCE_DIR}\pages.nsh"
     !include "${INSTALLER_SOURCE_DIR}\lifecycle.nsh"
+    !ifdef ROOST_DESKTOP_MANUAL_PRODUCT
+      !include "${INSTALLER_SOURCE_DIR}\roost-uninstall-quit.nsh"
+    !endif
     Function InstallerCheckAppRunning
-      !insertmacro customCheckAppRunning
+      !ifdef ROOST_DESKTOP_MANUAL_PRODUCT
+        ; The new destination is empty on relocation. Check the actual registered
+        ; old copy before electron-builder invokes its (possibly older) /S uninstaller.
+        Push $R4
+        StrCpy $R4 $INSTDIR
+        ${If} $RoostPreviousDirectory != ""
+        ${AndIf} $RoostPreviousDirectory != $INSTDIR
+          Push $InstallerPath
+          StrCpy $InstallerPath $RoostPreviousDirectory
+          Call InstallerValidatePath
+          Pop $InstallerPath
+          ${If} $InstallerError != ""
+            MessageBox MB_OK|MB_ICONEXCLAMATION "$InstallerError" /SD IDOK
+            !insertmacro RoostCancelOperation
+          ${EndIf}
+          StrCpy $R4 $RoostPreviousDirectory
+        ${EndIf}
+        !insertmacro RoostConfirmAndWait "$R4"
+        Pop $R4
+      !else
+        !insertmacro customCheckAppRunning
+      !endif
     FunctionEnd
   !endif
 !macroend
@@ -76,13 +100,18 @@ ManifestDPIAware true
   ${AndIf} ${isForceRun}
     !insertmacro ShowRestartBanner
   ${EndIf}
-  Call InstallerCheckAppRunning
+  !ifndef ROOST_DESKTOP_MANUAL_PRODUCT
+    Call InstallerCheckAppRunning
+  !endif
   ${If} ${Silent}
     Call InstallerPreflight
     ${If} $InstallerError != ""
       SetErrorLevel 2
       Quit
     ${EndIf}
+    !ifdef ROOST_DESKTOP_MANUAL_PRODUCT
+      Call InstallerCheckAppRunning
+    !endif
   ${EndIf}
 !macroend
 
@@ -178,6 +207,18 @@ ManifestDPIAware true
 !macroend
 
 !macro customCheckAppRunning
+  !ifdef ROOST_DESKTOP_MANUAL_PRODUCT
+    ; Recheck after staging. Uninstall must wait until un.BeginCleanup has
+    ; validated both the target and ownership, even for an --updated invocation.
+    !ifndef BUILD_UNINSTALLER
+      Call InstallerCheckAppRunning
+    !endif
+  !else
+    !insertmacro HarnessCheckAppRunning
+  !endif
+!macroend
+
+!macro HarnessCheckAppRunning
   !ifdef BUILD_UNINSTALLER
     ; Manual uninstall reports deletion errors with retry and a saveable report.
     ${If} ${isUpdated}

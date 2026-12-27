@@ -57,6 +57,26 @@ test('personality is separately opt-in and can be revoked without pausing memory
   assert.deepEqual(calls, ['status', 'persona-on', 'persona-off'])
 })
 
+test('manual mode directs users to the phone and a moved IP can be verified without unlinking', async () => {
+  const next = '10.0.1.5'
+  const calls = []
+  const state = { ...initial, paired: true, role: 'phone', phoneMode: 'manual', phonePending: 2,
+    choices: [{ name: 'WiFi', ip: next }], enabled: true, ip, port: 36000 }
+  const root = await open(data => {
+    calls.push(data)
+    if (data.action === 'relocate') Object.assign(state, { ip: data.ip, port: 37000, phoneMode: 'auto', handoffReady: true })
+    return state
+  })
+  assert.equal(root.queryByText('立即同步'), null)
+  assert.match(root.container.textContent, /已设为手动同步/)
+  assert.match(root.container.textContent, /2 项更改待同步/)
+  await click(root, '更新电脑地址')
+  assert.equal(calls[1].ip, next)
+  assert.match(root.container.textContent, /10\.0\.1\.5:37000/)
+  await click(root, '切换到电脑回复')
+  assert.deepEqual(calls.map(c => c.action), ['status', 'relocate', 'takeover'])
+})
+
 test('local QR rendering creates only integer SVG geometry, with a four-module quiet zone', () => {
   const source = readFileSync(new URL('../../qq-bot-roost/web/vendor/qrcode.js', import.meta.url), 'utf8')
   const generate = runInNewContext(source + '\nqrcode')

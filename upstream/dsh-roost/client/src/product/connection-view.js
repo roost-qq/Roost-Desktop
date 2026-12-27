@@ -1,4 +1,4 @@
-import { createUi, formatterDate, messageOf, outcomeOf, payloadOf } from './ui.js'
+import { createUi, messageOf, outcomeOf, payloadOf } from './ui.js'
 import { createConnectionPanels, createQqService } from './connection-panels.js'
 import { createReconnectButton } from './qq-reconnect.js'
 
@@ -6,7 +6,7 @@ export const CONNECTION_PAGES = Object.freeze([
   Object.freeze({ id: 'overview', label: '连接概览' }),
   Object.freeze({ id: 'registration', label: '账号注册' }),
   Object.freeze({ id: 'pairing', label: '直连与主人' }),
-  Object.freeze({ id: 'management', label: '生命周期与管理' }),
+  Object.freeze({ id: 'management', label: '服务与管理' }),
 ])
 
 export function createConnectionView(React, uiDeps = {}) {
@@ -21,7 +21,6 @@ export function createConnectionView(React, uiDeps = {}) {
     Tabs,
     KeyValue,
     Empty,
-    formatterDate: formatDate,
   } = ui
   const h = React.createElement
   const ReconnectButton = createReconnectButton(React, Button)
@@ -32,9 +31,11 @@ export function createConnectionView(React, uiDeps = {}) {
     const [busy, setBusy] = React.useState('')
     const [result, setResult] = React.useState(null)
     const generation = React.useRef(0)
+    const changing = React.useRef(false)
 
     const load = React.useCallback(async () => {
       const current = ++generation.current
+      setSnapshot(previous => ({ ...previous, status: 'loading' }))
       try {
         const value = await services?.desktopStatus?.read({ key: 'connections:lifecycle-status' })
         if (current !== generation.current) return
@@ -63,10 +64,12 @@ export function createConnectionView(React, uiDeps = {}) {
     }, [load])
 
     const run = async (action, path) => {
+      if (changing.current) return
       if (typeof services?.api?.post !== 'function') {
         setResult({ tone: 'bad', label: '暂时无法启动或停止服务' })
         return
       }
+      changing.current = true
       setBusy(action)
       setResult({ tone: 'info', label: `${action === 'start' ? '启动' : '停止'}请求中` })
       try {
@@ -94,6 +97,7 @@ export function createConnectionView(React, uiDeps = {}) {
       } catch (error) {
         setResult({ tone: 'bad', label: '结果待确认', message: String(error?.message || error) })
       } finally {
+        changing.current = false
         setBusy('')
       }
     }
@@ -101,18 +105,21 @@ export function createConnectionView(React, uiDeps = {}) {
     const service = snapshot.value?.service
     const running = service?.running === true
     const installed = service?.installed === true
+    const stale = snapshot.status === 'stale' || service?.stale
     return h('div', { className: 'rpp-stack' },
       h(StatusCard, {
         title: '机器人服务',
+        compact: true,
+        icon: 'service',
         status: {
-          tone: snapshot.status === 'stale' ? 'stale' : running ? 'good' : installed ? 'warn' : 'unknown',
-          label: snapshot.status === 'stale'
+          tone: stale ? 'stale' : running ? 'good' : installed ? 'warn' : 'unknown',
+          label: stale
             ? '状态已过期'
             : running ? '运行中' : installed ? '已停止' : service ? '服务不可用' : '暂未读取',
         },
         source: service?.source || '桌面服务状态',
         checkedAt: snapshot.checkedAt,
-        action: h(Button, { onClick: load }, '重新读取'),
+        action: h(Button, { icon: 'refresh', onClick: load, disabled: Boolean(busy), busy: snapshot.status === 'loading' }, '重新读取'),
       },
         h(KeyValue, {
           rows: [
@@ -126,19 +133,19 @@ export function createConnectionView(React, uiDeps = {}) {
         h(Button, {
           variant: 'primary',
           busy: busy === 'start',
+          disabled: Boolean(busy) || snapshot.status === 'loading',
           onClick: () => run('start', '/setup/start'),
         }, '启动服务'),
         h(Button, {
           variant: 'danger',
           busy: busy === 'stop',
+          disabled: Boolean(busy) || snapshot.status === 'loading',
           onClick: () => run('stop', '/setup/stop'),
         }, '停止服务')),
       result
         ? h(Notice, { tone: result.tone, title: result.label },
-            result.message || (result.value ? '已完成；请以重新读取的状态为准。' : '操作结果已记录。'))
-        : null,
-      h('div', { className: 'rpp-note' },
-        '启动或停止后请以重新读取的状态为准；结果超时会保留“待确认”，不会自动重试。'))
+            result.message || (result.value ? '请核对上方的服务状态。' : ''))
+        : null)
   }
 
   function RegistrationPanel({ services, onPair, onManage }) {
@@ -291,7 +298,7 @@ export function createConnectionView(React, uiDeps = {}) {
         ? h(Section, {
             index: '01',
             title: '直连配对、主人与自测',
-            description: '直连配对、主人绑定和协议自测分别呈现；自测不推断 QQ 真实发送成功。',
+            description: '主人可以稍后绑定。直连自测只检查订阅，实际收发请在 QQ 中验证。',
           },
           h(panels.PairOwnerPanel, {
             api: services?.api,
@@ -302,8 +309,8 @@ export function createConnectionView(React, uiDeps = {}) {
         : page === 'management'
           ? h(Section, {
               index: '01',
-              title: '高级机器人与生命周期',
-              description: '管理服务启停、机器人身份和高级能力；复杂机器人功能沿用现有设置页。',
+              title: '机器人服务',
+              description: '启动或停止服务，管理机器人身份和高级功能。',
             },
             h('div', { className: 'rpp-stack' },
               h(LifecycleControls, { services }),
@@ -321,7 +328,7 @@ export function createConnectionView(React, uiDeps = {}) {
               h(Section, {
                 index: '01',
                 title: '账号与直连状态',
-                description: 'QQ 账号、Roost 直连和主人绑定来自独立来源。',
+                description: 'QQ 在线并接通直连后，电脑才能接收消息。',
               },
                 h('div', { className: 'rpp-grid' },
                   h(panels.AccountStatus, {
@@ -329,9 +336,9 @@ export function createConnectionView(React, uiDeps = {}) {
                     requestScope: services?.requestScope,
                   }),
                   h('article', { className: 'rpp-card rpp-surface' },
-                    h('h3', null, '接下来做什么'),
+                    h('h3', null, '接入机器人'),
                     h('p', { className: 'rpp-note' },
-                      '扫码创建机器人，或用已有凭证接入。机器人在线后即可配置直连，主人可稍后绑定。'),
+                      '扫码或填写已有凭证。机器人在线后配置直连，主人可稍后绑定。'),
                     h('div', { className: 'rpp-row' },
                       h(Button, { variant: 'primary', onClick: () => setPage('registration') }, '接入 QQ 机器人'),
                       h(Button, { onClick: () => setPage('pairing') }, '配置直连')))
@@ -339,7 +346,6 @@ export function createConnectionView(React, uiDeps = {}) {
               h(Section, {
                 index: '02',
                 title: '主人与配对',
-                description: '绑定与检测分开执行。',
               },
                 h(panels.PairOwnerPanel, {
                   api: services?.api,
@@ -349,15 +355,15 @@ export function createConnectionView(React, uiDeps = {}) {
                 })),
               h(Section, {
                 index: '03',
-                title: '服务生命周期',
-                description: '只在用户点击后启动或停止服务。',
+                title: '服务启停',
               },
                 h(LifecycleControls, { services })))
 
     return h(Page, {
       title: '连接',
-      description: '接入 QQ 机器人，配置直连和主人，管理 Roost 服务。',
-      actions: page !== 'registration' && h(Button, {
+      icon: 'connections',
+      description: '管理 QQ 官方机器人、本机直连和服务。',
+      actions: !['overview', 'registration'].includes(page) && h(Button, {
         onClick: () => setPage('registration'),
       }, '接入机器人'),
     },
@@ -367,9 +373,7 @@ export function createConnectionView(React, uiDeps = {}) {
         onChange: setPage,
         label: '连接页内导航',
       }),
-      h('div', { style: { marginTop: 14 } }, body),
-      page !== 'registration' && h('div', { className: 'rpp-footer-note' },
-        `页面刷新于 ${formatDate(Date.now())}。每张状态卡片分别显示来源和自己的检查时间。`))
+      h('div', { style: { marginTop: 18 } }, body))
   }
 
   return {

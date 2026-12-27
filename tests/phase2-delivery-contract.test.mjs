@@ -228,8 +228,8 @@ test('candidate verifier maps the rebuilt client and key business sources', () =
     },
     {
       version: 2,
-      packagedSourceCount: 50,
-      clientSourceFileCount: 32,
+      packagedSourceCount: 57,
+      clientSourceFileCount: 33,
     },
   )
   assert.deepEqual(

@@ -200,8 +200,8 @@ export async function pingModel(getLlm, { provider, model, onUsage = null } = {}
             const metered = usageFromStreamChunk(chunk);
             if (metered)
                 billed = metered;
-            if (chunk.type === 'text-delta')
-                out += String(chunk.text ?? '');
+            if (chunk.type === 'text-delta' && typeof chunk.text === 'string')
+                out += chunk.text;
             if (chunk.type === 'finish' && ['error', 'aborted'].includes(chunk.reason?.kind)) {
                 const f = chunk.reason.failure || {};
                 const error = new Error(`模型报错：${f.message || f.code || '未知'}`);
@@ -222,5 +222,9 @@ export async function pingModel(getLlm, { provider, model, onUsage = null } = {}
             catch { /* 记账失败不影响测速结果 */ }
         }
     }
+    // A reasoning-only stream can exhaust the token budget without a reply.
+    // Count usage above even when the test cannot confirm a usable response.
+    if (!out.trim())
+        throw Object.assign(new Error('模型没有返回有效正文'), { code: 'MODEL_EMPTY_REPLY' });
     return { ms: Date.now() - started, text: out.trim().slice(0, 40) };
 }

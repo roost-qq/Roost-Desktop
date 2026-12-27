@@ -14,6 +14,11 @@ const paths = Object.freeze({
   refresh: 'M20 4v6h-6 M4 20v-6h6 M20 10a8.2 8.2 0 0 0-15-2 M4 14a8.2 8.2 0 0 0 15 2',
   arrow: 'M4 12h15 M13 6l6 6-6 6',
   next: 'M9 5l7 7-7 7',
+  search: 'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0 M15 15l6 6',
+  phone: 'M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z M10 5h4 M11 19h2',
+  wizard: 'M4 6h3m4 0h9 M4 12h3m4 0h9 M4 18h3m4 0h4 M16 18l2 2 4-5',
+  external: 'M13 4h7v7 M20 4 10 14 M10 5H5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-5',
+  back: 'M20 12H5m7-7-7 7 7 7',
 })
 
 export function glyph(h, name, size = 16) {
@@ -33,12 +38,16 @@ export function horizon(h) {
     viewBox: '0 0 380 104', fill: 'currentColor', 'aria-hidden': true,
     preserveAspectRatio: 'xMidYMax meet', className: 'rpp-horizon', focusable: false,
   },
-    h('circle', { cx: 198, cy: 57, r: 46, opacity: .05 }),
-    h('circle', { cx: 198, cy: 57, r: 35, opacity: .10 }),
-    h('path', { d: 'M173 57a25 25 0 0 1 50 0z', opacity: .86 }),
+    h('g', { fill: 'var(--rpp-sun)' },
+      h('circle', { cx: 198, cy: 57, r: 46, opacity: .08 }),
+      h('circle', { cx: 198, cy: 57, r: 35, opacity: .16 }),
+      h('path', { d: 'M173 57a25 25 0 0 1 50 0z', opacity: .88 })),
     h('path', { d: 'M0 31l49 7 31-9 25 10 21-2 39 17 19 4H0zM219 58l47-20 17 1 22-15 21 6 54-22v50z', opacity: .16 }),
     h('path', { d: 'M0 21q35 7 82 27l34 3 39 12H0zM380 27l-32 4-23 14-53 7-31 11h139z', opacity: .25 }),
     h('path', { d: 'M0 47l67 17 46 6 24 6H0zM380 49l-42 3-19 12-36 3-14 8h111z', opacity: .36 }),
+    h('g', { opacity: .56 }, ...[[93, 66, .78], [104, 68, 1], [114, 70, .54], [275, 70, .7], [288, 65, 1.15], [297, 63, .56]].map(([x,y,s]) =>
+      h('path', { key: x, transform: 'translate(' + x + ' ' + y + ') scale(' + s + ')',
+        d: 'M0-27l-5 11h2l-4 9h3l-5 7H9L4-7h3l-4-9h2z' }))),
     h('path', {
       d: 'M116 60h149 M166 64h54 M185 68h34 M178 72h24 M193 76h17 M190 80h8 M195 85h5',
       stroke: 'currentColor', strokeLinecap: 'round', opacity: .52,

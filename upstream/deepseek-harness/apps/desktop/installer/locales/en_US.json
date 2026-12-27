@@ -1,6 +1,9 @@
 {
   "nsisLanguage": "ENGLISH",
   "strings": {
+    "INSTALLER_CLOSE_INSTALL": "Roost Desktop is running. Close it now and continue installing? Replies in progress may be interrupted. Cancel to keep the app running.",
+    "INSTALLER_CLOSE_UNINSTALL": "Roost Desktop is running. Close it now and continue uninstalling? Replies in progress may be interrupted. Cancel to keep the app running.",
+    "INSTALLER_CLOSE_RETRY": "Could not confirm that Roost Desktop has closed. Respond to any save prompts in the app, then choose Retry to continue.",
     "INSTALLER_UPDATE_WAIT": "Installing the update. The app will restart automatically when the update is complete.",
     "INSTALLER_INSTALL": "Install now",
     "INSTALLER_FINISH": "Finish",

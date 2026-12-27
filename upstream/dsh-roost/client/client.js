@@ -7,7 +7,7 @@ function createMemoryReader(get, publish) {
       generation++;
     },
     async load(chatId = "") {
-      const request = ++generation;
+      const request2 = ++generation;
       target = String(chatId || "");
       const selected = target;
       const query = selected ? "?chatId=" + encodeURIComponent(selected) : "";
@@ -23,7 +23,7 @@ function createMemoryReader(get, publish) {
         read("/graph" + query),
         read("/closing")
       ]);
-      if (request !== generation || selected !== target) return;
+      if (request2 !== generation || selected !== target) return;
       const matches = (result) => result && result.ok !== false && (!result.chatId || String(result.chatId) === String(selected || memory?.chatId || ""));
       if (!matches(memory) || selected && memory.chatId !== selected) {
         publish(null, selected);
@@ -40,8 +40,8 @@ function createMemoryReader(get, publish) {
     }
   };
 }
-async function saveGroupMode(request, { chatId, mode, revision }, readOnly = false) {
-  const read = () => request("/group/response-mode?chatId=" + encodeURIComponent(chatId), {
+async function saveGroupMode(request2, { chatId, mode, revision }, readOnly = false) {
+  const read = () => request2("/group/response-mode?chatId=" + encodeURIComponent(chatId), {
     signal: AbortSignal.timeout(5e3)
   });
   const valid = (r) => r?.chatId === chatId && r.revision && ["chat", "observe", "off"].includes(r.mode);
@@ -49,7 +49,7 @@ async function saveGroupMode(request, { chatId, mode, revision }, readOnly = fal
   let result;
   if (!readOnly) {
     try {
-      result = await request("/group/response-mode", {
+      result = await request2("/group/response-mode", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body),
@@ -19123,13 +19123,13 @@ tags:
       updateEdit({ ovDraft: null });
     }, [ovGid]);
     const loadQuiet = useCallback(async (chatId) => {
-      const request = ++quietRequest.current;
+      const request2 = ++quietRequest.current;
       if (!chatId) {
         setQuietResult(null);
         return;
       }
       const r = await get("/gate?chatId=" + encodeURIComponent(chatId));
-      if (request === quietRequest.current && active.current) {
+      if (request2 === quietRequest.current && active.current) {
         setQuietResult({ chatId, value: r?.ok === false ? { error: r.message || "\u8BFB\u4E0D\u5230\u6682\u505C\u95F8" } : r });
       }
     }, []);
@@ -19142,10 +19142,10 @@ tags:
     const setQuietFor = async (minutes) => {
       if (!active.current || !pickOv || liveEdit.current.quietBusy) return;
       updateEdit({ quietBusy: true });
-      const request = quietRequest.current;
+      const request2 = quietRequest.current;
       try {
         const r = await post("/gate/silence", { chatId: pickOv, minutes });
-        if (!active.current || request !== quietRequest.current) return;
+        if (!active.current || request2 !== quietRequest.current) return;
         if (r?.ok === false) toast(r.message || "\u6CA1\u8BBE\u4E0A");
         else toast(minutes > 0 ? `\u5DF2\u8BA9\u8FD9\u4E2A\u7FA4\u5B89\u9759 ${minutes} \u5206\u949F` : "\u5DF2\u7ECF\u89E3\u9664\u5B89\u9759");
         notifySaved(r);
@@ -19199,7 +19199,7 @@ tags:
     };
     const resetDraft = () => {
       updateEdit({ ovDraft: null, inputEdited: false, incompleteTime: false });
-      setDraftVersion((version) => version + 1);
+      setDraftVersion((version2) => version2 + 1);
     };
     const saveGroupFull = async (patch, okText) => {
       if (!active.current || !saveAll || !pickOv || liveEdit.current.busy) return null;
@@ -29565,9 +29565,9 @@ ${pendingGroupChange.message}`,
         setSrcBusy(false);
       }
     };
-    const doVersionInstall = async (version, extra = {}) => {
+    const doVersionInstall = async (version2, extra = {}) => {
       if (!versionFor) return;
-      const r = await marketAct("extensions.market.install", versionFor.id, { version, ...extra });
+      const r = await marketAct("extensions.market.install", versionFor.id, { version: version2, ...extra });
       if (r?.ok === true || r?.reason === "needs_scope_confirm" || r?.reason === "needs_tier_confirm") {
         setVersionFor(null);
       }
@@ -38651,7 +38651,7 @@ ${scopesText(scopeAsk.scopes)}`) + (scopeAsk.scopes?.length ? `
     const decisionRequest = useRef(0);
     const decisionTarget = groupScope?.chatId ?? null;
     const loadDecisions = useCallback(async () => {
-      const request = ++decisionRequest.current;
+      const request2 = ++decisionRequest.current;
       setDecisions(null);
       if (decisionTarget === "") {
         setDecisions([]);
@@ -38659,11 +38659,11 @@ ${scopesText(scopeAsk.scopes)}`) + (scopeAsk.scopes?.length ? `
       }
       try {
         const r = await get(decisionTarget == null ? "/group/decisions?limit=20" : "/group/decisions?chatId=" + encodeURIComponent(decisionTarget) + "&limit=5");
-        if (request !== decisionRequest.current) return;
+        if (request2 !== decisionRequest.current) return;
         const items = Array.isArray(r?.items) ? r.items : [];
         setDecisions(decisionTarget == null ? items : r.chatId === decisionTarget ? items.map(({ at, go, observe, reason }) => ({ at, go, observe, reason, chatId: decisionTarget })) : []);
       } catch {
-        if (request === decisionRequest.current) setDecisions([]);
+        if (request2 === decisionRequest.current) setDecisions([]);
       }
     }, [decisionTarget]);
     const loadReview = useCallback(async () => {
@@ -41156,7 +41156,12 @@ var paths = Object.freeze({
   account: "M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1",
   refresh: "M20 4v6h-6 M4 20v-6h6 M20 10a8.2 8.2 0 0 0-15-2 M4 14a8.2 8.2 0 0 0 15 2",
   arrow: "M4 12h15 M13 6l6 6-6 6",
-  next: "M9 5l7 7-7 7"
+  next: "M9 5l7 7-7 7",
+  search: "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0 M15 15l6 6",
+  phone: "M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z M10 5h4 M11 19h2",
+  wizard: "M4 6h3m4 0h9 M4 12h3m4 0h9 M4 18h3m4 0h4 M16 18l2 2 4-5",
+  external: "M13 4h7v7 M20 4 10 14 M10 5H5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-5",
+  back: "M20 12H5m7-7-7 7 7 7"
 });
 function glyph(h, name, size = 16) {
   if (!Object.hasOwn(paths, name)) return null;
@@ -41186,12 +41191,21 @@ function horizon(h) {
       className: "rpp-horizon",
       focusable: false
     },
-    h("circle", { cx: 198, cy: 57, r: 46, opacity: 0.05 }),
-    h("circle", { cx: 198, cy: 57, r: 35, opacity: 0.1 }),
-    h("path", { d: "M173 57a25 25 0 0 1 50 0z", opacity: 0.86 }),
+    h(
+      "g",
+      { fill: "var(--rpp-sun)" },
+      h("circle", { cx: 198, cy: 57, r: 46, opacity: 0.08 }),
+      h("circle", { cx: 198, cy: 57, r: 35, opacity: 0.16 }),
+      h("path", { d: "M173 57a25 25 0 0 1 50 0z", opacity: 0.88 })
+    ),
     h("path", { d: "M0 31l49 7 31-9 25 10 21-2 39 17 19 4H0zM219 58l47-20 17 1 22-15 21 6 54-22v50z", opacity: 0.16 }),
     h("path", { d: "M0 21q35 7 82 27l34 3 39 12H0zM380 27l-32 4-23 14-53 7-31 11h139z", opacity: 0.25 }),
     h("path", { d: "M0 47l67 17 46 6 24 6H0zM380 49l-42 3-19 12-36 3-14 8h111z", opacity: 0.36 }),
+    h("g", { opacity: 0.56 }, ...[[93, 66, 0.78], [104, 68, 1], [114, 70, 0.54], [275, 70, 0.7], [288, 65, 1.15], [297, 63, 0.56]].map(([x, y, s]) => h("path", {
+      key: x,
+      transform: "translate(" + x + " " + y + ") scale(" + s + ")",
+      d: "M0-27l-5 11h2l-4 9h3l-5 7H9L4-7h3l-4-9h2z"
+    }))),
     h("path", {
       d: "M116 60h149 M166 64h54 M185 68h34 M178 72h24 M193 76h17 M190 80h8 M195 85h5",
       stroke: "currentColor",
@@ -41449,7 +41463,8 @@ function createFooterStatuses(React, services) {
     const now = useStatusClock(React, value);
     const presentation = footerPresentation(kind, value, now);
     const route = kind === "service" ? { section: "connections", page: "overview", tab: "connect" } : { section: "models", page: "selection", tab: "model" };
-    const title = [presentation.label, presentation.detail].filter(Boolean).join(" \xB7 ");
+    const action = kind === "service" ? "\u67E5\u770B\u8FDE\u63A5" : "\u67E5\u770B\u6A21\u578B";
+    const title = [presentation.label, presentation.detail, action].filter(Boolean).join(" \xB7 ");
     return React.createElement(
       "button",
       {
@@ -41484,9 +41499,21 @@ function useStatusClock(React, snapshot) {
   const [now, setNow] = React.useState(Date.now);
   React.useEffect(() => {
     if (!snapshot) return void 0;
-    const timer = globalThis.setInterval(() => setNow(Date.now()), 3e4);
-    timer?.unref?.();
-    return () => globalThis.clearInterval(timer);
+    const doc = globalThis.document;
+    let timer;
+    const syncClock = () => {
+      globalThis.clearInterval(timer);
+      if (doc?.hidden) return;
+      setNow(Date.now());
+      timer = globalThis.setInterval(() => setNow(Date.now()), 3e4);
+      timer?.unref?.();
+    };
+    syncClock();
+    doc?.addEventListener?.("visibilitychange", syncClock);
+    return () => {
+      doc?.removeEventListener?.("visibilitychange", syncClock);
+      globalThis.clearInterval(timer);
+    };
   }, [snapshot]);
   return now;
 }
@@ -41497,7 +41524,8 @@ function statusIsStale(value, now = Date.now()) {
 function footerPresentation(kind, snapshot, now = Date.now()) {
   if (kind === "service") {
     const service = snapshot?.service;
-    const stale2 = statusIsStale(service, now);
+    const { qq, directLink, response } = snapshot || {};
+    const stale2 = statusIsStale(service, now) || service?.state === "ready" && [qq, directLink, response].some((part) => statusIsStale(part, now));
     const labels = {
       ready: "\u670D\u52A1\u6B63\u5E38",
       stopped: "\u670D\u52A1\u5DF2\u505C",
@@ -41505,19 +41533,35 @@ function footerPresentation(kind, snapshot, now = Date.now()) {
       stale: "\u670D\u52A1\u72B6\u6001\u8FC7\u671F",
       unknown: "\u670D\u52A1\u72B6\u6001\u672A\u77E5"
     };
-    return Object.freeze({
-      label: stale2 ? "\u670D\u52A1\u72B6\u6001\u8FC7\u671F" : labels[service?.state] || "\u670D\u52A1\u72B6\u6001\u672A\u77E5",
-      detail: statusDetail(service, "\u670D\u52A1", now),
-      tone: statusTone(service, stale2)
+    if (stale2) return Object.freeze({ label: labels.stale, detail: "\u72B6\u6001\u5DF2\u8FC7\u671F \xB7 \u67E5\u770B\u8FDE\u63A5", tone: "attention" });
+    const result = (label, tone = "attention") => Object.freeze({
+      label,
+      detail: statusDetail(service, now),
+      tone
     });
+    if (service?.state === "ready") {
+      if (qq?.takenOver) return result("\u5DF2\u7531\u5176\u4ED6\u8BBE\u5907\u63A5\u7BA1");
+      if (qq?.state === "unconfigured") return result("QQ \u5F85\u914D\u7F6E");
+      if (qq?.retrying || qq?.state === "checking") return result("QQ \u6B63\u5728\u8FDE\u63A5");
+      if (qq?.state === "offline") return result("QQ \u5DF2\u79BB\u7EBF", "error");
+      if (directLink?.state === "error" || directLink?.state === "offline") return result("\u76F4\u8FDE\u5DF2\u65AD\u5F00", "error");
+      if (directLink?.subscribed === false || directLink?.state === "checking") return result("\u6D88\u606F\u8BA2\u9605\u672A\u5C31\u7EEA");
+      if (response?.enabled === false) return result("\u81EA\u52A8\u56DE\u590D\u5DF2\u6682\u505C", "neutral");
+      if (qq?.online && directLink?.subscribed === true) return result("QQ \u5728\u7EBF \xB7 \u5DF2\u8BA2\u9605", "ready");
+      if (qq || directLink) return result("QQ \u72B6\u6001\u5F85\u786E\u8BA4");
+    }
+    return result(labels[service?.state] || labels.unknown, statusTone(service, false));
   }
   const model = snapshot?.model;
   const stale = statusIsStale(model, now);
   const selection = model?.provider && model?.model ? `${model.provider}/${model.model}` : "";
+  const issue = model?.credentials === "missing" ? "\u6A21\u578B\u7F3A\u5C11\u51ED\u636E" : model?.tested === "failed" ? "\u6A21\u578B\u6D4B\u8BD5\u5931\u8D25" : "";
+  if (!stale && issue) return Object.freeze({ label: issue, detail: selection || "\u8BF7\u68C0\u67E5\u6A21\u578B\u8BBE\u7F6E", tone: "error" });
+  const untested = model?.tested === "untested" && Boolean(selection);
   return Object.freeze({
-    label: stale ? `\u6A21\u578B\u72B6\u6001\u8FC7\u671F${selection ? ` \xB7 ${selection}` : ""}` : selection ? `\u6A21\u578B ${selection}` : "\u6A21\u578B\u672A\u914D\u7F6E",
-    detail: statusDetail(model, "\u6A21\u578B", now),
-    tone: statusTone(model, stale)
+    label: stale ? `\u6A21\u578B\u72B6\u6001\u8FC7\u671F${selection ? ` \xB7 ${selection}` : ""}` : selection ? `\u6A21\u578B ${selection}` : model?.state === "partial" ? "\u4EC5\u914D\u7F6E\u4E86\u90E8\u5206\u4F1A\u8BDD" : "\u6A21\u578B\u672A\u914D\u7F6E",
+    detail: !stale && untested ? "\u5DF2\u9009\u62E9 \xB7 \u5C1A\u672A\u6D4B\u8BD5" : statusDetail(model, now),
+    tone: !stale && untested ? "neutral" : statusTone(model, stale)
   });
 }
 function statusTone(value, stale = false) {
@@ -41526,15 +41570,14 @@ function statusTone(value, stale = false) {
   if (["error", "unavailable", "offline"].includes(value.state)) return "error";
   return "neutral";
 }
-function statusDetail(value, fallback, now = Date.now()) {
-  if (!value) return `${fallback} \xB7 \u6682\u672A\u8BFB\u53D6`;
-  const source = value.source || fallback;
+function statusDetail(value, now) {
+  if (!value) return "\u6682\u672A\u8BFB\u53D6";
   const checkedAt = Number(value.checkedAt) > 0 ? new Date(Number(value.checkedAt)).toLocaleTimeString("zh-CN", {
     hour: "2-digit",
     minute: "2-digit",
     hour12: false
-  }) : "\u65F6\u95F4\u672A\u77E5";
-  return `${source} \xB7 ${checkedAt}${statusIsStale(value, now) ? " \xB7 \u5DF2\u8FC7\u671F" : ""}`;
+  }) : "";
+  return [checkedAt && `${checkedAt} \u68C0\u67E5`, statusIsStale(value, now) && "\u5DF2\u8FC7\u671F"].filter(Boolean).join(" \xB7 ") || "\u5C1A\u672A\u68C0\u67E5";
 }
 function createProductIntegration({
   React,
@@ -41620,9 +41663,9 @@ function createProductIntegration({
       return false;
     }
   };
-  const requestExit = async (request = {}) => {
-    const requestId = String(request.requestId || "");
-    if (!requestId || request.reason !== "quit") return false;
+  const requestExit = async (request2 = {}) => {
+    const requestId = String(request2.requestId || "");
+    if (!requestId || request2.reason !== "quit") return false;
     if (pendingNavigation) {
       await respondExit(requestId, false);
       return false;
@@ -42023,8 +42066,8 @@ function createProductIntegration({
     appliedContexts.set(ctx, handle);
     const rendererLeave = globalThis.dshDesktop?.rendererLeave;
     if (typeof rendererLeave?.onRequest === "function") {
-      disposeRendererLeave = rendererLeave.onRequest((request) => {
-        void requestExit(request);
+      disposeRendererLeave = rendererLeave.onRequest((request2) => {
+        void requestExit(request2);
       });
     }
     if (typeof ctx.effect === "function") {
@@ -42045,29 +42088,51 @@ function createProductIntegration({
 
 // client/src/product/ui.js
 var THEME_STYLE_ID = "roost-product-theme-v1";
+var LIGHT_THEME = `
+  --rpp-bg: #f6f6f2;
+  --rpp-surface: #ffffff;
+  --rpp-surface-raised: #edf3ef;
+  --rpp-surface-muted: #f6f9f7;
+  --rpp-text: #19332d;
+  --rpp-text-muted: #49645e;
+  --rpp-text-faint: #5c706a;
+  --rpp-line: #dae3de;
+  --rpp-line-strong: #afc3bc;
+  --rpp-accent: #116958;
+  --rpp-accent-ink: #ffffff;
+  --rpp-good: #126c50;
+  --rpp-warn: #905408;
+  --rpp-danger: #ae3932;
+  --rpp-info: #26657a;
+  --rpp-focus: #087561;
+  --rpp-sun: #e8a652;
+  --rpp-shadow: 0 1px 2px rgb(31 63 53 / 4%), 0 5px 16px rgb(38 65 59 / 3%);
+  color-scheme: light;
+`;
 var PRODUCT_CSS = `
 .rpp-root, .roost-footer-status-link, button[aria-current="page"]:has(.rpp-glyph) {
-  --rpp-bg: #191a19;
-  --rpp-surface: #222321;
-  --rpp-surface-raised: #2e302c;
-  --rpp-surface-muted: #252623;
-  --rpp-text: #eeefea;
-  --rpp-text-muted: #b7bbb1;
-  --rpp-text-faint: #979d91;
-  --rpp-line: #3a3d38;
-  --rpp-line-strong: #50554d;
-  --rpp-accent: #d6e452;
-  --rpp-accent-ink: #1b1d16;
-  --rpp-good: #9fd77d;
-  --rpp-warn: #e6c86e;
-  --rpp-danger: #ef8d80;
-  --rpp-info: #8cbee8;
-  --rpp-focus: #f0ff7c;
-  --rpp-shadow: 0 2px 8px rgba(0, 0, 0, .08);
+  --rpp-bg: #121e1c;
+  --rpp-surface: #1a2926;
+  --rpp-surface-raised: #293e39;
+  --rpp-surface-muted: #202f2c;
+  --rpp-text: #e9f3ef;
+  --rpp-text-muted: #b0c8bf;
+  --rpp-text-faint: #98b5ab;
+  --rpp-line: #314943;
+  --rpp-line-strong: #54766b;
+  --rpp-accent: #76d5bc;
+  --rpp-accent-ink: #0a3028;
+  --rpp-good: #87d9a9;
+  --rpp-warn: #f4c16d;
+  --rpp-danger: #ff9e91;
+  --rpp-info: #8bcfe5;
+  --rpp-focus: #9ae4d2;
+  --rpp-sun: #e9b766;
+  --rpp-shadow: 0 2px 9px rgb(0 0 0 / 10%);
 }
 .rpp-root {
-  --rpp-gutter: clamp(16px, 2.6cqi, 32px);
-  --rpp-max: 1180px;
+  --rpp-gutter: clamp(14px, 3cqi, 36px);
+  --rpp-max: 1220px;
   container: roost / inline-size;
   accent-color: var(--rpp-accent);
   font-variant-numeric: tabular-nums;
@@ -42091,7 +42156,7 @@ var PRODUCT_CSS = `
 .rpp-glyph { display: block; flex: none; }
 .rpp-root button, .rpp-root input, .rpp-root select, .rpp-root textarea { font: inherit; }
 .rpp-root button:focus-visible, .rpp-root input:focus-visible, .rpp-root select:focus-visible,
-.rpp-root textarea:focus-visible, .rpp-root a:focus-visible {
+.rpp-root textarea:focus-visible, .rpp-root a:focus-visible, .rpp-root summary:focus-visible {
   outline: 2px solid var(--rpp-focus);
   outline-offset: 2px;
 }
@@ -42103,19 +42168,21 @@ var PRODUCT_CSS = `
   isolation: isolate;
   align-items: center;
   gap: 12px 20px;
-  padding: 19px max(var(--rpp-gutter), (100% - var(--rpp-max)) / 2);
+  padding: 20px max(var(--rpp-gutter), (100% - var(--rpp-max)) / 2);
   border-bottom: 1px solid var(--rpp-line);
   background: var(--rpp-surface);
 }
-.rpp-home .rpp-header { background: linear-gradient(108deg, color-mix(in srgb, var(--rpp-surface) 94%, var(--rpp-accent)), var(--rpp-surface) 82%); }
+.rpp-home .rpp-header { background: linear-gradient(108deg, var(--rpp-surface), color-mix(in srgb, var(--rpp-surface) 93%, var(--rpp-accent)) 53%, var(--rpp-surface)); }
 .rpp-horizon {
   position: absolute; z-index: -1; pointer-events: none;
   left: 48%; bottom: 0; transform: translateX(-50%);
-  height: 100%; width: min(36%, 400px); color: var(--rpp-accent);
+  height: 100%; width: min(42%, 425px); color: var(--rpp-accent);
   mask-image: linear-gradient(to right, transparent 12%, black 34% 68%, transparent 88%);
 }
 .rpp-header-copy { flex: 1; min-width: 0; }
-.rpp-title { margin: 0; font-size: clamp(21px, 2.6cqi, 26px); line-height: 1.25; font-weight: 500; letter-spacing: .02em; }
+.rpp-title { margin: 0; font-size: clamp(21px, 2.55cqi, 27px); line-height: 1.3; font-weight: 500; letter-spacing: .015em; }
+.rpp-header-mark { flex: none; align-self: center; color: var(--rpp-accent); margin-right: -6px; }
+.rpp-header-mark .rpp-glyph { width: 42px; height: 42px; padding: 10px; border-radius: 13px; background: color-mix(in srgb, var(--rpp-accent) 9%, transparent); }
 .rpp-description { max-width: 64em; margin: 5px 0 0; color: var(--rpp-text-muted); font-size: 13px; text-wrap: pretty; }
 .rpp-actions { display: flex; flex: 0 1 auto; min-width: 0; max-width: 100%; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .rpp-header > .rpp-actions { max-width: 56%; }
@@ -42125,9 +42192,13 @@ var PRODUCT_CSS = `
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
-  padding: 20px var(--rpp-gutter) 30px;
+  padding: 24px var(--rpp-gutter) 34px;
+  scroll-padding-block: 20px 30px;
 }
 .rpp-content { width: min(var(--rpp-max), 100%); margin: 0 auto; }
+.rpp-content > :is(.rpp-surface, .rpp-notice) + :is(.rpp-surface, .rpp-notice, .rpp-dashboard-layout, .rpp-owner-reminder, .rpp-tabs, .rpp-stack) { margin-top: 14px; }
+.rpp-content > .rpp-tabs + .rpp-surface { margin-top: 16px; }
+.rpp-root a:not(.roost-root a) { color: var(--rpp-accent); text-underline-offset: 3px; }
 /* In Settings the product main owns the scroll. A second viewport here
    would trap the wheel inside Roost even when its content fits. */
 .rpp-settings-legacy { margin-top: 12px; }
@@ -42154,23 +42225,23 @@ var PRODUCT_CSS = `
 .rpp-section { margin-top: 24px; }
 .rpp-section:first-child { margin-top: 0; }
 .rpp-section-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px 10px; margin-bottom: 12px; }
-.rpp-section-index { color: var(--rpp-accent); font: 500 13px/1.45 "Cascadia Mono", Consolas, monospace; }
+.rpp-section-index { color: var(--rpp-accent); font: 500 12px/1.45 "Cascadia Mono", Consolas, monospace; letter-spacing: .04em; }
 .rpp-section-copy { flex: 1; min-width: 0; }
 .rpp-section-title { margin: 0; font-size: 17px; line-height: 1.4; font-weight: 500; }
 .rpp-section-description { margin: 3px 0 0; color: var(--rpp-text-muted); font-size: 13px; }
 .rpp-surface {
   border: 1px solid var(--rpp-line);
-  border-radius: 8px;
+  border-radius: 13px;
   background: var(--rpp-surface);
   box-shadow: var(--rpp-shadow);
 }
 .rpp-surface-flat { border: 1px solid var(--rpp-line); border-radius: 5px; background: var(--rpp-surface-muted); }
-.rpp-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.rpp-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .rpp-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .rpp-stack { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 12px; }
 .rpp-row { display: flex; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
 .rpp-row-between { display: flex; align-items: center; gap: 12px; justify-content: space-between; flex-wrap: wrap; }
-.rpp-card { min-width: 0; padding: 16px; }
+.rpp-card { min-width: 0; padding: clamp(15px, 1.9cqi, 21px); }
 .rpp-card h3, .rpp-card h4 { margin: 0; font-size: 15px; }
 .rpp-login-item { display: flex; gap: 12px; align-items: center; justify-content: space-between; margin-top: 12px; }
 .rpp-login-item .rpp-note { margin-top: 3px; }
@@ -42215,7 +42286,7 @@ var PRODUCT_CSS = `
   padding: 2px 8px;
   max-width: 100%;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: 999px;
   background: color-mix(in srgb, currentColor 9%, transparent);
   color: var(--rpp-text-muted);
   font-size: 12px;
@@ -42240,20 +42311,26 @@ var PRODUCT_CSS = `
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 34px;
-  padding: 6px 12px;
+  min-height: 36px;
+  padding: 7px 14px;
   border: 1px solid var(--rpp-line-strong);
   border-radius: 5px;
-  background: var(--rpp-surface-raised);
+  background: var(--rpp-surface);
   color: var(--rpp-text);
   cursor: pointer;
 }
-.rpp-root .rpp-button { font-size: 13px; border-radius: 6px; }
+.rpp-root .rpp-button { font-size: 13px; border-radius: 9px; line-height: 1.45; }
 .rpp-button:hover:not(:disabled) { border-color: var(--rpp-accent); background: color-mix(in srgb, var(--rpp-surface-raised) 88%, var(--rpp-accent)); }
 .rpp-button:disabled { cursor: not-allowed; opacity: .58; }
+.rpp-button[aria-busy="true"] { cursor: progress; opacity: .86; }
+.rpp-root .rpp-button:active:not(:disabled) { box-shadow: inset 0 2px 4px rgb(0 0 0 / 12%); }
+.rpp-root :is(.rpp-tab, .rpp-button, .rpp-step, .rpp-registration-choice, .rpp-shortcuts button, button.rpp-list-row) {
+  transition: background-color .15s, border-color .15s, color .15s, box-shadow .15s;
+}
 .rpp-button-primary { border-color: var(--rpp-accent); background: var(--rpp-accent); color: var(--rpp-accent-ink); font-weight: 500; }
 .rpp-button-primary:hover:not(:disabled) { background: color-mix(in srgb, var(--rpp-accent) 91%, var(--rpp-accent-ink)); }
-.rpp-button-danger { color: var(--rpp-danger); }
+.rpp-button-danger { color: var(--rpp-danger); border-color: color-mix(in srgb, var(--rpp-danger) 42%, var(--rpp-line)); }
+.rpp-button-danger:hover:not(:disabled) { border-color: var(--rpp-danger); background: color-mix(in srgb, var(--rpp-danger) 8%, var(--rpp-surface)); }
 .rpp-button-quiet { min-height: 30px; padding: 3px 8px; background: transparent; border-color: transparent; color: var(--rpp-text-muted); }
 .rpp-link-button { padding: 0; border: 0; background: transparent; color: var(--rpp-accent); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 .rpp-note { color: var(--rpp-text-muted); font-size: 12px; }
@@ -42261,28 +42338,27 @@ var PRODUCT_CSS = `
 .rpp-faint { color: var(--rpp-text-faint); }
 .rpp-code { font-family: Consolas, "Cascadia Mono", monospace; }
 .rpp-divider { height: 1px; margin: 13px 0; background: var(--rpp-line); }
-.rpp-notice { padding: 11px 12px; border: 1px solid var(--rpp-line-strong); border-left-width: 3px; border-radius: 4px; background: var(--rpp-surface-raised); color: var(--rpp-text-muted); }
-.rpp-notice-warn { border-left-color: var(--rpp-warn); }
-.rpp-notice-bad { border-left-color: var(--rpp-danger); }
-.rpp-notice-good { border-left-color: var(--rpp-good); }
-.rpp-notice-info { border-left-color: var(--rpp-info); }
+.rpp-notice { --notice: var(--rpp-info); padding: 12px 16px; border: 1px solid color-mix(in srgb, var(--notice) 24%, var(--rpp-line)); border-left: 3px solid var(--notice); border-radius: 10px; background: color-mix(in srgb, var(--notice) 5%, var(--rpp-surface)); color: var(--rpp-text-muted); }
+.rpp-notice-warn, .rpp-notice-stale { --notice: var(--rpp-warn); }
+.rpp-notice-bad { --notice: var(--rpp-danger); }
+.rpp-notice-good { --notice: var(--rpp-good); }
 .rpp-label { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); gap: 6px; color: var(--rpp-text-muted); font-size: 13px; }
 .rpp-label > span:first-child { color: var(--rpp-text); font-weight: 500; }
 .rpp-input, .rpp-select, .rpp-textarea {
   width: 100%;
-  min-height: 36px;
-  padding: 7px 9px;
+  min-height: 40px;
+  padding: 8px 11px;
   border: 1px solid var(--rpp-line-strong);
-  border-radius: 4px;
-  background: var(--rpp-bg);
+  border-radius: 9px;
+  background: var(--rpp-surface-muted);
   color: var(--rpp-text);
 }
 .rpp-textarea { min-height: 110px; resize: vertical; }
 .rpp-input::placeholder, .rpp-textarea::placeholder { color: var(--rpp-text-faint); }
-.rpp-tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 5px; border: 1px solid var(--rpp-line); border-radius: 7px; background: var(--rpp-surface); }
-.rpp-tab { flex: 0 0 auto; min-height: 32px; padding: 5px 10px; border: 0; border-radius: 4px; background: transparent; color: var(--rpp-text-muted); cursor: pointer; }
-.rpp-tab:hover { background: var(--rpp-surface-raised); color: var(--rpp-text); }
-.rpp-tab[aria-selected="true"] { background: color-mix(in srgb, var(--rpp-accent) 10%, var(--rpp-surface)); color: var(--rpp-accent); box-shadow: inset 0 -2px var(--rpp-accent); }
+.rpp-tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 5px; border: 1px solid var(--rpp-line); border-radius: 12px; background: var(--rpp-surface); }
+.rpp-root .rpp-tab { flex: 0 0 auto; min-height: 34px; padding: 6px 12px; border: 0; border-radius: 8px; background: transparent; color: var(--rpp-text-muted); cursor: pointer; font-size: 13px; }
+.rpp-tab:hover:not(:disabled) { background: var(--rpp-surface-raised); color: var(--rpp-text); }
+.rpp-root .rpp-tab[aria-selected="true"] { background: color-mix(in srgb, var(--rpp-accent) 11%, var(--rpp-surface)); color: var(--rpp-accent); font-weight: 500; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--rpp-accent) 18%, transparent); }
 .rpp-list { border-top: 1px solid var(--rpp-line); }
 .rpp-list-row { display: flex; align-items: flex-start; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--rpp-line); }
 .rpp-list-row-main { flex: 1; min-width: 0; }
@@ -42475,6 +42551,39 @@ var PRODUCT_CSS = `
 .rpp-model-refresh .rpp-button { font-size: 12px; padding: 4px 6px; min-height: 30px; }
 .rpp-test-cost { flex: 1 1 168px; }
 .rpp-model-feedback .rpp-note { display: block; margin-top: 5px; overflow-wrap: anywhere; }
+.rpp-model-page > .rpp-section { margin-top: 10px; }
+.rpp-model-page > .rpp-section:first-child { margin-top: 0; }
+.rpp-model-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.rpp-model-summary > div { min-width: 0; }
+.rpp-model-summary > div + div { border-inline-start: 1px solid var(--rpp-line); padding-inline-start: 14px; }
+.rpp-model-list { margin-top: 12px; padding: 0 16px; }
+.rpp-model-list .rpp-list-row { align-items: center; padding: 14px 0; }
+.rpp-model-list .rpp-list-row:last-child { border-bottom: 0; }
+.rpp-model-list .rpp-list-row-main { flex: 1 1 240px; }
+.rpp-model-list .rpp-list-row-meta { font-size: 12px; margin-top: 4px; }
+.rpp-search { display: flex; align-items: center; gap: 10px; min-width: 0; max-width: 100%; }
+.rpp-search .rpp-glyph { color: var(--rpp-text-faint); }
+.rpp-search .rpp-input { flex: 1; width: min(32ch, 100%); padding-block: 6px; min-height: 36px; }
+.rpp-model-page .rpp-search { margin-top: 18px; }
+.rpp-search .rpp-note { flex-shrink: 0; }
+.rpp-root .rpp-search .rpp-input:focus-visible { background: var(--rpp-surface); }
+.rpp-provider-row, .rpp-registration-choice, .rpp-split > .rpp-sticky { border-radius: 12px; }
+.rpp-split > .rpp-sticky { box-shadow: var(--rpp-shadow); }
+.rpp-wizard-content { background: var(--rpp-surface); }
+.rpp-wizard-content .rpp-surface { box-shadow: none; }
+.rpp-wizard .rpp-step { border-radius: 9px; }
+.rpp-wizard .rpp-step[data-verified="true"]:not([aria-current="step"]) .rpp-step-index {
+  color: var(--rpp-good); background: color-mix(in srgb, var(--rpp-good) 10%, transparent);
+}
+.rpp-wizard-actions { background: var(--rpp-surface); }
+.rpp-wizard .rpp-step-description { color: var(--rpp-text-faint); }
+.rpp-root [data-wizard-step] :is(button, input, select, textarea) { scroll-margin-block-end: 80px; }
+@media (min-height: 680px) {
+  @container roost (min-width: 701px) {
+    .rpp-wizard-actions { position: sticky; bottom: -16px; z-index: 1; padding-block: 12px; }
+    .rpp-wizard-actions::after { position: absolute; content: ""; inset: 100% 0 -20px; background: var(--rpp-surface); pointer-events: none; }
+  }
+}
 .rpp-wizard-summary { display: grid; }
 .rpp-wizard-summary button {
   display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: center; text-align: left;
@@ -42508,8 +42617,9 @@ var PRODUCT_CSS = `
 .rpp-spinner { display: inline-block; width: 12px; height: 12px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 999px; animation: rpp-spin .8s linear infinite; }
 @keyframes rpp-spin { to { transform: rotate(360deg); } }
 .rpp-owner-options { border-top: 1px solid var(--rpp-line); padding-top: 12px; }
-.rpp-owner-options > summary, .rpp-report-grid summary { cursor: pointer; color: var(--rpp-text-muted); }
-.rpp-owner-options > summary:hover, .rpp-report-grid summary:hover { color: var(--rpp-accent); }
+.rpp-owner-options > summary, .rpp-status-meta summary { cursor: pointer; color: var(--rpp-text-muted); }
+.rpp-owner-options > summary:hover, .rpp-status-meta summary:hover { color: var(--rpp-accent); }
+details.rpp-status-meta > span { display: block; padding-top: 4px; }
 .rpp-owner-options[open] > summary { margin-bottom: 14px; }
 .rpp-owner-reminder {
   background: color-mix(in srgb, var(--rpp-surface) 92%, var(--rpp-accent)); padding: 10px 16px;
@@ -42533,7 +42643,6 @@ var PRODUCT_CSS = `
 .rpp-report-grid .rpp-card-body { margin-top: 16px; }
 .rpp-report-grid .rpp-status-meta { flex-basis: 74px; font-size: 12px; }
 .rpp-report-grid .rpp-status-meta[open] { flex-basis: 100%; }
-.rpp-report-grid .rpp-status-meta > span { display: block; padding-top: 4px; }
 .rpp-report-grid .rpp-card-title .rpp-glyph, .rpp-chat-glyph, .rpp-shortcuts button > .rpp-glyph:first-child {
   flex-shrink: 0; display: inline-grid; place-items: center; border-radius: 9px;
   width: 32px; height: 32px; padding: 7px;
@@ -42559,7 +42668,7 @@ var PRODUCT_CSS = `
 .rpp-shortcuts button > .rpp-glyph { color: var(--rpp-text-muted); }
 .rpp-shortcuts button:hover > .rpp-glyph { color: var(--rpp-accent); }
 .rpp-shortcuts .rpp-note { display: block; margin-top: 2px; }
-.rpp-bottom { display: flex; flex-direction: column-reverse; gap: 16px; justify-content: flex-end; }
+.rpp-bottom { display: flex; flex-direction: column; gap: 20px; }
 @container roost (max-width: 1140px) {
   .rpp-dashboard-layout { grid-template-columns: minmax(0,1fr); gap: 16px; }
   .rpp-bottom { display: grid; grid-template-columns: 1.3fr 1fr; }
@@ -42575,6 +42684,28 @@ var PRODUCT_CSS = `
 .rpp-main:has([data-roost-native-frame]) { padding: 0; scrollbar-gutter: auto; }
 .rpp-content:has(> [data-roost-native-frame]) { height: 100%; width: 100%; }
 .rpp-content > [data-roost-native-frame] { position: relative; height: 100%; min-height: 350px; min-width: 0; background: var(--rpp-surface); }
+.rpp-plugin-tools { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.rpp-plugin-tools + .rpp-plugin-tools { border-inline-start: 1px solid var(--rpp-line); padding-inline-start: 10px; }
+.rpp-session-frame .roost-root { min-height: min(380px, 55vh); }
+.rpp-content > .rpp-settings-quick { margin-top: 18px; }
+.rpp-settings-quick > .rpp-login-item, .rpp-settings-quick > .rpp-memory-link { margin-block: 0; }
+.rpp-settings-quick { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 14px; align-items: start; }
+.rpp-settings-quick > :is(.rpp-memory-link, :only-child) { grid-column: 1 / -1; }
+.rpp-settings-quick > .rpp-memory-link { grid-row: 1; }
+.rpp-settings-quick > .rpp-surface:last-child:nth-child(even) { grid-column: 1 / -1; }
+.rpp-settings-lookup { display: grid; gap: 14px; margin: 18px 0; }
+.rpp-settings-lookup .rpp-search { width: 100%; max-width: 540px; }
+.rpp-settings-lookup .rpp-row { gap: 7px; }
+.rpp-settings-lookup .rpp-button { min-height: 34px; }
+.rpp-settings-lookup .rpp-card { box-shadow: none; }
+.rpp-settings-index > summary { list-style: none; display: flex; gap: 10px; align-items: center; color: var(--rpp-accent); cursor: pointer; padding-block: 10px; }
+.rpp-settings-index > summary::before { content: "+"; font-size: 19px; }
+.rpp-settings-index[open] > summary::before { content: "\u2212"; }
+.rpp-settings-index > summary:hover { text-decoration: underline; text-underline-offset: 3px; }
+.rpp-catalog .rpp-card { position: relative; }
+.rpp-catalog .rpp-card:hover { border-color: var(--rpp-accent); }
+.rpp-catalog .rpp-card > .rpp-button::after { content: ""; position: absolute; inset: 0; border-radius: 13px; }
+.rpp-catalog .rpp-card:has(:focus-visible) { outline: 2px solid var(--rpp-focus); outline-offset: 3px; }
 .rpp-catalog { grid-template-columns: repeat(auto-fit, minmax(min(216px, 100%), 1fr)); }
 .rpp-catalog .rpp-card { display: flex; flex-direction: column; gap: 10px; }
 .rpp-catalog .rpp-card > .rpp-button { align-self: start; margin-top: auto; color: var(--rpp-accent); }
@@ -42599,45 +42730,11 @@ button.roost-footer-status-link[data-wide="false"] { display: flex; justify-cont
 button.roost-footer-status-link[data-wide="false"] [data-part] { display: none; }
 html[data-ds-theme-source="light"] :is(.rpp-root, .roost-footer-status-link, button[aria-current="page"]:has(.rpp-glyph)),
 html[data-theme="light"] :is(.rpp-root, .roost-footer-status-link, button[aria-current="page"]:has(.rpp-glyph)) {
-  --rpp-bg: #f4f5f0;
-  --rpp-surface: #fff;
-  --rpp-surface-raised: #eff1e9;
-  --rpp-surface-muted: #f6f7f2;
-  --rpp-text: #20231e;
-  --rpp-text-muted: #5d6459;
-  --rpp-text-faint: #656c61;
-  --rpp-line: #d4d5cc;
-  --rpp-line-strong: #b7bcaf;
-  --rpp-accent: #506700;
-  --rpp-accent-ink: #fffef5;
-  --rpp-good: #3f761f;
-  --rpp-warn: #886600;
-  --rpp-danger: #b43c32;
-  --rpp-info: #27648f;
-  --rpp-focus: #4d6500;
-  --rpp-shadow: 0 2px 7px rgba(34, 40, 27, .045);
-  color-scheme: light;
+  ${LIGHT_THEME}
 }
 @media (prefers-color-scheme: light) {
   html:not([data-ds-theme-source="dark"]):not([data-ds-dark-theme="true"]):not([data-theme="dark"]) :is(.rpp-root, .roost-footer-status-link, button[aria-current="page"]:has(.rpp-glyph)) {
-    --rpp-bg: #f4f5f0;
-    --rpp-surface: #fff;
-    --rpp-surface-raised: #eff1e9;
-    --rpp-surface-muted: #f6f7f2;
-    --rpp-text: #20231e;
-    --rpp-text-muted: #5d6459;
-    --rpp-text-faint: #656c61;
-    --rpp-line: #d4d5cc;
-    --rpp-line-strong: #b7bcaf;
-    --rpp-accent: #506700;
-    --rpp-accent-ink: #fffef5;
-    --rpp-good: #3f761f;
-    --rpp-warn: #886600;
-    --rpp-danger: #b43c32;
-    --rpp-info: #27648f;
-    --rpp-focus: #4d6500;
-    --rpp-shadow: 0 2px 7px rgba(34, 40, 27, .045);
-    color-scheme: light;
+    ${LIGHT_THEME}
   }
 }
 @media (max-width: 900px) {
@@ -42645,6 +42742,8 @@ html[data-theme="light"] :is(.rpp-root, .roost-footer-status-link, button[aria-c
 }
 @container roost (max-width: 900px) {
   .rpp-horizon { display: none; }
+  .rpp-model-summary { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .rpp-model-summary > div:nth-child(odd) { padding: 0; border: 0; }
   .rpp-report-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .rpp-report-grid > *, .rpp-report-grid > :nth-child(-n+3) { grid-column: auto; }
   .rpp-report-grid > :last-child { grid-column: 1 / -1; }
@@ -42660,6 +42759,11 @@ html[data-theme="light"] :is(.rpp-root, .roost-footer-status-link, button[aria-c
 }
 @container roost (max-width: 700px) {
   .rpp-header { flex-wrap: wrap; gap: 10px; padding-block: 14px; }
+  .rpp-header-mark { margin: 0; }
+  .rpp-header-mark .rpp-glyph { width: 36px; height: 36px; padding: 8px; }
+  .rpp-settings-quick { grid-template-columns: minmax(0,1fr); }
+  .rpp-section-head:has(.rpp-actions) > .rpp-section-copy { flex-basis: 200px; }
+  .rpp-plugin-tools + .rpp-plugin-tools { border: 0; padding: 0; }
   .rpp-header > .rpp-actions { flex: 1 0 100%; max-width: 100%; justify-content: flex-start; }
   .rpp-shell:has(.rpp-permissions) > .rpp-header > .rpp-actions { flex: 0 1 auto; }
   .rpp-section-head > .rpp-actions { justify-content: flex-start; }
@@ -42668,6 +42772,12 @@ html[data-theme="light"] :is(.rpp-root, .roost-footer-status-link, button[aria-c
   .rpp-card { padding: 13px; }
 }
 @container roost (max-width: 580px) {
+  .rpp-root .rpp-tab { flex: 1 1 auto; padding-inline: 8px; }
+  .rpp-search { width: 100%; }
+  .rpp-model-list { padding: 0 12px; }
+  .rpp-model-row-actions { width: 100%; }
+  .rpp-header:has(+ .rpp-main [data-roost-native-frame]) > .rpp-header-copy { flex: 1; }
+  .rpp-header:has(+ .rpp-main [data-roost-native-frame]) > .rpp-actions { flex-basis: 100%; }
   .rpp-registration-scan { justify-content: center; }
   .rpp-registration-choice { padding: 10px 12px; }
   .rpp-registration:has(.rpp-qr) .rpp-registration-options .rpp-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
@@ -42686,6 +42796,9 @@ html[data-theme="light"] :is(.rpp-root, .roost-footer-status-link, button[aria-c
   .rpp-content:has(> [data-roost-native-frame]) { height: 70vh; }
 }
 @container roost (max-width: 380px) {
+  .rpp-header-mark { display: none; }
+  .rpp-model-summary { grid-template-columns: minmax(0, 1fr); }
+  .rpp-model-summary > div + div { padding: 0; border: 0; }
   .rpp-kv { grid-template-columns: minmax(0, 1fr); }
   .rpp-steps { grid-template-columns: minmax(0, 1fr); }
   .rpp-step { grid-template-columns: 26px minmax(0, 1fr) auto; }
@@ -42712,7 +42825,7 @@ html[data-theme="light"] :is(.rpp-root, .roost-footer-status-link, button[aria-c
   .rpp-wizard .rpp-step { padding: 5px 2px; gap: 4px; grid-template-columns: 19px minmax(0,1fr); }
   .rpp-wizard .rpp-step-index { width: 19px; height: 19px; }
   .rpp-wizard .rpp-step-title { font-size: 12px; }
-  .rpp-wizard .rpp-step .rpp-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); }
+  .rpp-wizard .rpp-step .rpp-status { grid-column: 3; }
   .rpp-wizard-content { padding: 13px; gap: 10px; }
   .rpp-wizard-content .rpp-section-head { margin-bottom: 12px; }
   .rpp-wizard-content .rpp-section-title { font-size: 18px; }
@@ -42720,6 +42833,11 @@ html[data-theme="light"] :is(.rpp-root, .roost-footer-status-link, button[aria-c
   .rpp-wizard-actions .rpp-button { padding-inline: 8px; }
   .rpp-wizard-actions .rpp-actions { gap: 4px; }
   .rpp-provider-row { padding: 10px; }
+}
+@container roost (max-width: 480px) {
+  .rpp-wizard .rpp-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rpp-wizard .rpp-step { min-height: 36px; grid-template-columns: 19px minmax(0,1fr) 8px; }
+  .rpp-login-item { flex-wrap: wrap; }
 }
 @media (max-height: 640px) {
   .rpp-sticky { position: static; }
@@ -42732,6 +42850,7 @@ html[data-theme="light"] :is(.rpp-root, .roost-footer-status-link, button[aria-c
 }
 @media (prefers-reduced-motion: reduce) {
   .rpp-spinner { animation: none; }
+  .rpp-root :is(.rpp-tab, .rpp-button, .rpp-step, .rpp-registration-choice, .rpp-shortcuts button, button.rpp-list-row) { transition: none; }
 }
 `;
 function installStyles(documentObject) {
@@ -42798,6 +42917,7 @@ function createUi(React) {
   }
   function Page({
     title,
+    icon,
     description,
     dashboard = false,
     actions = null,
@@ -42815,6 +42935,7 @@ function createUi(React) {
           "header",
           { className: "rpp-header" },
           dashboard ? horizon(h) : null,
+          icon ? h("div", { className: "rpp-header-mark", "aria-hidden": true }, glyph(h, icon, 22)) : null,
           h(
             "div",
             { className: "rpp-header-copy" },
@@ -42937,6 +43058,30 @@ function createUi(React) {
       hint ? h("span", { className: "rpp-note" }, hint) : null
     );
   }
+  function Search({ label, placeholder, value, onChange, count }) {
+    return h(
+      "div",
+      { className: "rpp-search" },
+      glyph(h, "search", 18),
+      h("input", {
+        type: "search",
+        className: "rpp-input",
+        "aria-label": label,
+        placeholder,
+        value,
+        autoComplete: "off",
+        maxLength: 120,
+        onChange: (event) => onChange(event.target.value),
+        onKeyDown: (event) => {
+          if (event.key !== "Escape" || event.nativeEvent?.isComposing || !value) return;
+          event.preventDefault();
+          event.stopPropagation();
+          onChange("");
+        }
+      }),
+      h("span", { className: "rpp-note", role: "status" }, value.trim() ? count + " \u9879\u5339\u914D" : "")
+    );
+  }
   function Notice({ tone = "info", title = "", children }) {
     return h(
       "div",
@@ -42946,13 +43091,24 @@ function createUi(React) {
     );
   }
   function Tabs({ items, value, onChange, label = "\u9875\u5185\u5BFC\u822A" }) {
+    const selected = items.find((item) => item.id === value && !item.disabled) || items.find((item) => !item.disabled);
+    function onKeyDown(event) {
+      if (event.altKey || event.ctrlKey || event.metaKey || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+      const tabs = [...event.currentTarget.querySelectorAll("[role=tab]:not(:disabled)")];
+      const current = tabs.indexOf(event.target);
+      if (current < 0) return;
+      event.preventDefault();
+      const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : (current + (event.key === "ArrowLeft" ? -1 : 1) + tabs.length) % tabs.length;
+      tabs[next].focus();
+    }
     return h(
       "div",
-      { className: "rpp-tabs", role: "tablist", "aria-label": label },
+      { className: "rpp-tabs", role: "tablist", "aria-label": label, onKeyDown },
       items.map((item) => h("button", {
         key: item.id,
         type: "button",
         role: "tab",
+        tabIndex: item === selected ? 0 : -1,
         className: "rpp-tab",
         disabled: item.disabled === true,
         "aria-selected": item.id === value ? "true" : "false",
@@ -43015,8 +43171,9 @@ function createUi(React) {
           key: step.id,
           type: "button",
           className: "rpp-step",
+          "data-verified": step.verified ? "true" : void 0,
           disabled,
-          title: step.summary,
+          title: [step.summary, step.status].filter(Boolean).join(" \xB7 "),
           "aria-current": index === current ? "step" : void 0,
           onClick: () => onSelect(index)
         },
@@ -43096,6 +43253,7 @@ function createUi(React) {
     StatusCard,
     Button,
     Field,
+    Search,
     Notice,
     Tabs,
     AdvancedSettings,
@@ -43123,6 +43281,7 @@ function modelFailureCode(error) {
     "MODEL_QUOTA",
     "MODEL_RATE_LIMIT",
     "MODEL_UNAVAILABLE",
+    "MODEL_EMPTY_REPLY",
     "MODEL_TEST_FAILED"
   ].includes(code)) return code;
   const status = Number(failure?.status || error?.status || error?.httpStatus);
@@ -43157,6 +43316,7 @@ function modelTestFailure(error, provider) {
     MODEL_QUOTA: "\u53EF\u7528\u989D\u5EA6\u4E0D\u8DB3\u3002\u8BF7\u68C0\u67E5\u4F9B\u5E94\u5546\u7684\u4F59\u989D\u6216\u7528\u91CF\u9650\u5236\u3002",
     MODEL_RATE_LIMIT: "\u8BF7\u6C42\u8FC7\u4E8E\u9891\u7E41\u3002\u8BF7\u7A0D\u540E\u518D\u6D4B\u8BD5\u3002",
     MODEL_UNAVAILABLE: "\u6682\u65F6\u65E0\u6CD5\u8FDE\u63A5\u6A21\u578B\u670D\u52A1\u3002\u8BF7\u68C0\u67E5\u7F51\u7EDC\u548C\u670D\u52A1\u72B6\u6001\u540E\u91CD\u8BD5\u3002",
+    MODEL_EMPTY_REPLY: "\u6CA1\u6709\u6536\u5230\u6A21\u578B\u56DE\u590D\u6B63\u6587\uFF0C\u53EF\u80FD\u662F\u601D\u8003\u7528\u5B8C\u4E86\u672C\u6B21\u6D4B\u8BD5\u7684\u8F93\u51FA\u989D\u5EA6\u3002\u53EF\u66F4\u6362\u6A21\u578B\u6216\u7A0D\u540E\u518D\u6D4B\u8BD5\uFF0C\u672C\u6B21\u8BF7\u6C42\u53EF\u80FD\u5DF2\u8BA1\u8D39\u3002",
     MODEL_TEST_FAILED: "\u6A21\u578B\u8FDE\u63A5\u6D4B\u8BD5\u5931\u8D25\u3002\u8BF7\u68C0\u67E5\u6240\u9009\u4F9B\u5E94\u5546\u3001\u670D\u52A1\u5730\u5740\u548C\u6A21\u578B\u540D\u79F0\u3002"
   }[code];
   const id = error?.failure?.requestId ?? error?.requestId ?? String(error?.message ?? error ?? "").match(/\(request[_-]id:\s*([\da-f-]{36})\)\s*$/i)?.[1];
@@ -43289,7 +43449,8 @@ function shapeDesktopStatus({
       reason: text(status?.serverError)
     }
   });
-  const roostState = text(status?.roost?.state);
+  const reportedState = text(status?.roost?.state);
+  const roostState = reportedState === "online" && setup?.running === false ? "offline" : reportedState === "online" && status.roost.subscribed === false ? "connecting" : reportedState;
   const directLink = section(previous.directLink, {
     checkedAt,
     now,
@@ -43299,6 +43460,7 @@ function shapeDesktopStatus({
     value: {
       state: directLinkState(roostState),
       connected: roostState === "online",
+      subscribed: typeof status?.roost?.subscribed === "boolean" ? roostState === "online" && status.roost.subscribed : null,
       transport: text(status?.roost?.transport),
       transportPreference: text(status?.roost?.transportPref),
       lastError: text(status?.roost?.lastError),
@@ -43366,6 +43528,7 @@ function shapeDesktopStatus({
     value: {
       state: responseEnabled === void 0 ? "unknown" : responseEnabled ? "enabled" : "disabled",
       enabled: responseEnabled,
+      reviewEnabled: typeof config?.review?.enabled === "boolean" ? config.review.enabled : null,
       permissionTiers: permissionConfig && typeof permissionConfig === "object" ? Object.keys(permissionConfig) : [],
       ownerAliases: Array.isArray(config?.ownerAliases) ? config.ownerAliases.length : 0
     }
@@ -44378,6 +44541,8 @@ function createConnectionPanels(React, uiDeps = {}) {
           StatusCard,
           {
             title: "Roost \u76F4\u8FDE",
+            compact: true,
+            icon: "connections",
             status: linkStatus,
             source: "/roost/pair",
             checkedAt: pair ? Date.now() : 0
@@ -44390,6 +44555,8 @@ function createConnectionPanels(React, uiDeps = {}) {
           StatusCard,
           {
             title: "\u4E3B\u4EBA\u7ED1\u5B9A",
+            compact: true,
+            icon: "permissions",
             status: {
               tone: owners.length ? "good" : "warn",
               label: owners.length ? `\u5DF2\u7ED1\u5B9A ${owners.length} \u4E2A\u4E3B\u4EBA` : "\u5C1A\u672A\u7ED1\u5B9A\u4E3B\u4EBA"
@@ -44553,6 +44720,8 @@ function createConnectionPanels(React, uiDeps = {}) {
       StatusCard,
       {
         title: "QQ \u8D26\u53F7",
+        compact: true,
+        icon: "account",
         status: { tone, label },
         source: "/account/bots\uFF08\u8D26\u53F7\u5728\u7EBF\u72B6\u6001\uFF09",
         checkedAt: state.checkedAt,
@@ -44718,7 +44887,8 @@ function testFeedback(result, provider) {
     MISSING_CREDENTIAL: "\u7F3A\u5C11\u767B\u5F55\u51ED\u636E",
     MODEL_FORBIDDEN: "\u6CA1\u6709\u8BBF\u95EE\u6743\u9650",
     MODEL_QUOTA: "\u6A21\u578B\u989D\u5EA6\u4E0D\u8DB3",
-    MODEL_RATE_LIMIT: "\u8BF7\u6C42\u8FC7\u4E8E\u9891\u7E41"
+    MODEL_RATE_LIMIT: "\u8BF7\u6C42\u8FC7\u4E8E\u9891\u7E41",
+    MODEL_EMPTY_REPLY: "\u672A\u6536\u5230\u6709\u6548\u56DE\u590D"
   }[failure.code] || "\u8FDE\u63A5\u6D4B\u8BD5\u5931\u8D25";
   const alternative = failure.code === "MODEL_AUTH" && provider === "deepseek-official" ? "\u82E5\u4F7F\u7528\u8D26\u53F7\u767B\u5F55\uFF0C\u8BF7\u9009\u62E9\u6807\u6709\u300CDeepSeek \u8D26\u53F7\u300D\u7684\u6A21\u578B\u3002" : "";
   return { tone: "bad", label, message: failure.message + alternative, credential, requestId: failure.requestId };
@@ -44755,6 +44925,7 @@ function createModelPanel(React, uiDeps = {}) {
     Status,
     Button,
     Field,
+    Search,
     Notice,
     Empty,
     formatterDate: formatterDate2,
@@ -44774,6 +44945,7 @@ function createModelPanel(React, uiDeps = {}) {
   }) {
     const [info, setInfo] = React.useState(null);
     const [catalog, setCatalog] = React.useState({ status: "loading", list: [], error: "", checkedAt: 0 });
+    const [filter, setFilter] = React.useState("");
     const [chats, setChats] = React.useState([]);
     const [chatsError, setChatsError] = React.useState("");
     const [modelRead, setModelRead] = React.useState({
@@ -45535,7 +45707,9 @@ function createModelPanel(React, uiDeps = {}) {
           return;
         }
         const value = payloadOf(result);
-        if (value?.ok === true) {
+        if (value?.ok === true && Object.hasOwn(value, "text") && (typeof value.text !== "string" || !value.text.trim())) {
+          reportTest("failed", testFeedback({ code: "MODEL_EMPTY_REPLY", ok: false }, target.provider));
+        } else if (value?.ok === true) {
           reportTest("passed", {
             tone: "good",
             label: "\u8FDE\u63A5\u6210\u529F" + (Number(value.ms) > 0 ? " \xB7 " + Number(value.ms) + " ms" : "")
@@ -45793,9 +45967,14 @@ function createModelPanel(React, uiDeps = {}) {
       ) : h("div", { role: "status" }, h(Status, { tone: feedback.tone }, feedback.label))
     );
     const modelReadIssue = modelRead.status === "error" || modelRead.status === "incomplete" ? modelRead : null;
+    const terms = filter.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const matching = terms.length ? catalog.list.filter((item) => {
+      const label = [item.model, item.provider, modelLabel(item), providerLabel(item.provider)].join(" ").toLowerCase();
+      return terms.every((term) => label.includes(term));
+    }) : catalog.list;
     return h(
       "div",
-      { className: "rpp-stack" },
+      { className: compact ? "rpp-stack" : "rpp-stack rpp-model-page" },
       modelReadIssue ? h(
         Notice,
         {
@@ -45847,15 +46026,15 @@ function createModelPanel(React, uiDeps = {}) {
         {
           index: "01",
           title: "\u5F53\u524D\u751F\u6548\u503C",
-          description: "\u8BFB\u53D6\u987A\u5E8F\u7531 Roost \u670D\u52A1\u8BA1\u7B97\uFF1A\u4F1A\u8BDD > \u7528\u9014 > Roost \u9ED8\u8BA4 > DSH \u5168\u5C40\u3002",
-          actions: h(Button, { busy: loadBusy, disabled: Boolean(busy), onClick: reload }, "\u91CD\u65B0\u8BFB\u53D6")
+          description: "\u4F18\u5148\u4F7F\u7528\u4F1A\u8BDD\u8BBE\u7F6E\uFF0C\u5176\u6B21\u662F\u7528\u9014\u3001Roost \u9ED8\u8BA4\u548C DSH \u5168\u5C40\u8BBE\u7F6E\u3002",
+          actions: h(Button, { icon: "refresh", busy: loadBusy, disabled: Boolean(busy), onClick: reload }, "\u91CD\u65B0\u8BFB\u53D6")
         },
         h(
           "div",
           { className: "rpp-surface rpp-card" },
           h(
             "div",
-            { className: "rpp-grid" },
+            { className: "rpp-model-summary" },
             h(
               "div",
               null,
@@ -46178,71 +46357,83 @@ function createModelPanel(React, uiDeps = {}) {
         compact ? {} : {
           index: "05",
           title: "\u53EF\u7528\u6A21\u578B\u4E0E\u6D4B\u8BD5",
-          description: "\u76EE\u5F55\u5931\u8D25\u65F6\u53EF\u624B\u586B\u53D7\u6821\u9A8C\u7684\u4F9B\u5E94\u5546\u548C\u6A21\u578B\u540D\u79F0\uFF1B\u6D4B\u8BD5\u53EA\u5728\u7528\u6237\u70B9\u51FB\u540E\u6267\u884C\uFF0C\u5E76\u4E0E\u76EE\u6807\u3001\u601D\u8003\u5F3A\u5EA6\u548C\u80FD\u529B\u76EE\u5F55\u7248\u672C\u7ED1\u5B9A\u3002"
+          description: "\u53EA\u6709\u70B9\u51FB\u6D4B\u8BD5\u65F6\u624D\u8BF7\u6C42\u6A21\u578B\uFF0C\u4F9B\u5E94\u5546\u53EF\u80FD\u8BA1\u8D39\u3002"
         },
         compact ? h("summary", null, "\u5217\u8868\u91CC\u6CA1\u6709\u60F3\u7528\u7684\u6A21\u578B\uFF1F\u624B\u52A8\u586B\u5199") : null,
         h(
-          "div",
-          { className: "rpp-surface rpp-card rpp-stack" },
+          compact ? React.Fragment : "details",
+          compact ? {} : { className: "rpp-settings-index" },
+          !compact && h("summary", null, "\u624B\u52A8\u586B\u5199\u4F9B\u5E94\u5546\u548C\u6A21\u578B"),
           h(
             "div",
-            { className: "rpp-grid" },
+            { className: "rpp-surface rpp-card rpp-stack" },
             h(
-              Field,
-              {
-                label: "\u624B\u586B\u4F9B\u5E94\u5546",
-                hint: "\u4F7F\u7528\u4F9B\u5E94\u5546 ID\uFF0C\u4F8B\u5982 deepseek-official\u3002\u8BF7\u52FF\u586B\u5199\u5BC6\u94A5\u3002"
-              },
-              h("input", {
-                className: "rpp-input rpp-code",
-                value: manualTarget.provider,
-                disabled: defaultEditDisabled,
-                maxLength: 128,
-                spellCheck: false,
-                onChange: (event) => setManualTarget((current) => ({
-                  ...current,
-                  provider: event.target.value
-                }))
-              })
+              "div",
+              { className: "rpp-grid" },
+              h(
+                Field,
+                {
+                  label: "\u624B\u586B\u4F9B\u5E94\u5546",
+                  hint: "\u4F7F\u7528\u4F9B\u5E94\u5546 ID\uFF0C\u4F8B\u5982 deepseek-official\u3002\u8BF7\u52FF\u586B\u5199\u5BC6\u94A5\u3002"
+                },
+                h("input", {
+                  className: "rpp-input rpp-code",
+                  value: manualTarget.provider,
+                  disabled: defaultEditDisabled,
+                  maxLength: 128,
+                  spellCheck: false,
+                  onChange: (event) => setManualTarget((current) => ({
+                    ...current,
+                    provider: event.target.value
+                  }))
+                })
+              ),
+              h(
+                Field,
+                {
+                  label: "\u624B\u586B\u6A21\u578B\u540D\u79F0",
+                  hint: "\u586B\u5199\u4F9B\u5E94\u5546\u63D0\u4F9B\u7684\u6A21\u578B ID\uFF0C\u4E0D\u80FD\u5305\u542B\u7A7A\u683C\u3002"
+                },
+                h("input", {
+                  className: "rpp-input rpp-code",
+                  value: manualTarget.model,
+                  disabled: defaultEditDisabled,
+                  maxLength: 256,
+                  spellCheck: false,
+                  onChange: (event) => setManualTarget((current) => ({
+                    ...current,
+                    model: event.target.value
+                  }))
+                })
+              )
             ),
             h(
-              Field,
-              {
-                label: "\u624B\u586B\u6A21\u578B\u540D\u79F0",
-                hint: "\u586B\u5199\u4F9B\u5E94\u5546\u63D0\u4F9B\u7684\u6A21\u578B ID\uFF0C\u4E0D\u80FD\u5305\u542B\u7A7A\u683C\u3002"
-              },
-              h("input", {
-                className: "rpp-input rpp-code",
-                value: manualTarget.model,
-                disabled: defaultEditDisabled,
-                maxLength: 256,
-                spellCheck: false,
-                onChange: (event) => setManualTarget((current) => ({
-                  ...current,
-                  model: event.target.value
-                }))
-              })
+              "div",
+              { className: "rpp-row" },
+              h(Button, {
+                disabled: defaultEditDisabled || !validManualTarget(manualTarget.provider, manualTarget.model),
+                onClick: applyManualTarget
+              }, "\u4F7F\u7528\u624B\u586B\u76EE\u6807"),
+              !compact ? h(Button, {
+                variant: "quiet",
+                busy: loadBusy,
+                disabled: Boolean(busy),
+                onClick: reload
+              }, "\u91CD\u65B0\u8BFB\u53D6\u76EE\u5F55") : null
             )
-          ),
-          h(
-            "div",
-            { className: "rpp-row" },
-            h(Button, {
-              disabled: defaultEditDisabled || !validManualTarget(manualTarget.provider, manualTarget.model),
-              onClick: applyManualTarget
-            }, "\u4F7F\u7528\u624B\u586B\u76EE\u6807"),
-            !compact ? h(Button, {
-              variant: "quiet",
-              busy: loadBusy,
-              disabled: Boolean(busy),
-              onClick: reload
-            }, "\u91CD\u65B0\u8BFB\u53D6\u76EE\u5F55") : null
           )
         ),
-        compact ? null : catalog.list.length ? h(
+        !compact && catalog.list.length > 0 && h(Search, {
+          label: "\u641C\u7D22\u6A21\u578B",
+          placeholder: "\u641C\u7D22\u6A21\u578B\u540D\u79F0\u3001ID \u6216\u4F9B\u5E94\u5546",
+          value: filter,
+          onChange: setFilter,
+          count: matching.length
+        }),
+        compact ? null : matching.length ? h(
           "div",
-          { className: "rpp-surface rpp-list" },
-          catalog.list.map((item) => {
+          { className: "rpp-surface rpp-list rpp-model-list" },
+          matching.map((item) => {
             const value = keyOf(item);
             const itemEfforts = Array.isArray(item.reasoning?.efforts) ? item.reasoning.efforts : [];
             const itemFingerprint = modelTargetFingerprint(item, itemEfforts[0], catalog.checkedAt);
@@ -46343,6 +46534,10 @@ function createModelPanel(React, uiDeps = {}) {
               ) : null
             );
           })
+        ) : catalog.list.length ? h(
+          Empty,
+          { title: "\u6CA1\u6709\u5339\u914D\u7684\u6A21\u578B" },
+          h(Button, { onClick: () => setFilter("") }, "\u6E05\u7A7A\u641C\u7D22")
         ) : h(Empty, { title: catalog.status === "loading" ? "\u6B63\u5728\u8BFB\u53D6\u6A21\u578B\u76EE\u5F55" : "\u6A21\u578B\u76EE\u5F55\u4E3A\u7A7A" })
       )
     );
@@ -46393,6 +46588,151 @@ function createReconnectButton(React, Button) {
         title: "\u5728\u672C\u673A\u63A5\u6536 QQ \u6D88\u606F\uFF0C\u5176\u4ED6\u8BBE\u5907\u4F1A\u4E0B\u7EBF"
       }, busy ? "\u8FDE\u63A5\u4E2D" : retrying ? "\u7ACB\u5373\u91CD\u8FDE" : "\u91CD\u65B0\u8FDE\u63A5"),
       error && h("span", { role: "alert", className: "rpp-note" }, error)
+    );
+  };
+}
+
+// client/src/product/maintenance-panel.js
+var releases = "https://github.com/roost-qq/Roost-Desktop/releases";
+var version = /^v?(\d{1,6})\.(\d{1,6})\.(\d{1,6})(?:-(alpha|beta|rc)\.(\d{1,6}))?$/;
+function isAhead(candidate, local) {
+  function parts(v) {
+    const m = typeof v === "string" && v.match(version);
+    return m ? [+m[1], +m[2], +m[3], { alpha: 0, beta: 1, rc: 2 }[m[4]] ?? 3, +(m[5] || 0)] : null;
+  }
+  const a = parts(candidate), b = parts(local);
+  if (!a || !b) return false;
+  const i = a.findIndex((v, i2) => v !== b[i2]);
+  return i !== -1 && a[i] > b[i];
+}
+async function request(api, action, data = {}) {
+  const reply = await api.post("/desktop/maintenance", { action, ...data }, {
+    write: false,
+    key: "desktop:maintenance:" + action,
+    headers: { "x-roost-maintenance": "1" }
+  });
+  if (reply?.kind !== "ok" || !reply.value?.ok) throw new Error("operation failed");
+  return reply.value;
+}
+function ReleaseNoticeFactory(React, ui = {}) {
+  const h = React.createElement;
+  const Button = ui.Button || "button";
+  function useRelease(api) {
+    const [info, set] = React.useState(null);
+    const [busy, doing] = React.useState(false);
+    const [error, warn] = React.useState(false);
+    const seq = React.useRef(0);
+    const run = React.useCallback(async (action, enabled) => {
+      const desktop = globalThis.dshDesktop;
+      if (!api?.post || typeof desktop?.productMetadata !== "function") return;
+      const n = ++seq.current;
+      doing(true);
+      warn(false);
+      try {
+        const meta = await desktop.productMetadata();
+        if (meta?.kind !== "roost" || !version.test(meta.productRelease)) return;
+        const result = await request(api, action, { enabled });
+        if (seq.current === n) set({ ...result, local: meta.productRelease });
+      } catch {
+        if (seq.current === n) warn(true);
+      } finally {
+        if (seq.current === n) doing(false);
+      }
+    }, [api]);
+    React.useEffect(() => {
+      void run("recent");
+      return () => {
+        seq.current++;
+      };
+    }, [run]);
+    return { info, run, busy, error };
+  }
+  return function ReleaseNotice({ api, full = false }) {
+    const { info, run, busy, error } = useRelease(api);
+    const available = info && !info.failed && isAhead(info.tag, info.local);
+    if (!full && (!available || !info.automatic)) return null;
+    const url = available ? releases + "/tag/" + info.tag : releases;
+    return h(
+      "section",
+      { className: "rpp-surface rpp-card rpp-stack" },
+      h(
+        "div",
+        { className: "rpp-row-between" },
+        h("strong", { role: "status" }, busy ? "\u6B63\u5728\u68C0\u67E5\u7248\u672C\u2026" : error || info?.failed ? "\u672A\u80FD\u68C0\u67E5\u7248\u672C\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5" : available ? "\u53D1\u73B0\u65B0\u7248 " + info.tag : info?.checked ? "\u5F53\u524D\u7248\u672C\u5DF2\u662F\u6700\u65B0" : "\u684C\u9762\u7248\u66F4\u65B0"),
+        h("a", { href: url, target: "_blank", rel: "noopener noreferrer" }, "\u66F4\u65B0\u8BF4\u660E\u4E0E\u5B89\u88C5\u5305 \u2197")
+      ),
+      full && h("div", { className: "rpp-note" }, (info?.local ? "\u5DF2\u5B89\u88C5 " + info.local + " \xB7 " : "") + "\u4ECE GitHub \u68C0\u67E5\u5B8C\u6574\u5B89\u88C5\u5305\uFF0C\u4E0D\u4F1A\u81EA\u52A8\u5B89\u88C5\u3002"),
+      full && h(
+        "div",
+        { className: "rpp-row" },
+        h(Button, { disabled: busy, onClick: () => run("check") }, "\u68C0\u67E5\u65B0\u7248"),
+        info && h("label", null, h("input", {
+          type: "checkbox",
+          checked: info.automatic,
+          disabled: busy,
+          onChange: (e) => run("automatic", e.target.checked)
+        }), " \u6BCF\u5929\u81EA\u52A8\u68C0\u67E5")
+      )
+    );
+  };
+}
+var space = (bytes) => bytes < 1024 ? bytes + " B" : bytes < 1048576 ? (bytes / 1024).toFixed(1) + " KB" : (bytes / 1048576).toFixed(1) + " MB";
+function createMaintenancePanel(React, ui) {
+  const h = React.createElement;
+  const Release = ReleaseNoticeFactory(React, ui);
+  return function Maintenance({ api }) {
+    const [stats, set] = React.useState(null);
+    const [msg, message] = React.useState("");
+    const [busy, doing] = React.useState(false);
+    const [confirm, ask] = React.useState(false);
+    if (!api?.post || !globalThis.dshDesktop?.productMetadata) return null;
+    async function operate(clear) {
+      doing(true);
+      ask(false);
+      message("");
+      try {
+        const value = await request(api, clear ? "clear" : "inspect", clear ? { confirm: "cache-only" } : {});
+        set(value);
+        if (clear) message(value.skipped ? "\u90E8\u5206\u7F13\u5B58\u65E0\u6CD5\u5B89\u5168\u6E05\u7406\uFF0C\u5DF2\u8DF3\u8FC7\u3002" : "\u5DF2\u6E05\u7406\u53EF\u79FB\u9664\u7684\u7F13\u5B58\u3002");
+      } catch {
+        message("\u64CD\u4F5C\u672A\u5B8C\u6210\uFF0C\u8BF7\u68C0\u67E5\u672C\u673A\u5B58\u50A8\u3002");
+      } finally {
+        doing(false);
+      }
+    }
+    return h(
+      React.Fragment,
+      null,
+      h(Release, { api, full: true }),
+      h(
+        "section",
+        { className: "rpp-surface rpp-card rpp-stack" },
+        h(
+          "div",
+          { className: "rpp-row-between" },
+          h("strong", null, "\u5B58\u50A8\u7A7A\u95F4"),
+          h(ui.Button, { disabled: busy, onClick: () => operate(false) }, busy ? "\u5904\u7406\u4E2D\u2026" : stats ? "\u5237\u65B0\u5360\u7528" : "\u7EDF\u8BA1\u5360\u7528")
+        ),
+        stats && h("div", { className: "rpp-grid-3" }, ...[["\u5DE5\u4F5C\u533A", stats.work], ["\u4F1A\u8BDD\u4E0E\u65E5\u8BB0", stats.chats], ["\u5A92\u4F53\u4E0E\u5934\u50CF\u7F13\u5B58", stats.cache]].map(([name, value]) => h("div", { key: name }, name + "\u3000" + space(value)))),
+        stats?.partial && h("div", { className: "rpp-note" }, "\u90E8\u5206\u76EE\u5F55\u65E0\u6CD5\u8BBF\u95EE\u6216\u6587\u4EF6\u8FC7\u591A\uFF0C\u4EC5\u663E\u793A\u5DF2\u7EDF\u8BA1\u7684\u5927\u5C0F\u3002"),
+        stats && !confirm && h(
+          "div",
+          { className: "rpp-row" },
+          h(ui.Button, { disabled: busy || !stats.cache, onClick: () => ask(true) }, "\u6E05\u7406\u7F13\u5B58")
+        ),
+        confirm && h(
+          "div",
+          { className: "rpp-stack" },
+          "\u4EC5\u5220\u9664\u5DF2\u7F13\u5B58\u7684\u5934\u50CF\u548C\u5A92\u4F53\u3002\u65E7\u5A92\u4F53\u94FE\u63A5\u5931\u6548\u540E\u53EF\u80FD\u65E0\u6CD5\u91CD\u65B0\u4E0B\u8F7D\u3002\u5DE5\u4F5C\u533A\u548C\u804A\u5929\u6587\u5B57\u90FD\u4F1A\u4FDD\u7559\u3002",
+          h(
+            "div",
+            { className: "rpp-row" },
+            h(ui.Button, { onClick: () => ask(false) }, "\u53D6\u6D88"),
+            h(ui.Button, { onClick: () => operate(true) }, "\u786E\u8BA4\u6E05\u7406\u7F13\u5B58")
+          )
+        ),
+        msg && h("div", { role: "status" }, msg)
+      )
     );
   };
 }
@@ -46634,8 +46974,10 @@ function wizardRows(progress, observed, modelRejected = false) {
     if (id === "model" && live.test !== "passed") {
       return row("info", "\u5F85\u6D4B\u8BD5", record.check.status === "checked" ? void 0 : "\u65E7\u8BB0\u5F55\u65E0\u6CD5\u786E\u8BA4\u5F53\u524D\u6A21\u578B\u662F\u5426\u53EF\u7528\uFF0C\u8BF7\u6D4B\u8BD5\u8FDE\u63A5\u3002");
     }
+    if (id === "permissions" && live.target?.enabled === false) return row("warn", "\u54CD\u5E94\u5DF2\u6682\u505C");
     if (id === "model" || record.check.status === "passed") {
-      return { ...row("good", "\u5DF2\u901A\u8FC7"), verified: true };
+      const status = { environment: "\u5DF2\u5B89\u88C5", model: "\u5DF2\u9A8C\u8BC1", qq: "\u5F53\u524D\u5728\u7EBF", directLink: "\u5DF2\u8BA2\u9605", permissions: "\u54CD\u5E94\u5DF2\u5F00\u542F" };
+      return { ...row("good", status[id]), verified: true };
     }
     return row("info", "\u5DF2\u4FDD\u5B58");
   });
@@ -46665,6 +47007,18 @@ function statusLabel(part, labels = {}) {
   }[part.state] || "\u72B6\u6001\u6682\u672A\u8BFB\u53D6";
   return part.stale ? `\u5DF2\u8FC7\u671F \xB7 ${label}` : label;
 }
+function phoneLinkSummary(link) {
+  if (!link || typeof link.paired !== "boolean") return "\u8054\u52A8\u72B6\u6001\u5F85\u786E\u8BA4";
+  if (!link.paired) return link.inviting ? "\u7B49\u5F85\u624B\u673A\u626B\u7801" : "\u914D\u5BF9\u624B\u673A\uFF0C\u540C\u6B65\u8BB0\u5FC6\u4E0E\u4EBA\u8BBE";
+  if (link.paused) return "\u540C\u6B65\u5DF2\u6682\u505C";
+  if (link.enabled === false) return "\u8054\u52A8\u672A\u542F\u52A8\uFF0C\u68C0\u67E5\u7F51\u7EDC\u8BBE\u7F6E";
+  if (!link.online) return link.role === "desktop" ? "\u7535\u8111\u63A5\u6536 QQ \xB7 \u7B49\u5F85\u624B\u673A\u8FDE\u63A5" : "\u7B49\u5F85\u624B\u673A\u8FDE\u63A5";
+  const role = { desktop: "\u7535\u8111\u63A5\u6536 QQ", phone: "\u624B\u673A\u63A5\u6536 QQ", both: "\u4E24\u7AEF\u5747\u5728\u7EBF", offline: "QQ \u79BB\u7EBF" };
+  const hint = Object.hasOwn(role, link.role) ? role[link.role] : "\u624B\u673A\u5728\u7EBF";
+  const pending = Number.isSafeInteger(link.phonePending) && link.phonePending > 0;
+  const action = link.switching ? "\u4EA4\u63A5\u4E2D" : link.personaConflict ? "\u4EBA\u8BBE\u5F85\u786E\u8BA4" : pending ? link.phonePending + " \u6761\u5F85\u540C\u6B65" : link.pending ? "\u7B49\u5F85\u540C\u6B65" : link.handoffReady ? "\u53EF\u63A5\u56DE\u7535\u8111" : link.phoneMode === "manual" ? "\u624B\u673A\u624B\u52A8\u540C\u6B65" : "";
+  return action ? hint + " \xB7 " + action : hint;
+}
 function boundedRecentChats(value, limit = 6) {
   const rows = Array.isArray(value?.chats) ? value.chats : Array.isArray(value) ? value : [];
   return rows.filter((chat) => chat && typeof chat === "object").map((chat) => ({ ...chat })).sort((a, b) => (Number(b?.at) || 0) - (Number(a?.at) || 0)).slice(0, Math.max(0, Math.min(20, Number(limit) || 6)));
@@ -46688,6 +47042,9 @@ function modelStatusSummary(part) {
     return { tone: "warn", label: part.provider === "deepseek-account" ? "DeepSeek \u8D26\u53F7\u672A\u767B\u5F55" : "DeepSeek \u5B98\u65B9 API \u7F3A\u5C11\u5BC6\u94A5" };
   }
   if (!part?.stale && part?.tested === "failed") return { tone: "bad", label: "\u8FDE\u63A5\u6D4B\u8BD5\u672A\u901A\u8FC7" };
+  if (!part?.stale && part?.state === "configured" && part.tested === "untested") {
+    return { tone: "info", label: "\u5DF2\u914D\u7F6E\uFF0C\u5F85\u9A8C\u8BC1" };
+  }
   return {
     tone: statusTone2(part),
     label: part?.stale ? "\u5DF2\u8FC7\u671F \xB7 \u6A21\u578B\u914D\u7F6E\u9700\u8981\u91CD\u65B0\u8BFB\u53D6" : part?.selection === "explicit" && part?.provider && part?.model ? "\u5DF2\u8BBE\u7F6E Roost \u9ED8\u8BA4" : part?.selection === "inherited" && part?.provider && part?.model ? "\u8DDF\u968F DSH \u5F53\u524D\u6A21\u578B" : part?.state === "partial" ? "\u53EA\u6709\u90E8\u5206\u6A21\u578B\u4F8B\u5916" : "\u6A21\u578B\u914D\u7F6E\u6682\u672A\u786E\u8BA4"
@@ -46727,6 +47084,7 @@ function createHomePages(React, uiDeps = {}) {
   } = ui;
   const h = React.createElement;
   const ReconnectButton = createReconnectButton(React, Button);
+  const ReleaseNotice = ReleaseNoticeFactory(React, ui);
   const connections = createConnectionPanels(React, ui);
   const models = createModelPanel(React, ui);
   function HomeSummaryPanel({ navigate, legacy }) {
@@ -46767,6 +47125,7 @@ function createHomePages(React, uiDeps = {}) {
   function HomePanel({ services, navigate, route }) {
     const [showOwnerTip, setShowOwnerTip] = React.useState(false);
     const [reminders, setReminders] = React.useState([]);
+    const [linkSummary, setLinkSummary] = React.useState("\u67E5\u770B\u914D\u5BF9\u4E0E\u540C\u6B65\u72B6\u6001");
     const scan = React.useRef(null);
     const [snapshot, setSnapshot] = React.useState({
       status: "loading",
@@ -46782,6 +47141,7 @@ function createHomePages(React, uiDeps = {}) {
     });
     const generation = React.useRef(0);
     const chatGeneration = React.useRef(0);
+    const chatPending = React.useRef(false);
     const readStatus = React.useCallback(async () => {
       const current = ++generation.current;
       scan.current?.abort();
@@ -46797,7 +47157,7 @@ function createHomePages(React, uiDeps = {}) {
           throw new Error("\u6682\u65F6\u65E0\u6CD5\u8BFB\u53D6\u684C\u9762\u72B6\u6001");
         }
         let sources;
-        const value2 = await services.desktopStatus.read({ key: "home:desktop-status" }, (input) => {
+        const value2 = await services.desktopStatus.read({ key: "home:desktop-status", signal: controller.signal }, (input) => {
           sources = input;
         });
         if (current !== generation.current) return;
@@ -46815,9 +47175,9 @@ function createHomePages(React, uiDeps = {}) {
             const raw = saved?.progress || saved?.onboarding;
             if (!raw?.steps) throw new Error("unavailable");
             const progress = normalizeWizardProgress(raw);
-            const live = await inspectSavedSteps(services.api, progress, { signal, sources });
+            const live2 = await inspectSavedSteps(services.api, progress, { signal, sources });
             if (signal.aborted) return;
-            const rows = wizardRows(progress, live).filter((row) => row.reason);
+            const rows = wizardRows(progress, live2).filter((row) => row.reason);
             if (value2?.model?.tested === "failed" && !rows.some((row) => row.id === "model")) {
               rows.push({ id: "model", label: "\u6A21\u578B", reason: "\u4E0A\u6B21\u6A21\u578B\u8FDE\u63A5\u6D4B\u8BD5\u672A\u901A\u8FC7\uFF0C\u8BF7\u68C0\u67E5\u51ED\u636E\u540E\u91CD\u8BD5\u3002" });
             }
@@ -46830,7 +47190,10 @@ function createHomePages(React, uiDeps = {}) {
         if (current !== generation.current) return;
         setSnapshot((previous) => ({
           status: previous.value ? "stale" : "error",
-          value: previous.value,
+          value: previous.value && {
+            ...previous.value,
+            ...Object.fromEntries(["service", "qq", "directLink", "model", "response"].map((key) => [key, { ...previous.value[key], stale: true }]))
+          },
           checkedAt: previous.checkedAt,
           error: String(error?.message || error)
         }));
@@ -46843,9 +47206,11 @@ function createHomePages(React, uiDeps = {}) {
         scan.current?.abort();
       };
     }, [readStatus]);
-    const readRecentChats = React.useCallback(async () => {
+    const readRecentChats = React.useCallback(async (background = false, signal) => {
+      if (background === true && chatPending.current) return;
+      chatPending.current = true;
       const current = ++chatGeneration.current;
-      setRecentChats((previous) => ({
+      if (background !== true) setRecentChats((previous) => ({
         ...previous,
         status: previous.value.length ? "stale-loading" : "loading",
         error: ""
@@ -46857,9 +47222,10 @@ function createHomePages(React, uiDeps = {}) {
         const result = await services.api.get("/chats", {
           key: "home:recent-chats-request",
           timeoutMs: 1e4,
-          scope: route?.scope
+          scope: route?.scope,
+          signal
         });
-        if (current !== chatGeneration.current) return;
+        if (current !== chatGeneration.current || signal?.aborted) return;
         const value2 = payloadOf(result);
         const outcome = outcomeOf(result);
         if (outcome.kind !== "ok") {
@@ -46877,84 +47243,110 @@ function createHomePages(React, uiDeps = {}) {
           error: ""
         });
       } catch (error) {
-        if (current !== chatGeneration.current) return;
+        if (current !== chatGeneration.current || signal?.aborted) return;
         setRecentChats((previous) => ({
           ...previous,
           status: previous.value.length ? "stale" : "error",
           error: String(error?.message || error)
         }));
+      } finally {
+        if (current === chatGeneration.current) chatPending.current = false;
       }
     }, [route?.scope, services]);
     React.useEffect(() => {
       void readRecentChats();
       return () => {
         chatGeneration.current += 1;
+        chatPending.current = false;
         services?.requestScope?.cancel?.("home:recent-chats-request");
       };
     }, [readRecentChats, services]);
     const value = snapshot.value;
+    const live = React.useRef(null);
     React.useEffect(() => {
-      if (!value?.qq?.configured || !services?.api?.get || typeof window === "undefined") return;
-      let closed = false, pending = false;
-      const refresh = async () => {
-        if (document.hidden || closed || pending) return;
-        pending = true;
-        const seq = generation.current;
-        let result;
+      live.current = value;
+    }, [value]);
+    React.useEffect(() => {
+      if (!services?.api?.get || typeof window === "undefined" || snapshot.status.includes("loading")) return;
+      let closed = false, active, linkRead, timer, attempts = 0;
+      let lastChats = Date.now(), lastSync = 0;
+      const read = async (path, key, signal) => {
         try {
-          result = payloadOf(await services.api.get("/account/bots", { key: "home:qq", timeoutMs: 4e3 }));
+          const data = payloadOf(await services.api.get(path, { key: "home:" + key, timeoutMs: 5e3, signal }));
+          return data?.ok === false || data?.stale ? null : data;
         } catch {
-        } finally {
-          pending = false;
+          return null;
         }
-        if (closed || seq !== generation.current) return;
-        const status = accountState({ hasCreds: true }, result);
-        if (status.known && status.online && (!value?.service?.running || !value?.qq?.online)) {
+      };
+      const refreshLink = async () => {
+        linkRead?.abort();
+        linkRead = new AbortController();
+        const { signal } = linkRead;
+        lastSync = Date.now();
+        const link = await read("/desktop/memory-sync", "link", signal);
+        if (!closed && !signal.aborted) setLinkSummary(phoneLinkSummary(link));
+      };
+      const schedule = (next) => {
+        const waiting = next?.qq?.state === "checking" || next?.qq?.online && !next.directLink?.connected;
+        if (!waiting) attempts = 0;
+        const delay = waiting && attempts++ < 4 ? 1500 : next?.service?.running ? 8e3 : 2e4;
+        timer = window.setTimeout(() => refresh(), delay);
+      };
+      const refresh = async (foreground = false) => {
+        if (closed || active || document.hidden) return;
+        window.clearTimeout(timer);
+        if (snapshot.status !== "ready") {
           void readStatus();
           return;
         }
-        if (status.online && !value?.directLink?.connected) {
-          try {
-            const latest = payloadOf(await services.api.get("/status", { key: "home:direct", timeoutMs: 4e3 }));
-            if (closed || seq !== generation.current) return;
-            if (latest?.roost?.subscribed === true) {
-              void readStatus();
-              return;
-            }
-          } catch {
-          }
+        const controller = new AbortController();
+        active = controller;
+        const { signal } = controller;
+        const seq = generation.current;
+        const previous = live.current;
+        if (foreground || Date.now() - lastSync >= 15e3) void refreshLink();
+        const [status, setup, qqHealth] = await Promise.all([
+          read("/status", "direct", signal),
+          read("/setup", "setup", signal),
+          read("/account/bots", "qq", signal)
+        ]);
+        if (closed || signal.aborted || seq !== generation.current) return;
+        const { qq: qq2, directLink, service } = shapeDesktopStatus({ status, setup, qqHealth, previous });
+        const next = { ...previous, qq: qq2, directLink, service };
+        setSnapshot((prev) => prev.status === "ready" ? { ...prev, value: next } : prev);
+        if (foreground || Date.now() - lastChats >= 15e3 || directLink.lastAt > (previous?.directLink?.lastAt || 0)) {
+          lastChats = Date.now();
+          await readRecentChats(true, signal);
         }
-        setSnapshot((prev) => {
-          const qq2 = prev.value?.qq;
-          if (!qq2?.configured || prev.status !== "ready") return prev;
-          if (!status.known && (qq2.stale || prev.value.service?.running === false)) return prev;
-          const next = status.known ? {
-            ...qq2,
-            state: status.state,
-            online: status.online,
-            onlineBots: status.onlineCount,
-            bots: status.total,
-            takenOver: status.takenOver,
-            retrying: status.retrying,
-            quotaWaiting: status.quotaWaiting,
-            checkedAt: Date.now(),
-            stale: false
-          } : { ...qq2, stale: true, state: "stale" };
-          return { ...prev, value: { ...prev.value, qq: next } };
-        });
+        if (closed || signal.aborted || seq !== generation.current) return;
+        active = null;
+        schedule(next);
       };
-      const timer = window.setInterval(refresh, value.qq.state === "checking" || value.qq.online && !value.directLink?.connected ? 1500 : 5e3);
-      window.addEventListener("focus", refresh);
-      document.addEventListener("visibilitychange", refresh);
+      const visibility = () => {
+        if (!document.hidden) {
+          void refresh(true);
+          return;
+        }
+        window.clearTimeout(timer);
+        linkRead?.abort();
+        active?.abort();
+        active = null;
+      };
+      if (!document.hidden) {
+        void refreshLink();
+        schedule(live.current);
+      }
+      window.addEventListener("focus", visibility);
+      document.addEventListener("visibilitychange", visibility);
       return () => {
         closed = true;
-        window.clearInterval(timer);
-        window.removeEventListener("focus", refresh);
-        document.removeEventListener("visibilitychange", refresh);
-        services?.requestScope?.cancel?.("home:qq");
-        services?.requestScope?.cancel?.("home:direct");
+        window.clearTimeout(timer);
+        linkRead?.abort();
+        active?.abort();
+        window.removeEventListener("focus", visibility);
+        document.removeEventListener("visibilitychange", visibility);
       };
-    }, [services, readStatus, value?.qq?.configured, value?.qq?.state, value?.qq?.online, value?.service?.running, value?.directLink?.connected]);
+    }, [services, readStatus, readRecentChats, snapshot.status]);
     const qq = value?.qq;
     const reconnect = qq?.configured && !qq.quotaWaiting && (qq.stale || !qq.online) && (qq.state !== "checking" || qq.retrying);
     const owners = value?.qq?.owners;
@@ -46977,16 +47369,19 @@ function createHomePages(React, uiDeps = {}) {
         scope: target.scope
       });
     };
-    const checkedAtLabel = snapshot.checkedAt ? `\u4E0A\u6B21\u68C0\u67E5 \xB7 ${formatterDate2(snapshot.checkedAt)}` : "\u7B49\u5F85\u68C0\u67E5\u7ED3\u679C";
+    const checkedAtLabel = snapshot.checkedAt ? `\u4E0A\u6B21\u5B8C\u6574\u68C0\u67E5 \xB7 ${formatterDate2(snapshot.checkedAt)}` : "\u7B49\u5F85\u68C0\u67E5\u7ED3\u679C";
+    const subscriptionUnknown = snapshot.status !== "ready" || value?.directLink?.stale || value?.directLink?.subscribed === null || value?.directLink?.state === "unknown";
     const shortcuts = [
       ["connections", "pairing", "\u76F4\u8FDE\u4E0E\u4E3B\u4EBA", "\u7BA1\u7406\u914D\u5BF9\u4E0E\u4E3B\u4EBA\u6743\u9650"],
-      ["diagnostics", "sources", "\u6253\u5F00\u8BCA\u65AD", "\u67E5\u627E\u8FDE\u63A5\u95EE\u9898\uFF0C\u5BFC\u51FA\u8131\u654F\u62A5\u544A"],
+      ["diagnostics", "sources", "\u4E00\u952E\u8BCA\u65AD", "\u68C0\u67E5 QQ\u3001\u76F4\u8FDE\u3001\u6A21\u578B\u53CA\u53D1\u9001\u524D\u5BA1\u6838"],
+      ["settings", "overview", "\u624B\u673A\u8054\u52A8", linkSummary, "phone"],
       ["settings", "overview", "\u6253\u5F00\u8BBE\u7F6E", "\u7BA1\u7406\u504F\u597D\u3001\u6269\u5C55\u4E0E\u5907\u4EFD"]
     ];
     return h(
       Page,
       {
         title: "\u5DE5\u4F5C\u53F0",
+        icon: "home",
         dashboard: true,
         description: checkedAtLabel,
         actions: h(
@@ -46996,6 +47391,7 @@ function createHomePages(React, uiDeps = {}) {
           h(Button, { variant: "primary", trailingIcon: "arrow", onClick: () => go("home", "wizard") }, "\u914D\u7F6E\u5411\u5BFC")
         )
       },
+      h(ReleaseNotice, { api: services?.api }),
       reminders.length > 0 && h(
         Notice,
         { tone: "warn", title: "\u4EE5\u4E0B\u8BBE\u7F6E\u9700\u8981\u786E\u8BA4" },
@@ -47033,7 +47429,7 @@ function createHomePages(React, uiDeps = {}) {
           Section,
           {
             title: "\u8FD0\u884C\u72B6\u6001",
-            description: "\u53EA\u8BFB\u68C0\u67E5\uFF0C\u4E0D\u8C03\u7528\u6A21\u578B\u6216\u53D1\u9001\u6D88\u606F\u3002"
+            description: "\u8FDE\u63A5\u72B6\u6001\u81EA\u52A8\u5237\u65B0\uFF0C\u4E0D\u8C03\u7528\u6A21\u578B\u6216\u53D1\u9001\u6D88\u606F\u3002"
           },
           h(
             "div",
@@ -47070,6 +47466,8 @@ function createHomePages(React, uiDeps = {}) {
                 compact: true,
                 title: "QQ \u8D26\u53F7",
                 icon: "account",
+                source: qq?.source || "\u673A\u5668\u4EBA\u8D26\u53F7\u72B6\u6001",
+                checkedAt: qq?.checkedAt,
                 status: {
                   tone: statusTone2(value?.qq),
                   label: qq?.stale ? "\u5F85\u786E\u8BA4" : statusLabel(qq, {
@@ -47091,7 +47489,7 @@ function createHomePages(React, uiDeps = {}) {
                 rows: [
                   ["\u673A\u5668\u4EBA", qq?.bots == null ? "\u2014" : `${qq.bots} \u4E2A`],
                   ["\u4E3B\u4EBA", qq?.owners == null ? "\u2014" : qq.owners > 0 ? `${qq.owners} \u4EBA` : "\u672A\u7ED1\u5B9A"],
-                  ["\u6D88\u606F", qq?.stale || !qq ? "\u5F85\u786E\u8BA4" : qq.takenOver ? "\u53EF\u5728\u672C\u673A\u63A5\u56DE" : qq.online ? value?.directLink?.connected ? "\u53EF\u4EE5\u63A5\u6536\u6D88\u606F" : "\u7B49\u5F85\u76F4\u8FDE\u63A5\u901A" : qq.configured ? value?.service?.running === false ? "\u670D\u52A1\u5DF2\u505C\uFF0C\u70B9\u300C\u91CD\u65B0\u8FDE\u63A5\u300D\u63A5\u6536\u6D88\u606F" : "\u7B49\u5F85\u8FDE\u63A5" : "\u8BF7\u5148\u6DFB\u52A0\u8D26\u53F7"]
+                  ["\u6D88\u606F", !qq || qq.stale || qq.state === "unknown" || value?.service?.stale || snapshot.status !== "ready" ? "\u5F85\u786E\u8BA4" : qq.takenOver ? "\u53EF\u5728\u672C\u673A\u63A5\u56DE" : !qq.configured ? "\u8BF7\u5148\u6DFB\u52A0\u8D26\u53F7" : value?.service?.running === false ? "\u670D\u52A1\u5DF2\u505C\uFF0C\u70B9\u300C\u91CD\u65B0\u8FDE\u63A5\u300D\u63A5\u6536\u6D88\u606F" : !qq.online ? "\u7B49\u5F85\u8FDE\u63A5" : subscriptionUnknown ? "\u8BA2\u9605\u5F85\u786E\u8BA4" : value?.service?.running && value?.directLink?.connected ? "\u53EF\u4EE5\u63A5\u6536\u6D88\u606F" : "\u7B49\u5F85\u76F4\u8FDE\u63A5\u901A"]
                 ]
               })
             ),
@@ -47119,7 +47517,7 @@ function createHomePages(React, uiDeps = {}) {
                 rows: [
                   ["\u4F20\u8F93", value?.directLink?.transport || "\u6682\u672A\u8BFB\u53D6"],
                   ["\u6700\u8FD1\u4E8B\u4EF6", value?.directLink?.lastAt ? formatterDate2(value.directLink.lastAt) : "\u6682\u672A\u8BFB\u53D6"],
-                  ["\u534F\u8BAE\u81EA\u6D4B", "\u4EC5\u68C0\u67E5\u76F4\u8FDE\u94FE\u8DEF"]
+                  ["\u8BA2\u9605", subscriptionUnknown || !value?.directLink ? "\u5F85\u786E\u8BA4" : value.directLink.connected ? "\u5DF2\u63A5\u901A" : "\u672A\u63A5\u901A"]
                 ]
               })
             ),
@@ -47138,7 +47536,7 @@ function createHomePages(React, uiDeps = {}) {
                 rows: [
                   ["\u6A21\u578B", value?.model?.model || "\u6682\u672A\u8BFB\u53D6"],
                   ["\u601D\u8003\u5F3A\u5EA6", value?.model?.effort || "\u6A21\u578B\u9ED8\u8BA4\u6216\u6682\u672A\u8BFB\u53D6"],
-                  ["\u51ED\u636E\u4E0E\u8C03\u7528", value?.model?.credentials === "missing" ? "\u8BF7\u8865\u5145\u51ED\u636E\u6216\u66F4\u6362\u6A21\u578B" : value?.model?.tested === "failed" ? "\u4E0A\u6B21\u8FDE\u63A5\u6D4B\u8BD5\u672A\u901A\u8FC7" : value?.model?.tested === "passed" ? "\u4E0A\u6B21\u8FDE\u63A5\u6D4B\u8BD5\u901A\u8FC7" : value?.model?.credentials === "configured" ? "\u51ED\u636E\u5DF2\u914D\u7F6E\uFF0C\u8C03\u7528\u9700\u5355\u72EC\u6D4B\u8BD5" : "\u9700\u5355\u72EC\u6D4B\u8BD5"]
+                  ["\u51ED\u636E\u4E0E\u8C03\u7528", value?.model?.stale ? "\u5F85\u786E\u8BA4" : value?.model?.credentials === "missing" ? "\u8BF7\u8865\u5145\u51ED\u636E\u6216\u66F4\u6362\u6A21\u578B" : value?.model?.tested === "failed" ? "\u4E0A\u6B21\u8FDE\u63A5\u6D4B\u8BD5\u672A\u901A\u8FC7" : value?.model?.tested === "passed" ? "\u4E0A\u6B21\u8FDE\u63A5\u6D4B\u8BD5\u901A\u8FC7" : value?.model?.credentials === "configured" ? "\u51ED\u636E\u5DF2\u914D\u7F6E\uFF0C\u8C03\u7528\u9700\u5355\u72EC\u6D4B\u8BD5" : "\u9700\u5355\u72EC\u6D4B\u8BD5"]
                 ]
               })
             ),
@@ -47188,7 +47586,7 @@ function createHomePages(React, uiDeps = {}) {
                 icon: "refresh",
                 variant: "quiet",
                 busy: recentChats.status.includes("loading"),
-                onClick: readRecentChats
+                onClick: () => readRecentChats()
               }, "\u91CD\u65B0\u8BFB\u53D6")
             },
             recentChats.error ? h(Notice, {
@@ -47238,14 +47636,14 @@ function createHomePages(React, uiDeps = {}) {
             h(
               "div",
               { className: "rpp-surface rpp-shortcuts" },
-              shortcuts.map(([section2, page, label, hint]) => h(
+              shortcuts.map(([section2, page, label, hint, icon]) => h(
                 "button",
                 {
                   type: "button",
-                  key: page,
+                  key: label,
                   onClick: () => go(section2, page)
                 },
-                glyph(h, section2, 18),
+                glyph(h, icon || section2, 18),
                 h("span", null, label, h("span", { className: "rpp-note" }, hint)),
                 glyph(h, "next")
               ))
@@ -47265,7 +47663,7 @@ function createHomePages(React, uiDeps = {}) {
           value.errors.map((item, index) => h("div", { key: index, className: "rpp-error" }, String(item)))
         )
       ) : null,
-      h(
+      value && ["qq", "directLink", "service", "model", "response"].some((key) => value[key]?.stale || value[key]?.state === "unknown") && h(
         "div",
         { className: "rpp-footer-note" },
         "\u201C\u6682\u672A\u8BFB\u53D6\u201D\u8868\u793A\u5C1A\u65E0\u7ED3\u679C\u3002\u201C\u5DF2\u8FC7\u671F\u201D\u663E\u793A\u4E0A\u6B21\u7ED3\u679C\uFF0C\u8BF7\u91CD\u65B0\u68C0\u67E5\u3002"
@@ -47632,14 +48030,18 @@ function createHomePages(React, uiDeps = {}) {
     const currentRow = stepRows[currentIndex];
     const directLinkIndex = WIZARD_STEPS.findIndex((step2) => step2.id === "directLink");
     const linkVerified = stepRows[directLinkIndex].verified === true;
-    const checkLabel = currentReview?.unavailable ? "\u6682\u65F6\u65E0\u6CD5\u8BFB\u53D6\u5F53\u524D\u72B6\u6001" : currentRow.status === "\u9700\u590D\u67E5" ? "\u8BBE\u7F6E\u5DF2\u53D8\u66F4\uFF0C\u4FDD\u5B58\u65F6\u4F1A\u91CD\u65B0\u68C0\u67E5" : currentRow.verified ? stepId === "model" ? "\u4E0A\u6B21\u8FDE\u63A5\u6D4B\u8BD5\u901A\u8FC7" : "\u68C0\u6D4B\u901A\u8FC7" : currentRow.tone === "bad" ? "\u68C0\u6D4B\u672A\u901A\u8FC7" : item.saved ? currentRow.status : "";
+    const responsePaused = observed.permissions?.target?.enabled === false;
+    const canTryReply = linkVerified && !responsePaused && stepRows.slice(0, -1).every(
+      (row) => row.verified || row.id === "model" && row.status === "\u5F85\u6D4B\u8BD5" && !row.reason
+    );
+    const checkLabel = currentReview?.unavailable ? "\u6682\u65F6\u65E0\u6CD5\u8BFB\u53D6\u5F53\u524D\u72B6\u6001" : currentRow.status === "\u9700\u590D\u67E5" ? "\u8BBE\u7F6E\u5DF2\u53D8\u66F4\uFF0C\u4FDD\u5B58\u65F6\u4F1A\u91CD\u65B0\u68C0\u67E5" : currentRow.verified ? stepId === "model" ? "\u4E0A\u6B21\u8FDE\u63A5\u6D4B\u8BD5\u901A\u8FC7" : currentRow.status : currentRow.tone === "bad" ? "\u68C0\u6D4B\u672A\u901A\u8FC7" : item.saved ? currentRow.status : "";
     const [title, description] = {
       environment: ["\u68C0\u67E5 Roost \u5B89\u88C5", "\u5411\u5BFC\u4F1A\u81EA\u52A8\u68C0\u67E5\u5185\u7F6E\u670D\u52A1\uFF0C\u63A5\u5165 QQ \u65F6\u518D\u542F\u52A8\u3002"],
       model: ["\u9009\u62E9\u56DE\u590D\u6A21\u578B", "\u4FDD\u5B58\u65F6\u53EA\u68C0\u67E5\u672C\u673A\u914D\u7F6E\u3002\u8981\u786E\u8BA4 API Key \u53EF\u7528\uFF0C\u8BF7\u6D4B\u8BD5\u8FDE\u63A5\u3002"],
       qq: ["\u63A5\u5165 QQ \u673A\u5668\u4EBA", "\u7528\u624B\u673A QQ \u626B\u7801\uFF0C\u6216\u586B\u5199\u673A\u5668\u4EBA\u7684 AppID \u548C AppSecret\u3002\u65E0\u9700\u4E2A\u4EBA QQ \u5BC6\u7801\u3002"],
       directLink: ["\u8FDE\u63A5\u673A\u5668\u4EBA\u4E0E\u684C\u9762\u7AEF", "\u684C\u9762\u7AEF\u9700\u8981\u76F4\u8FDE\u624D\u80FD\u6536\u5230 QQ \u6D88\u606F\u3002\u65E0\u9700\u7ED1\u5B9A\u4E3B\u4EBA\uFF0C\u70B9\u300C\u4E0B\u4E00\u6B65\u300D\u5373\u53EF\u81EA\u52A8\u68C0\u67E5\u76F4\u8FDE\u3002"],
       permissions: ["\u786E\u8BA4\u54CD\u5E94\u4E0E\u6743\u9650", "\u5411\u5BFC\u4F1A\u6CBF\u7528\u5F53\u524D\u89C4\u5219\u3002\u4F60\u53EF\u4EE5\u5148\u8C03\u6574\u54EA\u4E9B\u6D88\u606F\u9700\u8981\u56DE\u590D\u3001\u5141\u8BB8\u4F7F\u7528\u54EA\u4E9B\u5DE5\u5177\u3002"],
-      completion: ["\u6838\u5BF9\u8BBE\u7F6E", "\u9009\u62E9\u4EFB\u610F\u4E00\u9879\u53EF\u8FD4\u56DE\u4FEE\u6539\u3002\u5DF2\u8DF3\u8FC7\u7684\u6B65\u9AA4\u4E5F\u53EF\u4EE5\u7A0D\u540E\u8865\u9F50\u3002"]
+      completion: ["\u6838\u5BF9\u8BBE\u7F6E", "\u5DF2\u914D\u7F6E\u8868\u793A\u8BBE\u7F6E\u5DF2\u4FDD\u5B58\u3002\u6A21\u578B\u5DF2\u9A8C\u8BC1\u8868\u793A\u4E0A\u6B21\u6D4B\u8BD5\u6536\u5230\u4E86\u56DE\u590D\u3002\u5B9E\u9645\u6536\u53D1\u8BF7\u5728 QQ \u4E2D\u786E\u8BA4\u3002"]
     }[stepId];
     const changeModelTest = React.useCallback((testing) => {
       setFormBusy(testing);
@@ -47654,7 +48056,8 @@ function createHomePages(React, uiDeps = {}) {
       Page,
       {
         title: "\u914D\u7F6E\u5411\u5BFC",
-        description: repairing ? "\u53EA\u9700\u786E\u8BA4\u5F53\u524D\u8BBE\u7F6E\uFF0C\u5176\u4ED6\u6B65\u9AA4\u4F1A\u4FDD\u7559\u3002" : "\u70B9\u300C\u4E0B\u4E00\u6B65\u300D\u81EA\u52A8\u4FDD\u5B58\u5E76\u68C0\u67E5\uFF0C\u9000\u51FA\u540E\u53EF\u7EE7\u7EED\u4E0A\u6B21\u7684\u8FDB\u5EA6\u3002",
+        icon: "wizard",
+        description: repairing ? "\u53EA\u9700\u786E\u8BA4\u5F53\u524D\u8BBE\u7F6E\uFF0C\u5176\u4ED6\u6B65\u9AA4\u4F1A\u4FDD\u7559\u3002" : "\u4E0B\u4E00\u6B65\u4F1A\u81EA\u52A8\u4FDD\u5B58\u5E76\u68C0\u67E5\u3002\u9000\u51FA\u540E\u53EF\u63A5\u7740\u914D\u7F6E\u3002",
         actions: h(Button, {
           disabled: Boolean(busy || formBusy),
           onClick: () => navigate?.({ section: "home", page: "dashboard" })
@@ -47791,11 +48194,17 @@ function createHomePages(React, uiDeps = {}) {
                     { tone: "warn", title: "\u8BF7\u68C0\u67E5\u6807\u8BB0\u7684\u8BBE\u7F6E" },
                     stepRows.filter((row) => row.reason).map((row) => h("div", { key: row.id }, row.label + " \xB7 " + row.reason))
                   ),
-                  linkVerified && !stepRows.some((row) => row.reason) && h(
+                  responsePaused && h(
+                    Notice,
+                    { tone: "warn", title: "\u81EA\u52A8\u56DE\u590D\u5DF2\u6682\u505C" },
+                    "\u8BF7\u5728\u300C\u54CD\u5E94\u4E0E\u6743\u9650\u300D\u4E2D\u5F00\u542F\u54CD\u5E94\uFF0C\u518D\u901A\u8FC7 QQ \u6D4B\u8BD5\u56DE\u590D\u3002"
+                  ),
+                  canTryReply && h(
                     Notice,
                     { tone: "info", title: "\u6700\u540E\uFF0C\u53D1\u4E00\u6761 QQ \u6D88\u606F\u8BD5\u8BD5" },
-                    "\u8BF7\u5728 QQ \u4E2D\u79C1\u804A\u673A\u5668\u4EBA\uFF0C\u786E\u8BA4\u80FD\u6536\u5230\u56DE\u590D\u3002\u6807\u4E3A\u300C\u5F85\u6D4B\u8BD5\u300D\u7684\u6A21\u578B\u8FD8\u6CA1\u6709\u505A\u8FC7\u8FDE\u63A5\u6D4B\u8BD5\u3002"
+                    "\u8BF7\u79C1\u804A\u673A\u5668\u4EBA\uFF0C\u518D\u5230\u7FA4\u91CC @ \u5B83\uFF0C\u786E\u8BA4\u4E24\u5904\u90FD\u80FD\u6536\u5230\u56DE\u590D\u3002\u5B9E\u9645\u8C03\u7528\u6A21\u578B\u53EF\u80FD\u8BA1\u8D39\u3002"
                   ),
+                  linkVerified && !responsePaused && !canTryReply && !stepRows.some((row) => row.reason) && h(Notice, { tone: "info", title: "\u56DE\u590D\u6761\u4EF6\u5C1A\u672A\u786E\u8BA4" }, "\u8BF7\u68C0\u67E5\u4E0A\u65B9\u672A\u5B8C\u6210\u7684\u9879\u76EE\uFF0C\u786E\u8BA4 QQ \u5DF2\u5728\u7EBF\u4E14\u54CD\u5E94\u5DF2\u5F00\u542F\u3002"),
                   !linkVerified && h(
                     Notice,
                     { tone: "warn", title: "\u8FD8\u6CA1\u6709\u9A8C\u8BC1\u76F4\u8FDE" },
@@ -47811,7 +48220,7 @@ function createHomePages(React, uiDeps = {}) {
               !complete && !modelRejected && (item.saved || checkLabel) ? h(
                 "div",
                 { className: "rpp-row" },
-                item.saved && currentRow.status !== "\u9700\u590D\u67E5" && h(Status, { tone: "info" }, "\u4FDD\u5B58\uFF1A\u5DF2\u5B8C\u6210"),
+                item.saved && currentRow.status !== "\u9700\u590D\u67E5" && h(Status, { tone: "info" }, "\u5DF2\u914D\u7F6E"),
                 checkLabel && h(Status, { tone: stepRows[currentIndex].tone }, checkLabel),
                 item.check?.checkedAt > 0 && h(
                   "span",
@@ -47839,7 +48248,7 @@ function createHomePages(React, uiDeps = {}) {
           h(
             "div",
             { className: "rpp-row-between rpp-wizard-actions" },
-            h(Button, { disabled: locked || blocked || currentIndex === 0, onClick: () => run("visit", currentIndex - 1) }, "\u4E0A\u4E00\u6B65"),
+            h(Button, { icon: "back", disabled: locked || blocked || currentIndex === 0, onClick: () => run("visit", currentIndex - 1) }, "\u4E0A\u4E00\u6B65"),
             h(
               "div",
               { className: "rpp-actions" },
@@ -47882,7 +48291,7 @@ var CONNECTION_PAGES = Object.freeze([
   Object.freeze({ id: "overview", label: "\u8FDE\u63A5\u6982\u89C8" }),
   Object.freeze({ id: "registration", label: "\u8D26\u53F7\u6CE8\u518C" }),
   Object.freeze({ id: "pairing", label: "\u76F4\u8FDE\u4E0E\u4E3B\u4EBA" }),
-  Object.freeze({ id: "management", label: "\u751F\u547D\u5468\u671F\u4E0E\u7BA1\u7406" })
+  Object.freeze({ id: "management", label: "\u670D\u52A1\u4E0E\u7BA1\u7406" })
 ]);
 function createConnectionView(React, uiDeps = {}) {
   const ui = uiDeps.Page ? uiDeps : createUi(React);
@@ -47895,8 +48304,7 @@ function createConnectionView(React, uiDeps = {}) {
     Notice,
     Tabs,
     KeyValue,
-    Empty,
-    formatterDate: formatDate
+    Empty
   } = ui;
   const h = React.createElement;
   const ReconnectButton = createReconnectButton(React, Button);
@@ -47906,8 +48314,10 @@ function createConnectionView(React, uiDeps = {}) {
     const [busy, setBusy] = React.useState("");
     const [result, setResult] = React.useState(null);
     const generation = React.useRef(0);
+    const changing = React.useRef(false);
     const load = React.useCallback(async () => {
       const current = ++generation.current;
+      setSnapshot((previous) => ({ ...previous, status: "loading" }));
       try {
         const value = await services?.desktopStatus?.read({ key: "connections:lifecycle-status" });
         if (current !== generation.current) return;
@@ -47934,10 +48344,12 @@ function createConnectionView(React, uiDeps = {}) {
       };
     }, [load]);
     const run = async (action, path) => {
+      if (changing.current) return;
       if (typeof services?.api?.post !== "function") {
         setResult({ tone: "bad", label: "\u6682\u65F6\u65E0\u6CD5\u542F\u52A8\u6216\u505C\u6B62\u670D\u52A1" });
         return;
       }
+      changing.current = true;
       setBusy(action);
       setResult({ tone: "info", label: `${action === "start" ? "\u542F\u52A8" : "\u505C\u6B62"}\u8BF7\u6C42\u4E2D` });
       try {
@@ -47964,12 +48376,14 @@ function createConnectionView(React, uiDeps = {}) {
       } catch (error) {
         setResult({ tone: "bad", label: "\u7ED3\u679C\u5F85\u786E\u8BA4", message: String(error?.message || error) });
       } finally {
+        changing.current = false;
         setBusy("");
       }
     };
     const service = snapshot.value?.service;
     const running = service?.running === true;
     const installed = service?.installed === true;
+    const stale = snapshot.status === "stale" || service?.stale;
     return h(
       "div",
       { className: "rpp-stack" },
@@ -47977,13 +48391,15 @@ function createConnectionView(React, uiDeps = {}) {
         StatusCard,
         {
           title: "\u673A\u5668\u4EBA\u670D\u52A1",
+          compact: true,
+          icon: "service",
           status: {
-            tone: snapshot.status === "stale" ? "stale" : running ? "good" : installed ? "warn" : "unknown",
-            label: snapshot.status === "stale" ? "\u72B6\u6001\u5DF2\u8FC7\u671F" : running ? "\u8FD0\u884C\u4E2D" : installed ? "\u5DF2\u505C\u6B62" : service ? "\u670D\u52A1\u4E0D\u53EF\u7528" : "\u6682\u672A\u8BFB\u53D6"
+            tone: stale ? "stale" : running ? "good" : installed ? "warn" : "unknown",
+            label: stale ? "\u72B6\u6001\u5DF2\u8FC7\u671F" : running ? "\u8FD0\u884C\u4E2D" : installed ? "\u5DF2\u505C\u6B62" : service ? "\u670D\u52A1\u4E0D\u53EF\u7528" : "\u6682\u672A\u8BFB\u53D6"
           },
           source: service?.source || "\u684C\u9762\u670D\u52A1\u72B6\u6001",
           checkedAt: snapshot.checkedAt,
-          action: h(Button, { onClick: load }, "\u91CD\u65B0\u8BFB\u53D6")
+          action: h(Button, { icon: "refresh", onClick: load, disabled: Boolean(busy), busy: snapshot.status === "loading" }, "\u91CD\u65B0\u8BFB\u53D6")
         },
         h(KeyValue, {
           rows: [
@@ -47999,24 +48415,21 @@ function createConnectionView(React, uiDeps = {}) {
         h(Button, {
           variant: "primary",
           busy: busy === "start",
+          disabled: Boolean(busy) || snapshot.status === "loading",
           onClick: () => run("start", "/setup/start")
         }, "\u542F\u52A8\u670D\u52A1"),
         h(Button, {
           variant: "danger",
           busy: busy === "stop",
+          disabled: Boolean(busy) || snapshot.status === "loading",
           onClick: () => run("stop", "/setup/stop")
         }, "\u505C\u6B62\u670D\u52A1")
       ),
       result ? h(
         Notice,
         { tone: result.tone, title: result.label },
-        result.message || (result.value ? "\u5DF2\u5B8C\u6210\uFF1B\u8BF7\u4EE5\u91CD\u65B0\u8BFB\u53D6\u7684\u72B6\u6001\u4E3A\u51C6\u3002" : "\u64CD\u4F5C\u7ED3\u679C\u5DF2\u8BB0\u5F55\u3002")
-      ) : null,
-      h(
-        "div",
-        { className: "rpp-note" },
-        "\u542F\u52A8\u6216\u505C\u6B62\u540E\u8BF7\u4EE5\u91CD\u65B0\u8BFB\u53D6\u7684\u72B6\u6001\u4E3A\u51C6\uFF1B\u7ED3\u679C\u8D85\u65F6\u4F1A\u4FDD\u7559\u201C\u5F85\u786E\u8BA4\u201D\uFF0C\u4E0D\u4F1A\u81EA\u52A8\u91CD\u8BD5\u3002"
-      )
+        result.message || (result.value ? "\u8BF7\u6838\u5BF9\u4E0A\u65B9\u7684\u670D\u52A1\u72B6\u6001\u3002" : "")
+      ) : null
     );
   }
   function RegistrationPanel({ services, onPair, onManage }) {
@@ -48184,7 +48597,7 @@ function createConnectionView(React, uiDeps = {}) {
       {
         index: "01",
         title: "\u76F4\u8FDE\u914D\u5BF9\u3001\u4E3B\u4EBA\u4E0E\u81EA\u6D4B",
-        description: "\u76F4\u8FDE\u914D\u5BF9\u3001\u4E3B\u4EBA\u7ED1\u5B9A\u548C\u534F\u8BAE\u81EA\u6D4B\u5206\u522B\u5448\u73B0\uFF1B\u81EA\u6D4B\u4E0D\u63A8\u65AD QQ \u771F\u5B9E\u53D1\u9001\u6210\u529F\u3002"
+        description: "\u4E3B\u4EBA\u53EF\u4EE5\u7A0D\u540E\u7ED1\u5B9A\u3002\u76F4\u8FDE\u81EA\u6D4B\u53EA\u68C0\u67E5\u8BA2\u9605\uFF0C\u5B9E\u9645\u6536\u53D1\u8BF7\u5728 QQ \u4E2D\u9A8C\u8BC1\u3002"
       },
       h(panels.PairOwnerPanel, {
         api: services?.api,
@@ -48196,8 +48609,8 @@ function createConnectionView(React, uiDeps = {}) {
       Section,
       {
         index: "01",
-        title: "\u9AD8\u7EA7\u673A\u5668\u4EBA\u4E0E\u751F\u547D\u5468\u671F",
-        description: "\u7BA1\u7406\u670D\u52A1\u542F\u505C\u3001\u673A\u5668\u4EBA\u8EAB\u4EFD\u548C\u9AD8\u7EA7\u80FD\u529B\uFF1B\u590D\u6742\u673A\u5668\u4EBA\u529F\u80FD\u6CBF\u7528\u73B0\u6709\u8BBE\u7F6E\u9875\u3002"
+        title: "\u673A\u5668\u4EBA\u670D\u52A1",
+        description: "\u542F\u52A8\u6216\u505C\u6B62\u670D\u52A1\uFF0C\u7BA1\u7406\u673A\u5668\u4EBA\u8EAB\u4EFD\u548C\u9AD8\u7EA7\u529F\u80FD\u3002"
       },
       h(
         "div",
@@ -48223,7 +48636,7 @@ function createConnectionView(React, uiDeps = {}) {
         {
           index: "01",
           title: "\u8D26\u53F7\u4E0E\u76F4\u8FDE\u72B6\u6001",
-          description: "QQ \u8D26\u53F7\u3001Roost \u76F4\u8FDE\u548C\u4E3B\u4EBA\u7ED1\u5B9A\u6765\u81EA\u72EC\u7ACB\u6765\u6E90\u3002"
+          description: "QQ \u5728\u7EBF\u5E76\u63A5\u901A\u76F4\u8FDE\u540E\uFF0C\u7535\u8111\u624D\u80FD\u63A5\u6536\u6D88\u606F\u3002"
         },
         h(
           "div",
@@ -48235,11 +48648,11 @@ function createConnectionView(React, uiDeps = {}) {
           h(
             "article",
             { className: "rpp-card rpp-surface" },
-            h("h3", null, "\u63A5\u4E0B\u6765\u505A\u4EC0\u4E48"),
+            h("h3", null, "\u63A5\u5165\u673A\u5668\u4EBA"),
             h(
               "p",
               { className: "rpp-note" },
-              "\u626B\u7801\u521B\u5EFA\u673A\u5668\u4EBA\uFF0C\u6216\u7528\u5DF2\u6709\u51ED\u8BC1\u63A5\u5165\u3002\u673A\u5668\u4EBA\u5728\u7EBF\u540E\u5373\u53EF\u914D\u7F6E\u76F4\u8FDE\uFF0C\u4E3B\u4EBA\u53EF\u7A0D\u540E\u7ED1\u5B9A\u3002"
+              "\u626B\u7801\u6216\u586B\u5199\u5DF2\u6709\u51ED\u8BC1\u3002\u673A\u5668\u4EBA\u5728\u7EBF\u540E\u914D\u7F6E\u76F4\u8FDE\uFF0C\u4E3B\u4EBA\u53EF\u7A0D\u540E\u7ED1\u5B9A\u3002"
             ),
             h(
               "div",
@@ -48254,8 +48667,7 @@ function createConnectionView(React, uiDeps = {}) {
         Section,
         {
           index: "02",
-          title: "\u4E3B\u4EBA\u4E0E\u914D\u5BF9",
-          description: "\u7ED1\u5B9A\u4E0E\u68C0\u6D4B\u5206\u5F00\u6267\u884C\u3002"
+          title: "\u4E3B\u4EBA\u4E0E\u914D\u5BF9"
         },
         h(panels.PairOwnerPanel, {
           api: services?.api,
@@ -48268,8 +48680,7 @@ function createConnectionView(React, uiDeps = {}) {
         Section,
         {
           index: "03",
-          title: "\u670D\u52A1\u751F\u547D\u5468\u671F",
-          description: "\u53EA\u5728\u7528\u6237\u70B9\u51FB\u540E\u542F\u52A8\u6216\u505C\u6B62\u670D\u52A1\u3002"
+          title: "\u670D\u52A1\u542F\u505C"
         },
         h(LifecycleControls, { services })
       )
@@ -48278,8 +48689,9 @@ function createConnectionView(React, uiDeps = {}) {
       Page,
       {
         title: "\u8FDE\u63A5",
-        description: "\u63A5\u5165 QQ \u673A\u5668\u4EBA\uFF0C\u914D\u7F6E\u76F4\u8FDE\u548C\u4E3B\u4EBA\uFF0C\u7BA1\u7406 Roost \u670D\u52A1\u3002",
-        actions: page !== "registration" && h(Button, {
+        icon: "connections",
+        description: "\u7BA1\u7406 QQ \u5B98\u65B9\u673A\u5668\u4EBA\u3001\u672C\u673A\u76F4\u8FDE\u548C\u670D\u52A1\u3002",
+        actions: !["overview", "registration"].includes(page) && h(Button, {
           onClick: () => setPage("registration")
         }, "\u63A5\u5165\u673A\u5668\u4EBA")
       },
@@ -48289,12 +48701,7 @@ function createConnectionView(React, uiDeps = {}) {
         onChange: setPage,
         label: "\u8FDE\u63A5\u9875\u5185\u5BFC\u822A"
       }),
-      h("div", { style: { marginTop: 14 } }, body),
-      page !== "registration" && h(
-        "div",
-        { className: "rpp-footer-note" },
-        `\u9875\u9762\u5237\u65B0\u4E8E ${formatDate(Date.now())}\u3002\u6BCF\u5F20\u72B6\u6001\u5361\u7247\u5206\u522B\u663E\u793A\u6765\u6E90\u548C\u81EA\u5DF1\u7684\u68C0\u67E5\u65F6\u95F4\u3002`
-      )
+      h("div", { style: { marginTop: 18 } }, body)
     );
   }
   return {
@@ -48307,7 +48714,7 @@ function createConnectionView(React, uiDeps = {}) {
 // client/src/product/core-views.js
 function createCoreViews(React, uiDeps = {}) {
   const ui = uiDeps.Page ? uiDeps : createUi(React);
-  const { Page, Section, Button, Notice, Empty, Status } = ui;
+  const { Page, Button, Notice, Empty } = ui;
   const h = React.createElement;
   const model = createModelPanel(React, ui);
   function ModelsPanel({ panelId, section: section2, services, route }) {
@@ -48346,22 +48753,20 @@ function createCoreViews(React, uiDeps = {}) {
       Page,
       {
         title: "\u6A21\u578B",
-        description: "\u4F9B\u5E94\u5546\u3001\u51ED\u636E\u548C\u80FD\u529B\u76EE\u5F55\u7531 DSH \u7BA1\u7406\uFF1B\u8FD9\u91CC\u8BBE\u7F6E Roost \u7684\u9ED8\u8BA4\u6A21\u578B\u3001\u7528\u9014\u3001\u4F1A\u8BDD\u4F8B\u5916\u548C\u601D\u8003\u5F3A\u5EA6\u3002",
+        icon: "models",
+        description: "\u9009\u62E9\u56DE\u590D\u6A21\u578B\u548C\u601D\u8003\u5F3A\u5EA6\uFF0C\u4E5F\u53EF\u4EE5\u6309\u7528\u9014\u6216\u4F1A\u8BDD\u5355\u72EC\u8BBE\u7F6E\u3002",
         actions: h(Button, {
+          icon: "settings",
+          busy: openState?.tone === "info",
           onClick: openDshSettings
-        }, "\u6253\u5F00 DSH \u4F9B\u5E94\u5546\u8BBE\u7F6E")
+        }, "\u4F9B\u5E94\u5546\u4E0E\u51ED\u636E\u8BBE\u7F6E")
       },
       openState ? h(Notice, { tone: openState.tone, title: openState.title }, openState.message || "") : null,
       h(model.ModelSelectionPanel, {
         api: services?.api,
         requestScope: services?.requestScope,
         services
-      }),
-      h(
-        "div",
-        { className: "rpp-footer-note" },
-        "\u6A21\u578B\u80FD\u529B\u672A\u77E5\u65F6\uFF0CRoost \u4F1A\u4FDD\u7559\u5DF2\u6709\u8BBE\u7F6E\u3002\u76EE\u5F55\u8BFB\u53D6\u548C\u9009\u62E9\u4E0D\u4F1A\u81EA\u52A8\u63A2\u6D4B\uFF1B\u53EA\u6709\u70B9\u51FB\u6D4B\u8BD5\u624D\u4F1A\u771F\u5B9E\u8BF7\u6C42\u6A21\u578B\uFF0C\u5E76\u53EF\u80FD\u6D88\u8017\u989D\u5EA6\u3002"
-      )
+      })
     );
   }
   function SessionsPanel({ panelId, section: section2, route, navigate, services, legacy }) {
@@ -48398,37 +48803,26 @@ function createCoreViews(React, uiDeps = {}) {
         Page,
         {
           title: "QQ \u4E0E DSH \u4F1A\u8BDD\u6620\u5C04",
-          description: "\u67E5\u770B QQ \u4F1A\u8BDD\u4E0E DSH \u4F1A\u8BDD\u7684\u5BF9\u5E94\u5173\u7CFB\uFF0C\u5E76\u53EF\u6309\u6620\u5C04\u89E3\u9664\u4E0A\u4E0B\u6587\u3002\u8FD9\u91CC\u4E0D\u4F1A\u81EA\u52A8\u5207\u6362\u3001\u521B\u5EFA\u6216\u6539\u5199 DSH \u5F53\u524D\u4F1A\u8BDD\u3002",
-          actions: h(Button, { variant: "primary", onClick: openSessions }, "\u56DE\u5230 DSH \u5F53\u524D\u4F1A\u8BDD")
+          icon: "sessions",
+          description: "\u89E3\u9664\u6620\u5C04\u540E\uFF0C\u4E0B\u4E00\u6761 QQ \u6D88\u606F\u4F1A\u5F00\u542F\u65B0\u4F1A\u8BDD\u3002\u5DF2\u6709\u8BB0\u5F55\u4F1A\u4FDD\u7559\u3002",
+          actions: h(Button, { icon: "back", busy: bridge?.tone === "info", onClick: openSessions }, "\u56DE\u5230 DSH \u5F53\u524D\u4F1A\u8BDD")
         },
         h(
-          Section,
-          {
-            index: "01",
-            title: "\u4F1A\u8BDD\u6620\u5C04\u7BA1\u7406",
-            description: route?.scope?.id ? `\u4F60\u4ECE QQ \u4F1A\u8BDD ${route.scope.id} \u8FDB\u5165\u3002\u6620\u5C04\u5217\u8868\u663E\u793A\u5168\u90E8\u8BB0\u5F55\uFF0C\u4E0D\u4F1A\u5192\u5145\u9009\u4E2D\u8BE5 DSH \u4F1A\u8BDD\u3002` : "\u67E5\u770B\u5168\u90E8 QQ \u4F1A\u8BDD\u5230 DSH \u4F1A\u8BDD\u7684\u6620\u5C04\u3002"
-          },
-          h(
-            "div",
-            { className: "rpp-surface rpp-card rpp-stack" },
-            h(Status, { tone: "info" }, "\u89E3\u9664\u6620\u5C04\u53EA\u4F1A\u8BA9\u4E0B\u4E00\u6761\u6D88\u606F\u65B0\u5EFA DSH \u4F1A\u8BDD"),
-            typeof LegacyPage === "function" ? h(LegacyPage, {
-              tab: "chats",
-              subHint: route?.subHint,
-              embedded: true,
-              navigate,
-              title: "QQ \u4E0E DSH \u4F1A\u8BDD\u6620\u5C04"
-            }) : h(
-              Empty,
-              { title: "\u4F1A\u8BDD\u6620\u5C04\u7BA1\u7406\u6682\u4E0D\u53EF\u7528" },
-              "\u8BF7\u786E\u8BA4\u5B8C\u6574 Roost \u7EC4\u4EF6\u5DF2\u7ECF\u52A0\u8F7D\u3002\u8FD9\u91CC\u4E0D\u4F1A\u7528\u5F53\u524D DSH \u4F1A\u8BDD\u5192\u5145\u76EE\u6807\u6620\u5C04\u3002"
-            )
-          )
-        ),
-        h(
           "div",
-          { className: "rpp-footer-note" },
-          "\u6620\u5C04\u7BA1\u7406\u4E0E DSH \u5F53\u524D\u4F1A\u8BDD\u662F\u4E24\u79CD\u4E0D\u540C\u64CD\u4F5C\uFF1B\u8FD4\u56DE DSH \u4F1A\u8BDD\u4E0D\u4F1A\u81EA\u52A8\u6253\u5F00\u6620\u5C04\u4E2D\u7684\u6307\u5B9A\u4F1A\u8BDD\u3002"
+          { className: "rpp-session-frame rpp-stack" },
+          bridge && h(Notice, { tone: bridge.tone, title: bridge.label }, bridge.message || ""),
+          route?.scope?.id && h(
+            "div",
+            { className: "rpp-note" },
+            "\u6765\u81EA QQ \u4F1A\u8BDD " + route.scope.id + "\u3002\u4E0B\u65B9\u663E\u793A\u5168\u90E8\u6620\u5C04\uFF0C\u5C1A\u672A\u5207\u6362\u5F53\u524D\u4F1A\u8BDD\u3002"
+          ),
+          typeof LegacyPage === "function" ? h(LegacyPage, {
+            tab: "chats",
+            subHint: route?.subHint,
+            embedded: true,
+            navigate,
+            title: ""
+          }) : h(Empty, { title: "\u4F1A\u8BDD\u6620\u5C04\u7BA1\u7406\u6682\u4E0D\u53EF\u7528" }, "\u8BF7\u68C0\u67E5 Roost \u670D\u52A1\u72B6\u6001\u3002")
         )
       );
     }
@@ -48453,40 +48847,26 @@ function createCoreViews(React, uiDeps = {}) {
       Page,
       {
         title: "\u4F1A\u8BDD",
-        description: "\u5728 DSH \u4E2D\u67E5\u770B\u5E76\u7EE7\u7EED\u73B0\u6709\u4F1A\u8BDD\u3002\u8FD9\u4E2A\u9875\u9762\u4E0D\u4F1A\u81EA\u52A8\u521B\u5EFA\u4F1A\u8BDD\u3001\u53D1\u9001\u6D88\u606F\u6216\u8C03\u7528\u6A21\u578B\u3002",
-        actions: h(Button, { variant: "primary", onClick: openSessions }, "\u56DE\u5230 DSH \u4F1A\u8BDD")
+        icon: "sessions",
+        description: "\u7EE7\u7EED\u5F53\u524D\u4F1A\u8BDD\uFF0C\u6216\u67E5\u770B QQ \u6D88\u606F\u5BF9\u5E94\u7684\u4F1A\u8BDD\u3002",
+        actions: h(Button, { variant: "primary", busy: bridge?.tone === "info", onClick: openSessions }, "\u56DE\u5230 DSH \u4F1A\u8BDD")
       },
-      h(
-        Section,
-        {
-          index: "01",
-          title: "\u6253\u5F00\u73B0\u6709\u4F1A\u8BDD",
-          description: "\u56DE\u5230 DSH \u5F53\u524D\u4F1A\u8BDD\u7EE7\u7EED\u5904\u7406\uFF1B\u8FDB\u5165\u8FD9\u91CC\u4E0D\u4F1A\u5207\u6362\u6216\u6539\u5199\u4F1A\u8BDD\u5185\u5BB9\u3002"
-        },
-        h(
-          "div",
-          { className: "rpp-surface rpp-card rpp-stack" },
-          h(
-            "div",
-            { className: "rpp-row" },
-            h(Status, {
-              tone: typeof renderSessions === "function" ? "good" : typeof services?.navigation?.openSessions === "function" ? "info" : "unknown"
-            }, typeof renderSessions === "function" ? "\u53EF\u4EE5\u5728\u5F53\u524D\u9875\u9762\u67E5\u770B\u4F1A\u8BDD" : typeof services?.navigation?.openSessions === "function" ? "\u53EF\u4EE5\u56DE\u5230 DSH \u4F1A\u8BDD" : "\u4F1A\u8BDD\u5165\u53E3\u6682\u4E0D\u53EF\u7528"),
-            route?.scope?.id ? h(Status, { tone: "info" }, `\u76EE\u6807\u4F1A\u8BDD\uFF1A${route.scope.id}`) : null
-          ),
-          bridge ? h(Notice, { tone: bridge.tone, title: bridge.label }, bridge.message || "") : null,
-          h(Button, { onClick: openSessions }, "\u6253\u5F00\u539F\u4F1A\u8BDD"),
-          h(
-            "div",
-            { className: "rpp-note" },
-            "\u8FD4\u56DE\u539F\u4F1A\u8BDD\u53EA\u662F\u5207\u6362\u754C\u9762\u4F4D\u7F6E\uFF0C\u4E0D\u4F1A\u53D1\u9001\u6D88\u606F\u3002"
-          )
-        )
-      ),
+      bridge && h(Notice, { tone: bridge.tone, title: bridge.label }, bridge.message || ""),
       h(
         "div",
-        { className: "rpp-footer-note" },
-        "\u4F1A\u8BDD\u5185\u5BB9\u4E0E\u6A21\u578B\u8C03\u7528\u4ECD\u7531 DSH \u548C\u4F60\u7684\u660E\u786E\u64CD\u4F5C\u63A7\u5236\u3002"
+        { className: "rpp-surface rpp-card rpp-row-between" },
+        h(
+          "div",
+          null,
+          h("h3", null, "QQ \u4E0E DSH \u4F1A\u8BDD\u6620\u5C04"),
+          h("div", { className: "rpp-note" }, route?.scope?.id ? "\u76EE\u6807\u4F1A\u8BDD " + route.scope.id : "\u67E5\u770B\u673A\u5668\u4EBA\u4F1A\u8BDD\u548C\u4E0A\u4E0B\u6587\u7684\u5BF9\u5E94\u5173\u7CFB\u3002")
+        ),
+        h(Button, { trailingIcon: "next", onClick: () => navigate?.({
+          section: "sessions",
+          page: "conversation",
+          tab: "chats",
+          scope: route?.scope
+        }) }, "\u67E5\u770B\u6620\u5C04")
       )
     );
   }
@@ -48496,15 +48876,24 @@ function createCoreViews(React, uiDeps = {}) {
       Page,
       {
         title: "\u63D2\u4EF6\u7BA1\u7406",
+        icon: "plugins",
         description: authRequired ? "\u9700\u8981\u767B\u5F55" : null,
         actions: h(
           React.Fragment,
           null,
-          h(Button, { variant: "quiet", onClick: () => navigate?.({ section: "settings", page: "automation", tab: "plugin-filters" }) }, "\u63D2\u4EF6\u8FC7\u6EE4"),
-          h(Button, { variant: "quiet", onClick: () => navigate?.({ section: "settings", page: "automation", tab: "commands" }) }, "\u6307\u4EE4\u7BA1\u7406"),
-          h(Button, { variant: "quiet", onClick: () => navigate?.({ section: "settings", page: "advanced", tab: "ext-market" }) }, "\u6269\u5C55\u5E02\u573A"),
-          refresh ? h(Button, { icon: "refresh", onClick: refresh }, "\u5237\u65B0") : null,
-          openExternal ? h(Button, { onClick: openExternal }, "\u5728\u6D4F\u89C8\u5668\u6253\u5F00") : null
+          h(
+            "div",
+            { className: "rpp-plugin-tools", role: "group", "aria-label": "\u7BA1\u7406\u63D2\u4EF6" },
+            h(Button, { variant: "quiet", onClick: () => navigate?.({ section: "settings", page: "automation", tab: "plugin-filters" }) }, "\u63D2\u4EF6\u8FC7\u6EE4"),
+            h(Button, { variant: "quiet", onClick: () => navigate?.({ section: "settings", page: "automation", tab: "commands" }) }, "\u6307\u4EE4\u7BA1\u7406"),
+            h(Button, { variant: "primary", onClick: () => navigate?.({ section: "settings", page: "advanced", tab: "ext-market" }) }, "\u6269\u5C55\u5E02\u573A")
+          ),
+          (refresh || openExternal) && h(
+            "div",
+            { className: "rpp-plugin-tools", role: "group", "aria-label": "\u9875\u9762\u64CD\u4F5C" },
+            refresh ? h(Button, { icon: "refresh", onClick: refresh }, "\u5237\u65B0") : null,
+            openExternal ? h(Button, { trailingIcon: "external", onClick: openExternal }, "\u5728\u6D4F\u89C8\u5668\u6253\u5F00") : null
+          )
         )
       },
       h("div", { className: "roost-root", "data-roost-native-frame": "plugins" }, body)
@@ -52789,7 +53178,8 @@ function createMemorySyncPanel(React, { Button, Status }) {
     const [confirm, setConfirm] = React.useState(false);
     const counter = React.useRef(0);
     const active = React.useRef(false);
-    const run = React.useCallback(async (action = "status", selected = "") => {
+    const [kind, choose] = React.useState("rules");
+    const run = React.useCallback(async (action = "status", selected = "", payload) => {
       if (!api?.get || active.current) return;
       const seq = ++counter.current;
       const write = action !== "status";
@@ -52799,10 +53189,10 @@ function createMemorySyncPanel(React, { Button, Status }) {
         setConfirm(false);
       }
       try {
-        const result = write ? await api.post(endpoint, { action, ip: selected }, { headers: { "x-roost-link": "1" }, key: "link:write" }) : await api.get(endpoint, { key: "link:read" });
+        const result = write ? await api.post(endpoint, { action, ip: selected, ...payload && { payload } }, { headers: { "x-roost-link": "1" }, key: "link:write" }) : await api.get(endpoint, { key: "link:read" });
         if (seq !== counter.current) return;
         if (result?.kind !== "ok" || !Array.isArray(result.value?.choices)) {
-          setError("\u6682\u65F6\u65E0\u6CD5\u786E\u8BA4\u8054\u52A8\u72B6\u6001\uFF0C\u8BF7\u68C0\u67E5\u684C\u9762\u7AEF\u548C\u7F51\u7EDC\u540E\u5237\u65B0\u3002");
+          setError(action.startsWith("settings-") ? "\u8BBE\u7F6E\u672A\u540C\u6B65\u3002\u8BF7\u6838\u5BF9\u4E24\u7AEF\u7684\u5171\u540C\u79C1\u804A\u3001\u63D2\u4EF6\u5B89\u88C5\u548C\u670D\u52A1\u72B6\u6001\u3002" : "\u6682\u65F6\u65E0\u6CD5\u786E\u8BA4\u8054\u52A8\u72B6\u6001\uFF0C\u8BF7\u68C0\u67E5\u684C\u9762\u7AEF\u548C\u7F51\u7EDC\u540E\u5237\u65B0\u3002");
           return;
         }
         const next = result.value;
@@ -52810,7 +53200,7 @@ function createMemorySyncPanel(React, { Button, Status }) {
           ...next,
           invitation: next.inviting && next.expires > Date.now() ? next.invitation || old?.expires === next.expires && old.invitation || "" : ""
         }));
-        setIp((old) => next.ip || (next.choices.some((x) => x.ip === old) ? old : next.choices[0]?.ip || ""));
+        setIp((old) => next.choices.some((x) => x.ip === old) ? old : next.choices.some((x) => x.ip === next.ip) ? next.ip : next.choices[0]?.ip || "");
         setError("");
       } catch {
         if (seq === counter.current) setError("\u6682\u65F6\u8BFB\u4E0D\u5230\u8054\u52A8\u72B6\u6001\uFF0C\u8BF7\u7A0D\u540E\u5237\u65B0\u3002");
@@ -52833,9 +53223,9 @@ function createMemorySyncPanel(React, { Button, Status }) {
       if (!polling) return void 0;
       const timer = setInterval(() => {
         if (!document.hidden) void run();
-      }, state?.inviting || state?.pending ? 2e3 : 8e3);
+      }, state?.inviting || state?.pending || state?.switching ? 2e3 : 8e3);
       return () => clearInterval(timer);
-    }, [polling, run, state?.inviting, state?.pending]);
+    }, [polling, run, state?.inviting, state?.pending, state?.switching]);
     if (!state) return error ? h(
       "section",
       { className: "rpp-surface rpp-card rpp-row-between", "aria-label": "\u624B\u673A\u8054\u52A8" },
@@ -52845,8 +53235,23 @@ function createMemorySyncPanel(React, { Button, Status }) {
     const paired = state.paired;
     const inviting = state.inviting && state.expires > Date.now();
     const paused = state.paused || !state.enabled;
-    const status = paired ? paused ? "\u5DF2\u6682\u505C" : state.online ? "\u624B\u673A\u5728\u7EBF" : "\u7B49\u5F85\u624B\u673A" : inviting ? "\u7B49\u5F85\u626B\u7801" : "\u672A\u914D\u5BF9";
-    const button = (label, action, variant = "secondary", disabled = false) => h(Button, { variant, busy: busy === action, disabled: disabled || !!busy, onClick: () => void run(action, ip) }, label);
+    const status = paired ? paused ? "\u5DF2\u6682\u505C" : state.online ? "\u8054\u52A8\u5DF2\u8FDE\u63A5" : "\u7B49\u5F85\u624B\u673A" : inviting ? "\u7B49\u5F85\u626B\u7801" : "\u672A\u914D\u5BF9";
+    const manual = state.phoneMode === "manual";
+    const extra = state.settings;
+    const labels = { rules: "\u56DE\u590D\u89C4\u5219", bindings: "\u79C1\u804A\u4E13\u5C5E\u4EBA\u8BBE", dice: "\u63B7\u9AB0\u5B50\u5F00\u5173", echo: "\u56DE\u58F0\u5F00\u5173" };
+    const transfer = (label, action, payload) => h(Button, {
+      disabled: !!busy || !!state.switching,
+      onClick: () => void run("settings-" + action, "", payload)
+    }, label);
+    const role = {
+      desktop: "\u7535\u8111\u5728\u56DE\u590D",
+      phone: "\u624B\u673A\u5728\u56DE\u590D",
+      both: "\u4E24\u7AEF\u90FD\u5728\u7EBF\uFF0C\u8BF7\u505C\u6B62\u5176\u4E2D\u4E00\u7AEF",
+      offline: "\u4E24\u7AEF\u5747\u5DF2\u505C\u6B62\u56DE\u590D"
+    }[state.role] || "\u56DE\u590D\u8BBE\u5907\u5F85\u786E\u8BA4";
+    const address = state.ip + (state.port ? ":" + state.port : "");
+    const canMove = paired && !state.paused && ip && (ip !== state.ip || !state.enabled);
+    const button = (label, action, variant = "secondary", disabled = false) => h(Button, { variant, busy: busy === action, disabled: disabled || !!busy || !!state.switching, onClick: () => void run(action, ip) }, label);
     const when = state.last ? new Date(state.last).toLocaleString("zh-CN", { hour12: false }) : "\u5C1A\u672A\u540C\u6B65";
     return h(
       "section",
@@ -52863,24 +53268,46 @@ function createMemorySyncPanel(React, { Button, Status }) {
             h("h3", null, "\u624B\u673A\u8054\u52A8"),
             h(Status, { tone: state.online ? "good" : "info" }, status)
           ),
-          h("div", { className: "rpp-note" }, paired ? (state.masked || "") + " \xB7 " + state.ip + " \xB7 " + state.facts + " \u6761\u4E8B\u5B9E \xB7 \u6765\u81EA\u624B\u673A\u7684 " + state.received + " \u8F6E\u95EE\u7B54" : "\u540C\u4E00\u5C40\u57DF\u7F51\u5185\u52A0\u5BC6\u540C\u6B65\u957F\u671F\u4E8B\u5B9E\u548C\u8FD1\u671F\u5BF9\u8BDD\u3002\u53EF\u968F\u65F6\u6682\u505C\u6216\u89E3\u9664\u914D\u5BF9\u3002")
+          h("div", { className: "rpp-note" }, paired ? (state.masked || "") + " \xB7 " + address + " \xB7 " + state.facts + " \u6761\u4E8B\u5B9E \xB7 \u6765\u81EA\u624B\u673A\u7684 " + state.received + " \u8F6E\u95EE\u7B54" : "\u540C\u4E00\u5C40\u57DF\u7F51\u5185\u52A0\u5BC6\u540C\u6B65\u957F\u671F\u4E8B\u5B9E\u548C\u8FD1\u671F\u5BF9\u8BDD\u3002\u53EF\u968F\u65F6\u6682\u505C\u6216\u89E3\u9664\u914D\u5BF9\u3002")
         ),
         h(
           "div",
           { className: "rpp-row" },
-          !paired && !inviting && state.choices.length > 1 && h("select", {
+          !inviting && state.choices.length > 1 && h("select", {
             className: "rpp-select",
             "aria-label": "\u7535\u8111\u7684\u5C40\u57DF\u7F51\u5730\u5740",
             value: ip,
             onChange: (e) => setIp(e.target.value)
           }, ...state.choices.map((x) => h("option", { key: x.ip, value: x.ip }, x.name + " \xB7 " + x.ip))),
-          paired ? paused ? button("\u6062\u590D\u8054\u52A8", "resume", "primary") : button(state.pending ? "\u7B49\u5F85\u624B\u673A\u54CD\u5E94" : "\u7ACB\u5373\u540C\u6B65", "sync", "primary", !!state.pending) : inviting ? button("\u53D6\u6D88\u914D\u5BF9", "cancel") : button("\u914D\u5BF9\u624B\u673A", "start", "primary", !ip || !state.masked),
+          paired ? paused ? ip === state.ip && button("\u6062\u590D\u8054\u52A8", "resume", "primary") : !manual && button(state.pending ? "\u7B49\u5F85\u624B\u673A\u54CD\u5E94" : "\u7ACB\u5373\u540C\u6B65", "sync", "primary", !!state.pending) : inviting ? button("\u53D6\u6D88\u914D\u5BF9", "cancel") : button("\u914D\u5BF9\u624B\u673A", "start", "primary", !ip || !state.masked),
           paired && !paused && button("\u6682\u505C", "pause"),
-          paired && !confirm && h(Button, { variant: "quiet", onClick: () => setConfirm(true) }, "\u89E3\u9664\u914D\u5BF9"),
+          paired && !confirm && h(Button, { variant: "quiet", disabled: !!busy || !!state.switching, onClick: () => setConfirm(true) }, "\u89E3\u9664\u914D\u5BF9"),
           !paired && !inviting && button("\u5237\u65B0", "status", "quiet")
         )
       ),
       state.reason && h("div", { className: "rpp-note" }, state.reason),
+      paired && (canMove || state.paused && ip && ip !== state.ip) && h(
+        "div",
+        { className: "rpp-row" },
+        button(state.paused ? "\u66F4\u65B0\u5730\u5740\u5E76\u6062\u590D\u8054\u52A8" : "\u66F4\u65B0\u7535\u8111\u5730\u5740", "relocate"),
+        h("span", { className: "rpp-note" }, "\u5207\u6362\u81F3 " + ip + " \u540E\uFF0C\u5728\u624B\u673A\u300C\u7535\u8111\u8054\u52A8 \u2192 \u66F4\u65B0\u7535\u8111\u5730\u5740\u300D\u8F93\u5165\u4E0A\u65B9\u7684\u65B0\u5730\u5740\u548C\u7AEF\u53E3\u3002")
+      ),
+      paired && !paused && h(
+        "div",
+        { className: "rpp-row-between" },
+        h(
+          "div",
+          { className: "rpp-stack" },
+          h("strong", null, role),
+          h(
+            "div",
+            { className: "rpp-note", "aria-live": "polite" },
+            state.handoff || (manual ? "\u624B\u673A\u5DF2\u8BBE\u4E3A\u624B\u52A8\u540C\u6B65\uFF0C\u8BF7\u5728\u624B\u673A\u300C\u7535\u8111\u8054\u52A8\u300D\u70B9\u300C\u7ACB\u5373\u540C\u6B65\u300D\u3002" : state.handoffReady ? "\u5148\u540C\u6B65\u8BB0\u5FC6\uFF0C\u786E\u8BA4\u624B\u673A\u5DF2\u505C\u6B62\u56DE\u590D\u540E\u518D\u8FDE\u63A5\u7535\u8111\u3002" : state.role === "desktop" ? "\u8981\u6539\u7528\u624B\u673A\u56DE\u590D\uFF0C\u8BF7\u5728\u624B\u673A\u300C\u7535\u8111\u8054\u52A8\u300D\u91CC\u5207\u6362\u3002" : "\u540C\u4E00\u673A\u5668\u4EBA\u53EA\u9700\u4E00\u7AEF\u5728\u7EBF\u3002")
+          ),
+          state.phonePending > 0 && h("span", { className: "rpp-note" }, "\u624B\u673A\u6709 " + state.phonePending + " \u9879\u66F4\u6539\u5F85\u540C\u6B65\u3002")
+        ),
+        state.handoffReady && !manual && button("\u5207\u6362\u5230\u7535\u8111\u56DE\u590D", "takeover", "primary")
+      ),
       paired && state.personaSupported && h(
         "div",
         { className: "rpp-row-between" },
@@ -52896,11 +53323,41 @@ function createMemorySyncPanel(React, { Button, Status }) {
             role: "switch",
             "aria-label": "\u540C\u6B65\u4EBA\u683C",
             "aria-checked": !!state.personaAllowed,
-            disabled: !!busy,
+            disabled: !!busy || !!state.switching,
             variant: state.personaAllowed ? "secondary" : "primary",
             onClick: () => run(state.personaAllowed ? "persona-off" : "persona-on")
           },
           state.personaAllowed ? "\u5173\u95ED\u4EBA\u683C\u540C\u6B65" : "\u5141\u8BB8\u540C\u6B65\u4EBA\u683C"
+        )
+      ),
+      paired && !paused && extra && h(
+        "details",
+        null,
+        h("summary", null, "\u6309\u9700\u540C\u6B65\u8BBE\u7F6E"),
+        h(
+          "div",
+          { className: "rpp-stack" },
+          h("div", { className: "rpp-note" }, "\u6BCF\u6B21\u53EA\u540C\u6B65\u6240\u9009\u9879\uFF0C\u53CC\u65B9\u786E\u8BA4\u540E\u751F\u6548\u3002\u56DE\u590D\u89C4\u5219\u4EC5\u542B\u79C1\u804A\u548C\u9ED8\u8BA4\u7FA4\u56DE\u590D\u3002\u4E13\u5C5E\u4EBA\u8BBE\u53EA\u5408\u5E76\u5171\u540C\u79C1\u804A\uFF0C\u63D2\u4EF6\u9700\u5DF2\u5B89\u88C5\u3002\u5BC6\u94A5\u7559\u5728\u672C\u673A\u3002"),
+          extra.id ? h(
+            "div",
+            { className: "rpp-row" },
+            h("strong", null, labels[extra.kind] + " \xB7 " + (extra.direction === "pc" ? "\u7535\u8111 \u2192 \u624B\u673A" : "\u624B\u673A \u2192 \u7535\u8111")),
+            extra.summary && h("span", null, extra.summary),
+            extra.ready && transfer("\u786E\u8BA4\u5E94\u7528\u5230\u7535\u8111", "apply", { id: extra.id }),
+            transfer("\u53D6\u6D88\u4F20\u8F93", "cancel")
+          ) : h(
+            "div",
+            { className: "rpp-row" },
+            h(
+              "select",
+              { value: kind, "aria-label": "\u540C\u6B65\u5185\u5BB9", onChange: (e) => choose(e.target.value) },
+              Object.entries(labels).map(([key, name]) => h("option", { key, value: key }, name))
+            ),
+            transfer("\u53D1\u5230\u624B\u673A", "offer", { kind, direction: "pc" }),
+            transfer("\u4ECE\u624B\u673A\u63A5\u6536", "offer", { kind, direction: "phone" })
+          ),
+          extra.note && h("div", { className: "rpp-note", role: "status" }, extra.note),
+          extra.privateEnabled === false && transfer("\u6062\u590D\u7535\u8111\u79C1\u804A\u56DE\u590D", "restore-private")
         )
       ),
       error && h("div", { role: "alert", className: "rpp-error" }, error),
@@ -52908,7 +53365,7 @@ function createMemorySyncPanel(React, { Button, Status }) {
       paired && h(
         "div",
         { className: "rpp-note", "aria-live": "polite" },
-        "\u4E0A\u6B21\u540C\u6B65 \xB7 " + when + "\u3002" + (!paused && !state.online ? "\u8BF7\u6253\u5F00\u624B\u673A\u7248\uFF0C\u6216\u8BA9\u624B\u673A\u7684\u673A\u5668\u4EBA\u670D\u52A1\u4FDD\u6301\u8FD0\u884C\u3002" : "") + "\u540C\u4E00\u673A\u5668\u4EBA\u8BF7\u53EA\u5728\u4E00\u7AEF\u5F00\u542F\u81EA\u52A8\u56DE\u590D\u3002"
+        "\u4E0A\u6B21\u540C\u6B65 \xB7 " + when + "\u3002" + (!paused && !state.online ? "\u8BF7\u6253\u5F00\u624B\u673A\u7248\uFF0C\u6362\u7F51\u540E\u8BF7\u5728\u624B\u673A\u4E0A\u66F4\u65B0\u7535\u8111\u5730\u5740\u3002" : "")
       ),
       paired && state.waitingFacts > 0 && h(
         "div",
@@ -53014,11 +53471,13 @@ function legacyEntriesForPage(page) {
 function createSettingsPanel(React, uiDeps = {}) {
   const ui = uiDeps.Page ? uiDeps : createUi(React);
   const MemorySyncPanel = createMemorySyncPanel(React, ui);
+  const Maintenance = createMaintenancePanel(React, ui);
   const {
     Page,
     Section,
     Status,
     Button,
+    Search,
     Notice,
     Tabs,
     Empty
@@ -53028,11 +53487,11 @@ function createSettingsPanel(React, uiDeps = {}) {
     const [state, setState] = React.useState(bridge ? "loading" : "unsupported");
     const [saving, setSaving] = React.useState(false);
     const [error, setError] = React.useState("");
-    const request = React.useRef(0);
+    const request2 = React.useRef(0);
     const writing = React.useRef(false);
     const sync = React.useCallback(async (enabled) => {
       if (writing.current) return;
-      const id = ++request.current;
+      const id = ++request2.current;
       const write = typeof enabled === "boolean";
       writing.current = write;
       if (write) setSaving(true);
@@ -53042,18 +53501,18 @@ function createSettingsPanel(React, uiDeps = {}) {
           return;
         }
         const next = write ? await bridge.set(enabled) : await bridge.get();
-        if (id !== request.current) return;
+        if (id !== request2.current) return;
         if (!["on", "off", "blocked", "conflict", "unsupported"].includes(next)) {
           throw new Error("Unknown login item state");
         }
         setState(next);
         setError(write && next !== (enabled ? "on" : "off") && (next === "on" || next === "off") ? "\u66F4\u6539\u672A\u751F\u6548\uFF0C\u5DF2\u663E\u793A Windows \u4E2D\u7684\u5B9E\u9645\u72B6\u6001\u3002\u8BF7\u68C0\u67E5\u7CFB\u7EDF\u6743\u9650\u540E\u91CD\u8BD5\u3002" : "");
       } catch {
-        if (id !== request.current) return;
+        if (id !== request2.current) return;
         setState("unknown");
         setError(write ? "\u65E0\u6CD5\u786E\u8BA4\u66F4\u6539\u662F\u5426\u751F\u6548\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6\u542F\u52A8\u72B6\u6001\u3002" : "\u65E0\u6CD5\u8BFB\u53D6 Windows \u542F\u52A8\u72B6\u6001\uFF0C\u8BF7\u91CD\u8BD5\u3002");
       } finally {
-        if (id === request.current) {
+        if (id === request2.current) {
           writing.current = false;
           setSaving(false);
         }
@@ -53064,7 +53523,7 @@ function createSettingsPanel(React, uiDeps = {}) {
       refresh();
       if (bridge) window.addEventListener("focus", refresh);
       return () => {
-        request.current++;
+        request2.current++;
         writing.current = false;
         if (bridge) window.removeEventListener("focus", refresh);
       };
@@ -53104,10 +53563,17 @@ function createSettingsPanel(React, uiDeps = {}) {
     );
   }
   function LegacyCapabilityIndex({ navigate }) {
+    const [filter, setFilter] = React.useState("");
+    const terms = filter.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    let count = 0;
     const groups = Object.entries(PRODUCT_LEGACY_TAB_MAP).reduce((result, [id, target]) => {
       const section2 = target.section || "settings";
+      const entry = { id, ...target };
+      const label = [SECTION_LABELS[section2], PAGE_LABELS[entry.page], legacyEntryLabel(entry), id].join(" ").toLowerCase();
+      if (!terms.every((term) => label.includes(term))) return result;
+      count++;
       if (!result[section2]) result[section2] = [];
-      result[section2].push({ id, ...target });
+      result[section2].push(entry);
       return result;
     }, {});
     const cards = Object.entries(groups).map(([section2, entries]) => {
@@ -53135,11 +53601,23 @@ function createSettingsPanel(React, uiDeps = {}) {
         h("div", { className: "rpp-row" }, buttons)
       );
     });
-    return h("div", { className: "rpp-stack" }, cards);
+    return h(
+      "div",
+      { className: "rpp-settings-lookup" },
+      h(Search, { label: "\u641C\u7D22\u529F\u80FD\u5165\u53E3", placeholder: "\u67E5\u627E\u529F\u80FD\uFF0C\u4F8B\u5982\u5BA1\u6838\u3001\u5907\u4EFD\u3001\u4E2A\u6027\u5316", value: filter, onChange: setFilter, count }),
+      terms.length ? count ? h("div", { className: "rpp-grid" }, cards) : h(Empty, { title: "\u6CA1\u6709\u5339\u914D\u7684\u5165\u53E3" }, h(Button, { onClick: () => setFilter("") }, "\u6E05\u7A7A\u641C\u7D22")) : h(
+        "details",
+        { className: "rpp-settings-index" },
+        h("summary", null, "\u5168\u90E8\u529F\u80FD\u5165\u53E3"),
+        h("div", { className: "rpp-grid" }, cards)
+      )
+    );
   }
   function SettingsPanel({ panelId, section: section2, route, navigate, services, legacy }) {
     const page = PRODUCT_PAGES.settings.includes(route?.page) ? route.page : PRODUCT_PAGES.settings[0];
     const [appearance, setAppearance] = React.useState(page === "appearance");
+    const [opening, setOpening] = React.useState(false);
+    const [modelError, setModelError] = React.useState(false);
     const inlineRef = React.useRef(null);
     const reveal = React.useRef(false);
     const focusAppearance = () => {
@@ -53190,9 +53668,23 @@ function createSettingsPanel(React, uiDeps = {}) {
     };
     const openModelSettings = async () => {
       const bridge = services?.navigation?.openModelSettings;
-      if (typeof bridge !== "function") return;
-      await bridge(services?.navigationAdapters);
+      if (opening) return;
+      setModelError(false);
+      if (typeof bridge !== "function") {
+        setModelError(true);
+        return;
+      }
+      setOpening(true);
+      try {
+        const result = await bridge(services?.navigationAdapters);
+        if (result === false || result?.ok === false || result?.kind && result.kind !== "ok") setModelError(true);
+      } catch {
+        setModelError(true);
+      } finally {
+        setOpening(false);
+      }
     };
+    const problem = modelError && h(Notice, { tone: "warn", title: "\u6682\u65F6\u65E0\u6CD5\u6253\u5F00\u6A21\u578B\u8BBE\u7F6E" }, "\u8BF7\u4ECE\u7CFB\u7EDF\u8BBE\u7F6E\u8FDB\u5165\u6A21\u578B\u9875\u3002");
     if (page !== "overview" && page !== "appearance" && (selectedEntry || page === "extensions")) {
       if (typeof legacy?.LegacyPage !== "function") {
         return h(
@@ -53214,14 +53706,16 @@ function createSettingsPanel(React, uiDeps = {}) {
         Page,
         {
           title: PAGE_LABELS[page] || page,
+          icon: "settings",
           description: selectedEntry ? legacyEntryLabel(selectedEntry) : "\u7BA1\u7406\u672C\u5730\u6269\u5C55",
           actions: h(
             React.Fragment,
             null,
-            h(Button, { onClick: () => openPage("overview") }, "\u8FD4\u56DE\u8BBE\u7F6E\u6982\u89C8"),
-            page === "advanced" ? h(Button, { onClick: openModelSettings }, "\u6253\u5F00 DSH \u539F\u59CB\u6A21\u578B\u8BBE\u7F6E") : null
+            h(Button, { icon: "back", onClick: () => openPage("overview") }, "\u8FD4\u56DE\u8BBE\u7F6E\u6982\u89C8"),
+            page === "advanced" ? h(Button, { icon: "models", busy: opening, onClick: openModelSettings }, "\u4F9B\u5E94\u5546\u4E0E\u51ED\u636E\u8BBE\u7F6E") : null
           )
         },
+        problem,
         entries.length > 1 && h(Tabs, {
           label: PAGE_LABELS[page],
           items: entries.map((item) => ({ id: item.id, label: legacyEntryLabel(item) })),
@@ -53245,11 +53739,12 @@ function createSettingsPanel(React, uiDeps = {}) {
       Page,
       {
         title: "\u8BBE\u7F6E",
+        icon: "settings",
         description: "\u7BA1\u7406\u5916\u89C2\u3001\u6D88\u606F\u5BA1\u6838\u3001\u6269\u5C55\u548C\u672C\u5730\u6570\u636E\u3002",
         actions: h(
           React.Fragment,
           null,
-          h(Button, { onClick: openModelSettings }, "\u6A21\u578B\u8BBE\u7F6E"),
+          h(Button, { icon: "models", busy: opening, onClick: openModelSettings }, "\u6A21\u578B\u8BBE\u7F6E"),
           h(Button, {
             onClick: () => navigate?.({
               section: "connections",
@@ -53259,6 +53754,7 @@ function createSettingsPanel(React, uiDeps = {}) {
           }, "\u9AD8\u7EA7\u673A\u5668\u4EBA\u7BA1\u7406")
         )
       },
+      problem,
       h(Tabs, {
         items: SETTINGS_PAGES,
         value: appearance ? "appearance" : "overview",
@@ -53282,14 +53778,18 @@ function createSettingsPanel(React, uiDeps = {}) {
         ),
         typeof legacy?.LegacyPage === "function" ? h(legacy.LegacyPage, { tab: "personalize", embedded: true, navigate }) : h(Notice, { tone: "warn", title: "\u5916\u89C2\u8BBE\u7F6E\u6682\u65F6\u65E0\u6CD5\u52A0\u8F7D" }, "\u8BF7\u91CD\u65B0\u6253\u5F00\u8BBE\u7F6E\u3002")
       ),
-      h(LoginItem, { bridge: services?.desktopLoginItem }),
-      h(MemorySyncPanel, { api: services?.api }),
+      h(
+        "div",
+        { className: "rpp-settings-quick" },
+        h(MemorySyncPanel, { api: services?.api }),
+        h(LoginItem, { bridge: services?.desktopLoginItem }),
+        h(Maintenance, { api: services?.api })
+      ),
+      h(LegacyCapabilityIndex, { navigate: (target) => target.page === "appearance" ? revealAppearance() : navigate?.(target) }),
       h(
         Section,
         {
-          index: "01",
-          title: "\u4EA7\u54C1\u8BBE\u7F6E",
-          description: `\u5171 ${PRODUCT_PAGES.settings.length} \u4E2A\u8BBE\u7F6E\u5206\u533A\u3002`
+          title: "\u6309\u7C7B\u522B\u6D4F\u89C8"
         },
         h(
           "div",
@@ -53323,20 +53823,6 @@ function createSettingsPanel(React, uiDeps = {}) {
             );
           })
         )
-      ),
-      h(
-        Section,
-        {
-          index: "02",
-          title: "\u80FD\u529B\u5165\u53E3\u603B\u8868",
-          description: "\u6309\u529F\u80FD\u67E5\u627E\u5BF9\u5E94\u7684\u8BBE\u7F6E\u9875\u3002"
-        },
-        h(LegacyCapabilityIndex, { navigate: (target) => target.page === "appearance" ? revealAppearance() : navigate?.(target) })
-      ),
-      h(
-        "div",
-        { className: "rpp-footer-note" },
-        "\u673A\u5668\u4EBA\u8BBE\u7F6E\u4F1A\u5199\u56DE Roost \u914D\u7F6E\u3002\u5982\u9700\u91CD\u65B0\u6D4B\u8BD5\uFF0C\u8BF7\u524D\u5F80\u5BF9\u5E94\u9875\u9762\u3002"
       )
     );
   }
@@ -53402,7 +53888,7 @@ function buildDiagnosticHealth(snapshot) {
     running: service.running,
     listening: service.listening,
     configured: qq.configured,
-    connected: directLink.connected,
+    connected: directLink.stale || directLink.subscribed === null ? void 0 : directLink.connected,
     state: service.state,
     checkedAt: Number(snapshot?.checkedAt) || Number(service.checkedAt) || void 0
   });
@@ -53500,37 +53986,65 @@ function buildDiagnosticsInput({
     )
   });
 }
-function toneFor(state) {
-  if (["ready", "online", "configured", "enabled"].includes(state)) return "good";
-  if (["checking", "loading"].includes(state)) return "info";
-  if (["error", "unconfigured"].includes(state)) return "bad";
-  if (["offline", "stopped", "disabled", "partial"].includes(state)) return "warn";
-  return "unknown";
+async function readLatestReview(api) {
+  if (!api?.get) return null;
+  const value = payloadOf(await api.get("/review/log?limit=1", { key: "diagnostics:review", timeoutMs: 5e3 }));
+  if (!Array.isArray(value?.items) || value.stale || value.ok === false) return null;
+  if (!value.items.length) return { decision: "none" };
+  const item = value.items[0];
+  if (!["pass", "fixed", "skipped", "blocked", "released", "releasing"].includes(item?.decision)) return null;
+  return { decision: item.decision, at: Number.isSafeInteger(item.at) && item.at > 0 ? item.at : 0 };
 }
-function cardOf(title, part, detail = null) {
-  const stateLabels = {
-    ready: "\u53EF\u7528",
-    online: "\u5728\u7EBF",
-    configured: "\u5DF2\u914D\u7F6E",
-    enabled: "\u5DF2\u5F00\u542F",
-    partial: "\u90E8\u5206\u914D\u7F6E",
-    checking: "\u68C0\u67E5\u4E2D",
-    offline: "\u79BB\u7EBF",
-    stopped: "\u5DF2\u505C\u6B62",
-    disabled: "\u5DF2\u6682\u505C",
-    unconfigured: "\u672A\u914D\u7F6E",
-    error: "\u8BFB\u53D6\u5931\u8D25"
+function diagnosticCards(snapshot, latestReview) {
+  if (!snapshot) return [];
+  const { service, qq, directLink, model, response } = snapshot;
+  const cards = [];
+  const add = (title, part, route, action, describe) => {
+    const [tone, label, detail] = !part || part.stale || part.state === "stale" ? ["stale", "\u5F85\u786E\u8BA4", "\u672A\u8BFB\u5230\u6700\u65B0\u72B6\u6001\uFF0C\u8BF7\u7A0D\u540E\u518D\u8BCA\u65AD\u3002"] : describe();
+    cards.push({ title, status: { tone, label }, detail, checkedAt: part?.checkedAt, route, action });
   };
-  return {
-    title,
-    status: {
-      tone: part?.stale ? "stale" : toneFor(part?.state),
-      label: part?.stale ? `\u5DF2\u8FC7\u671F \xB7 ${stateLabels[part.state] || "\u72B6\u6001\u9700\u8981\u91CD\u65B0\u8BFB\u53D6"}` : stateLabels[part?.state] || "\u72B6\u6001\u6682\u672A\u8BFB\u53D6"
-    },
-    source: part?.source || "\u6765\u6E90\u6682\u672A\u8BFB\u53D6",
-    checkedAt: part?.checkedAt,
-    detail
-  };
+  add("\u684C\u9762\u670D\u52A1", service, { section: "connections", page: "overview" }, "\u7BA1\u7406\u670D\u52A1", () => {
+    if (service.installed === false) return ["bad", "\u672A\u5B89\u88C5", "\u672A\u627E\u5230\u5185\u7F6E\u670D\u52A1\uFF0C\u8BF7\u68C0\u67E5\u684C\u9762\u7248\u5B89\u88C5\u3002"];
+    if (service.running === false) return ["warn", "\u5DF2\u505C\u6B62", "\u8981\u5728\u8FD9\u53F0\u7535\u8111\u6536\u6D88\u606F\uFF0C\u8BF7\u5148\u542F\u52A8\u670D\u52A1\u3002"];
+    if (service.running) return ["good", "\u8FD0\u884C\u4E2D", "\u63A5\u4E0B\u6765\u68C0\u67E5 QQ \u8D26\u53F7\u548C\u76F4\u8FDE\u8BA2\u9605\u3002"];
+    return ["unknown", "\u5F85\u786E\u8BA4", "\u8BF7\u68C0\u67E5\u672C\u673A\u670D\u52A1\u3002"];
+  });
+  add("QQ \u8D26\u53F7", qq, { section: "connections", page: "registration" }, "\u7BA1\u7406\u8D26\u53F7", () => {
+    if (qq.state === "unconfigured") return ["warn", "\u672A\u914D\u7F6E", "\u8BF7\u626B\u7801\u6216\u586B\u5199\u673A\u5668\u4EBA\u51ED\u8BC1\u3002"];
+    if (qq.takenOver) return ["warn", "\u5176\u4ED6\u8BBE\u5907\u5DF2\u63A5\u7BA1", "\u8981\u5728\u7535\u8111\u4E0A\u63A5\u6536\u6D88\u606F\uFF0C\u8BF7\u5148\u786E\u8BA4\u624B\u673A\u5DF2\u505C\u6B62\uFF0C\u518D\u624B\u52A8\u91CD\u8FDE\u3002"];
+    if (qq.quotaWaiting) return ["warn", "\u7B49\u5F85\u989D\u5EA6\u6062\u590D", "\u6682\u65F6\u65E0\u6CD5\u91CD\u65B0\u767B\u5F55\uFF0C\u8BF7\u7B49\u5F85\u989D\u5EA6\u6062\u590D\u3002"];
+    if (qq.retrying || qq.state === "checking") return ["info", "\u8FDE\u63A5\u4E2D", "\u6B63\u5728\u8FDE\u63A5 QQ\uFF0C\u8BF7\u7A0D\u540E\u518D\u8BCA\u65AD\u3002"];
+    if (qq.online) return ["good", "\u5728\u7EBF", "QQ \u8FDE\u63A5\u6B63\u5E38\uFF0C\u684C\u9762\u7AEF\u8FD8\u9700\u8981\u8BA2\u9605\u6D88\u606F\u3002"];
+    return qq.online === false ? ["warn", "\u79BB\u7EBF", "\u8BF7\u786E\u8BA4\u670D\u52A1\u5DF2\u542F\u52A8\uFF0C\u518D\u68C0\u67E5\u673A\u5668\u4EBA\u8FDE\u63A5\u3002"] : ["unknown", "\u5F85\u786E\u8BA4", "\u8BF7\u67E5\u770B\u5F53\u524D\u8D26\u53F7\u7684\u8FDE\u63A5\u72B6\u6001\u3002"];
+  });
+  add("Roost \u76F4\u8FDE", directLink, { section: "connections", page: "pairing" }, "\u68C0\u67E5\u76F4\u8FDE", () => {
+    if (service?.running === false && !service.stale) return ["warn", "\u670D\u52A1\u5DF2\u505C", "\u5148\u542F\u52A8\u670D\u52A1\uFF0C\u518D\u68C0\u67E5\u8BA2\u9605\u3002"];
+    if (directLink.subscribed === null) return ["unknown", "\u8BA2\u9605\u5F85\u786E\u8BA4", "\u8BF7\u5728\u76F4\u8FDE\u9875\u68C0\u67E5\u672C\u673A\u8BA2\u9605\u3002"];
+    if (directLink.connected) return ["good", "\u5DF2\u8BA2\u9605", "\u5F53\u524D\u7535\u8111\u5DF2\u63A5\u901A\u6D88\u606F\u8BA2\u9605\u3002"];
+    return ["warn", "\u672A\u63A5\u901A", "QQ \u5728\u7EBF\u65F6\u4ECD\u6536\u4E0D\u5230\u6D88\u606F\uFF0C\u8BF7\u68C0\u67E5\u914D\u5BF9\u548C\u8BA2\u9605\u72B6\u6001\u3002"];
+  });
+  add("\u56DE\u590D\u6A21\u578B", model, { section: "models", page: "selection" }, "\u68C0\u67E5\u6A21\u578B", () => {
+    if (model.credentials === "missing") return ["bad", "\u7F3A\u5C11\u51ED\u636E", "\u8BF7\u68C0\u67E5\u5F53\u524D\u4F9B\u5E94\u5546\u7684\u767B\u5F55\u72B6\u6001\u6216 API Key\u3002"];
+    if (model.tested === "failed") return ["bad", "\u6D4B\u8BD5\u672A\u901A\u8FC7", "\u8BF7\u67E5\u770B\u6A21\u578B\u9875\u7684\u6D4B\u8BD5\u7ED3\u679C\uFF0C\u6309\u63D0\u793A\u5904\u7406\u540E\u624B\u52A8\u91CD\u8BD5\u3002"];
+    if (model.tested === "passed") return ["good", "\u4E0A\u6B21\u6D4B\u8BD5\u901A\u8FC7", "\u5F53\u524D\u914D\u7F6E\u5DF2\u901A\u8FC7\u8FDE\u63A5\u6D4B\u8BD5\u3002\u672C\u6B21\u8BCA\u65AD\u6CA1\u6709\u8C03\u7528\u6A21\u578B\u3002"];
+    if (model.state === "configured") return ["info", "\u5DF2\u914D\u7F6E\uFF0C\u5F85\u9A8C\u8BC1", "\u53EF\u5728\u6A21\u578B\u9875\u624B\u52A8\u6D4B\u8BD5\u8FDE\u63A5\uFF0C\u4F9B\u5E94\u5546\u53EF\u80FD\u8BA1\u8D39\u3002"];
+    return ["warn", "\u672A\u786E\u8BA4\u9ED8\u8BA4\u6A21\u578B", "\u8BF7\u9009\u62E9\u9ED8\u8BA4\u6A21\u578B\uFF0C\u5E76\u68C0\u67E5\u4F1A\u8BDD\u5355\u72EC\u4F7F\u7528\u7684\u6A21\u578B\u3002"];
+  });
+  add("\u81EA\u52A8\u56DE\u590D", response, { section: "permissions", page: "response" }, "\u68C0\u67E5\u54CD\u5E94\u89C4\u5219", () => {
+    if (response.enabled === false) return ["warn", "\u5DF2\u6682\u505C", "\u53EF\u4EE5\u6536\u6D88\u606F\uFF0C\u4F46\u4E0D\u4F1A\u81EA\u52A8\u56DE\u590D\u3002\u8BF7\u6309\u9700\u5F00\u542F\u54CD\u5E94\u3002"];
+    if (response.enabled === true) return ["good", "\u5DF2\u5F00\u542F", "\u53EA\u56DE\u590D\u7B26\u5408\u89C4\u5219\u7684\u6D88\u606F\u3002\u7FA4\u804A\u53EF\u5C1D\u8BD5 @ \u673A\u5668\u4EBA\u3002"];
+    return ["unknown", "\u5F85\u786E\u8BA4", "\u8BF7\u67E5\u770B\u54CD\u5E94\u5F00\u5173\u548C\u6743\u9650\u89C4\u5219\u3002"];
+  });
+  add("\u53D1\u9001\u524D\u5BA1\u6838", response, { section: "settings", page: "automation", tab: "review" }, "\u67E5\u770B\u5BA1\u6838\u8BB0\u5F55", () => {
+    const decision = latestReview?.decision;
+    const result = { pass: "\u901A\u8FC7", fixed: "\u5DF2\u4FEE\u6539", skipped: "\u5DF2\u8DF3\u8FC7", blocked: "\u62E6\u622A", released: "\u5DF2\u653E\u884C", releasing: "\u653E\u884C\u4E2D" }[decision];
+    const last = result ? "\u6700\u8FD1\u4E00\u6761\u8BB0\u5F55" + (latestReview.at ? "\uFF08" + formatterDate(latestReview.at) + "\uFF09" : "") + "\u4E3A" + result + "\u3002" : decision === "none" ? "\u6682\u65E0\u5BA1\u6838\u8BB0\u5F55\u3002" : "\u6682\u65F6\u8BFB\u4E0D\u5230\u5BA1\u6838\u8BB0\u5F55\u3002";
+    const enabled = response.reviewEnabled;
+    const label = enabled === true ? "\u5DF2\u5F00\u542F" : enabled === false ? "\u5DF2\u5173\u95ED" : "\u5F85\u786E\u8BA4";
+    if (decision === "blocked") return ["warn", label, last + "\u8BF7\u6838\u5BF9\u662F\u5426\u4E3A\u8981\u6392\u67E5\u7684\u6D88\u606F\u3002"];
+    return ["info", label, last];
+  });
+  return cards;
 }
 var SOURCE_TOOL_TITLES = Object.freeze({
   "ch-diag": "\u9891\u9053\u6392\u969C",
@@ -53565,6 +54079,7 @@ function createDiagnosticsPanel(React, uiDeps = {}) {
   function DiagnosticsPanel({ panelId, section: section2, route, navigate, services, legacy }) {
     const page = route?.page === "logs" ? "logs" : "sources";
     const [snapshot, setSnapshot] = React.useState(null);
+    const [latestReview, setLatestReview] = React.useState(null);
     const [support, setSupport] = React.useState(null);
     const [desktopMetadata, setDesktopMetadata] = React.useState(null);
     const [metadataState, setMetadataState] = React.useState({
@@ -53590,13 +54105,14 @@ function createDiagnosticsPanel(React, uiDeps = {}) {
         error: ""
       }));
       try {
-        const [statusRead, supportRead, metadataRead] = await Promise.allSettled([
+        const [statusRead, supportRead, metadataRead, reviewRead] = await Promise.allSettled([
           typeof services?.desktopStatus?.read === "function" ? services.desktopStatus.read({ key: "diagnostics:desktop-status" }) : Promise.resolve(null),
           typeof services?.api?.get === "function" ? services.api.get("/support/info", {
             key: "diagnostics:support-info",
             timeoutMs: 1e4
           }) : Promise.resolve(null),
-          readDesktopMetadataProjection(services)
+          readDesktopMetadataProjection(services),
+          readLatestReview(services?.api)
         ]);
         if (current !== generation.current) return;
         const statusResult = statusRead.status === "fulfilled" ? statusRead.value : null;
@@ -53608,7 +54124,8 @@ function createDiagnosticsPanel(React, uiDeps = {}) {
         };
         const supportValue = payloadOf(supportResult);
         const metadataValue = payloadOf(metadataResult);
-        if (statusResult) setSnapshot(statusResult);
+        setSnapshot(statusResult);
+        setLatestReview(reviewRead.status === "fulfilled" ? reviewRead.value : null);
         setSupport(supportValue);
         if (metadataValue) setDesktopMetadata(metadataValue);
         const statusError = statusRead.status === "rejected" ? String(statusRead.reason?.message || statusRead.reason || "\u684C\u9762\u72B6\u6001\u8BFB\u53D6\u5931\u8D25") : "";
@@ -53627,6 +54144,8 @@ function createDiagnosticsPanel(React, uiDeps = {}) {
         });
       } catch (error) {
         if (current !== generation.current) return;
+        setSnapshot(null);
+        setLatestReview(null);
         setLoadState((previous) => ({
           status: previous.checkedAt ? "stale" : "error",
           error: String(error?.message || error),
@@ -53644,6 +54163,7 @@ function createDiagnosticsPanel(React, uiDeps = {}) {
       return () => {
         generation.current += 1;
         services?.requestScope?.cancel?.("diagnostics:desktop-metadata");
+        services?.requestScope?.cancel?.("diagnostics:review");
       };
     }, [page, readSources, services]);
     const input = buildDiagnosticsInput({
@@ -53770,13 +54290,7 @@ function createDiagnosticsPanel(React, uiDeps = {}) {
         )
       );
     }
-    const cards = snapshot ? [
-      cardOf("\u684C\u9762\u670D\u52A1", snapshot.service),
-      cardOf("QQ \u8D26\u53F7", snapshot.qq),
-      cardOf("Roost \u76F4\u8FDE", snapshot.directLink),
-      cardOf("\u6A21\u578B\u914D\u7F6E", snapshot.model),
-      cardOf("\u54CD\u5E94\u914D\u7F6E", snapshot.response)
-    ] : [];
+    const cards = diagnosticCards(snapshot, latestReview);
     const versionRows = [
       ["\u4EA7\u54C1\u7248\u672C", versions.product || "\u6682\u672A\u8BFB\u53D6"],
       ["\u4F1A\u8BDD\u5F15\u64CE", versions.dsh || "\u6682\u672A\u8BFB\u53D6"],
@@ -53817,11 +54331,12 @@ function createDiagnosticsPanel(React, uiDeps = {}) {
       Page,
       {
         title: "\u8BCA\u65AD",
-        description: "\u6309\u684C\u9762\u670D\u52A1\u3001QQ \u8D26\u53F7\u3001\u76F4\u8FDE\u3001\u6A21\u578B\u548C\u54CD\u5E94\u5206\u522B\u67E5\u770B\u539F\u56E0\u3001\u65F6\u95F4\u4E0E\u64CD\u4F5C\u3002\u5BFC\u51FA\u524D\u53EF\u5B8C\u6574\u9884\u89C8\uFF0C\u9ED8\u8BA4\u4E0D\u5305\u542B\u65E5\u5FD7\u3001\u804A\u5929\u3001\u4EBA\u8BBE\u6216\u8BB0\u5FC6\u6B63\u6587\u3002",
+        icon: "diagnostics",
+        description: "\u53EA\u8BFB\u68C0\u67E5\uFF0C\u4E0D\u4F1A\u91CD\u8FDE QQ\u3001\u53D1\u9001\u6D88\u606F\u6216\u8C03\u7528\u6A21\u578B\u3002\u5BFC\u51FA\u524D\u53EF\u9884\u89C8\uFF0C\u62A5\u544A\u4E0D\u542B\u804A\u5929\u3001\u5BA1\u6838\u3001\u4EBA\u8BBE\u6216\u8BB0\u5FC6\u6B63\u6587\u3002",
         actions: h(
           React.Fragment,
           null,
-          h(Button, { busy: loadState.status.includes("loading"), onClick: readSources }, "\u91CD\u65B0\u68C0\u67E5\u5404\u6765\u6E90"),
+          h(Button, { busy: loadState.status.includes("loading"), onClick: readSources }, "\u4E00\u952E\u8BCA\u65AD"),
           h(Button, { onClick: createPreview }, "\u751F\u6210\u8131\u654F\u9884\u89C8"),
           h(Button, {
             variant: "primary",
@@ -53848,36 +54363,20 @@ function createDiagnosticsPanel(React, uiDeps = {}) {
         Section,
         {
           index: "01",
-          title: "\u94FE\u8DEF\u72B6\u6001",
-          description: loadState.checkedAt ? `\u672C\u6B21\u6709\u9650\u8BFB\u53D6\uFF1A${formatDate(loadState.checkedAt)}\u3002\u6BCF\u4E2A\u5361\u7247\u4FDD\u7559\u81EA\u5DF1\u7684\u6765\u6E90\u4E0E\u65F6\u95F4\u3002` : "\u5C1A\u672A\u5B8C\u6210\u53EA\u8BFB\u68C0\u67E5\u3002"
+          title: "\u6536\u53D1\u8BCA\u65AD",
+          description: loadState.checkedAt ? `\u4E0A\u6B21\u68C0\u67E5 \xB7 ${formatDate(loadState.checkedAt)}\u3002\u5B9E\u9645\u6536\u53D1\u8BF7\u5728 QQ \u79C1\u804A\u6216\u7FA4\u91CC @ \u673A\u5668\u4EBA\u786E\u8BA4\u3002` : "\u5C1A\u672A\u5B8C\u6210\u53EA\u8BFB\u68C0\u67E5\u3002"
         },
         cards.length ? h(
           "div",
           { className: "rpp-grid" },
-          cards.map((card) => h(
-            StatusCard,
-            {
-              key: card.title,
-              title: card.title,
-              status: card.status,
-              source: card.source,
-              checkedAt: card.checkedAt,
-              action: h(Button, {
-                onClick: () => navigate?.({
-                  section: card.title === "\u684C\u9762\u670D\u52A1" || card.title === "QQ \u8D26\u53F7" || card.title === "Roost \u76F4\u8FDE" ? "connections" : card.title === "\u6A21\u578B\u914D\u7F6E" ? "models" : "permissions",
-                  page: card.title === "\u6A21\u578B\u914D\u7F6E" ? "selection" : card.title === "\u54CD\u5E94\u914D\u7F6E" ? "response" : "overview"
-                })
-              }, "\u6253\u5F00\u76F8\u5173\u9875\u9762")
-            },
-            h(KeyValue, {
-              rows: [
-                ["\u72B6\u6001\u6587\u5B57", card.status.label],
-                ["\u6765\u6E90", card.source],
-                ["\u68C0\u67E5\u65F6\u95F4", card.checkedAt ? formatDate(card.checkedAt) : "\u6682\u672A\u8BFB\u53D6"]
-              ]
-            })
-          ))
-        ) : h(Empty, { title: loadState.status === "loading" ? "\u6B63\u5728\u8BFB\u53D6\u6709\u9650\u72B6\u6001\u6E90" : "\u6682\u65E0\u53EF\u663E\u793A\u72B6\u6001" })
+          cards.map((card) => h(StatusCard, {
+            key: card.title,
+            title: card.title,
+            status: card.status,
+            checkedAt: card.checkedAt,
+            action: h(Button, { onClick: () => navigate?.(card.route) }, card.action)
+          }, h("div", { className: "rpp-note" }, card.detail)))
+        ) : h(Empty, { title: loadState.status === "loading" ? "\u6B63\u5728\u68C0\u67E5\u6536\u53D1\u72B6\u6001" : "\u6682\u65E0\u53EF\u663E\u793A\u72B6\u6001" })
       ),
       snapshot?.errors?.length ? h(
         Section,
@@ -54398,7 +54897,7 @@ function createApi({
   basePath = API_BASE
 } = {}) {
   if (!requestScope) throw new TypeError("createApi requires requestScope");
-  async function request(path, options = {}) {
+  async function request2(path, options = {}) {
     const method = String(options.method ?? "GET").toUpperCase();
     const relativePath = normalizeApiPath(path);
     const write = options.write ?? method !== "GET";
@@ -54433,8 +54932,8 @@ function createApi({
       onTimeout: options.onTimeout
     });
   }
-  const get = (path, options = {}) => request(path, { ...options, method: "GET" });
-  const post = (path, body, options = {}) => request(path, {
+  const get = (path, options = {}) => request2(path, { ...options, method: "GET" });
+  const post = (path, body, options = {}) => request2(path, {
     ...options,
     method: "POST",
     body: body ?? {},
@@ -54458,7 +54957,7 @@ function createApi({
     __revision: String(revision ?? "")
   });
   const methods = {
-    request,
+    request: request2,
     get,
     post,
     quick,
@@ -55055,18 +55554,18 @@ function createDirtyForms({ now = Date.now } = {}) {
     listeners.add(listener);
     return () => listeners.delete(listener);
   }
-  async function requestLeave(request = {}) {
+  async function requestLeave(request2 = {}) {
     const dirty = [...forms.values()].filter((entry) => safeDirty(entry));
-    const action = String(request.action || "continue");
+    const action = String(request2.action || "continue");
     if (!dirty.length) {
-      return ok(Object.freeze({ action: "none", dirty: false, target: request.target }), now());
+      return ok(Object.freeze({ action: "none", dirty: false, target: request2.target }), now());
     }
     if (action === "continue") {
       return ok(Object.freeze({
         action: "continue",
         dirty: true,
         forms: list(),
-        target: request.target
+        target: request2.target
       }), now());
     }
     if (!["save", "discard"].includes(action)) {
@@ -55077,7 +55576,7 @@ function createDirtyForms({ now = Date.now } = {}) {
         if (action === "save") {
           const value = await withTimeout(
             () => form.save?.(),
-            normalizeTimeout2(request.timeoutMs ?? form.timeoutMs)
+            normalizeTimeout2(request2.timeoutMs ?? form.timeoutMs)
           );
           if (isFailedOutcome(value)) {
             if (value.kind === "cancelled") {
@@ -55125,7 +55624,7 @@ function createDirtyForms({ now = Date.now } = {}) {
       action,
       dirty: list().length > 0,
       forms: list(),
-      target: request.target
+      target: request2.target
     }), now());
   }
   function dispose() {

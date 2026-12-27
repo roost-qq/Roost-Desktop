@@ -1886,6 +1886,7 @@ export const DEFAULTS = {
         activeWindowSec: 300,
         /** 没单独设过的群怎么接话：chat 正常接、observe 只旁听、off 不接。默认 chat = 升级前行为 */
         responseDefault: 'chat',
+        replyPrivate: true,
         /** 按群响应模式：{ [chatId]: 'chat'|'observe'|'off' }，空 = 全部跟 responseDefault */
         responseModes: {},
         /**

@@ -1,4 +1,4 @@
-/** One explicitly paired phone, one selected LAN adapter, no HTTP or QQ control surface. */
+/** One paired phone and one selected adapter. Transfers require an active, freshly synced pairing. */
 import { createServer } from 'node:tls';
 import { isIPv4 } from 'node:net';
 import { networkInterfaces } from 'node:os';
@@ -98,12 +98,102 @@ function sendFrame(socket, result) {
 
 export function createMemoryLink({
   dataDir, botOf, profileOf, scopeOf = () => '', persona = null, memory,
+  handoff = null, settings = null,
   adapters = lanAdapters, local = sameLan, now = Date.now,
 }) {
   const folder = join(dataDir, 'secrets');
   const file = join(folder, 'memory-link-v1.json');
   let peer = null, invite = null, timer, server, waiter, starting = false, disposed = false;
   let problem = '', requestAt = 0, liveAt = 0, health;
+  let phone = null, requested = 0, ticket = null, transferring = false, transferNote = '';
+  function desktopState() {
+    try {
+      const state = handoff?.status();
+      return ['online', 'offline', 'busy'].includes(state) ? state : 'unknown';
+    } catch { return 'unknown'; }
+  }
+  function present(message) {
+    const info = message.mobile;
+    if (info?.v !== 1 || typeof info.automatic !== 'boolean' ||
+        !['online', 'offline', 'busy', 'unknown'].includes(info.state) ||
+        !Number.isInteger(info.pending) || info.pending < 0 || info.pending > 64) return false;
+    phone = { state: info.state, automatic: info.automatic, pending: info.pending, seen: now() };
+    return true;
+  }
+  function fresh() {
+    return Boolean(phone && now() >= phone.seen && now() - phone.seen < 60000 && !peer?.paused && valid(peer));
+  }
+  function expireTransfer() {
+    if ((requested && (now() < requested || now() - requested >= 45000)) ||
+        (ticket && (now() < ticket.at || now() - ticket.at >= 18000))) {
+      if (requestAt === requested) requestAt = 0;
+      requested = 0;
+      ticket = null;
+      transferNote = '切换已超时。请确认另一端已停止，再手动重新连接。';
+    }
+  }
+  function summary() {
+    expireTransfer();
+    const pc = desktopState();
+    const mobile = fresh() ? phone.state : 'unknown';
+    const role = pc === 'online' ? mobile === 'online' ? 'both' : 'desktop' :
+      mobile === 'online' ? 'phone' : pc === 'offline' && mobile === 'offline' ? 'offline' : 'unknown';
+    return { role, desktopState: pc, phoneState: mobile,
+      phoneMode: !phone ? 'unknown' : phone.automatic ? 'auto' : 'manual',
+      phonePending: phone?.pending ?? null, handoff: transferNote, switching: !!(transferring || requested || ticket),
+      handoffReady: Boolean(!transferring && !requested && !ticket && handoff && pc === 'offline' &&
+        mobile === 'online' && phone.automatic && aligned()) };
+  }
+  // Never persist a grant. Bind the one-use nonce to the exact post-sync state
+  // and direction. A restart, re-pair, new exchange or later saved turn invalidates it.
+  function offer(message, response) {
+    expireTransfer();
+    if (ticket) transferNote = '上次切换未确认，请检查两端在线状态后重试。';
+    ticket = null;
+    const pc = desktopState();
+    const mobile = message.mobile;
+    const frame = { v: 1, state: pc, supported: !!handoff, waiting: peer.data.waiting.length };
+    if (mobile?.v !== 1 || !handoff || transferring) return frame;
+    const toDesktop = requested && mobile.automatic === true && mobile.state === 'online' && pc === 'offline';
+    const toPhone = message.takeover === 'phone' && mobile.state === 'offline' && pc === 'online';
+    if (requested && (!toDesktop || response.declined.length)) {
+      transferNote = '未能切换，请检查两端在线状态和待同步记忆。';
+    }
+    requested = 0;
+    if ((!toDesktop && !toPhone) || response.declined.length || !aligned()) return frame;
+    const target = toDesktop ? 'desktop' : 'phone';
+    const nonce = randomBytes(32).toString('base64url');
+    ticket = { target, nonce, at: now(), peer, revision: version() };
+    transferNote = toDesktop ? '已同步，等待手机停止回复。' : '已同步，等待手机确认。';
+    return { ...frame, target, nonce };
+  }
+  async function finishTransfer(socket, message) {
+    expireTransfer();
+    const grant = ticket;
+    if (transferring || !grant || grant.peer !== peer || grant.target !== message.target ||
+        !equal(grant.nonce, message.nonce) || grant.revision !== version() || !aligned() ||
+        message.mobile?.state !== 'offline' || message.mobile.pending !== 0 || message.mobile.v !== 1 ||
+        typeof message.mobile.automatic !== 'boolean' || (grant.target === 'desktop' && !message.mobile.automatic) ||
+        desktopState() !== (grant.target === 'phone' ? 'online' : 'offline')) {
+      return sendFrame(socket, failure('handoff'));
+    }
+    present(message);
+    ticket = null;
+    transferring = true;
+    const toPhone = grant.target === 'phone';
+    transferNote = toPhone ? '正在停止电脑回复…' : '手机已停止，正在连接 QQ…';
+    try {
+      const ok = toPhone ? await handoff.stop() : await handoff.start();
+      if (disposed || peer !== grant.peer || !aligned() || !ok || now() - grant.at >= 18000 || now() < grant.at ||
+          desktopState() !== (toPhone ? 'offline' : 'online')) throw new Error('Transfer unconfirmed');
+      transferNote = toPhone ? '电脑已停止，请在手机确认连接。' : '已切换到电脑。';
+      sendFrame(socket, { ok: true, target: grant.target, nonce: grant.nonce,
+        stopped: true, desktop: { v: 1, state: desktopState(), supported: true } });
+    } catch {
+      transferNote = '切换未完成，请先确认另一端已停止，再在工作台重新连接。';
+      sendFrame(socket, failure('handoff'));
+    } finally { transferring = false; }
+  }
   const sockets = new Set();
   const available = () => adapters().filter(a => isIPv4(a.ip) && isIPv4(a.mask));
   let revision = 0;
@@ -145,6 +235,10 @@ export function createMemoryLink({
     current?.();
   }
   function stop(except) {
+    requested = 0;
+    ticket = null;
+    phone = null;
+    transferNote = '';
     clearTimeout(timer);
     invite = null;
     liveAt = 0;
@@ -157,6 +251,7 @@ export function createMemoryLink({
   }
   function revoke(except) {
     stop(except);
+    settings?.reset?.();
     if (lstatSync(folder, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error('Link storage');
     rmSync(file, { force: true });
     peer = null;
@@ -171,7 +266,7 @@ export function createMemoryLink({
       !profileOf() ? '请先在电脑上启用记忆，并检查人格隔离设置。' :
       current && !valid(current) ? '当前机器人或人格与配对时不同，已暂停同步。请切回原配置或解除配对。' :
       !choices.length ? '暂未发现局域网地址，请连接家庭 Wi-Fi 或有线网络。' :
-      current && !choices.some(a => a.ip === current.ip) ? '原局域网地址已变化，请解除配对后重新连接。' : '');
+      current && !choices.some(a => a.ip === current.ip) ? '局域网地址已变化。请选择新地址并在手机上更新，不用解除配对。' : '');
     return { ok: true, choices, paired: Boolean(peer), inviting: Boolean(invite), expires: invite?.expires || 0,
       ip: current?.ip || '', port: current?.port || 0, masked: app ? '•••• ' + app.slice(-4) : '',
       enabled: Boolean(server?.listening), paused: Boolean(peer?.paused),
@@ -181,10 +276,11 @@ export function createMemoryLink({
       personaSupported: Boolean(persona), personaAllowed: Boolean(peer?.persona),
       personaActive: Boolean(peer?.persona?.head && aligned()), personaConflict: peer?.persona?.conflict === true,
       waitingFacts: peer?.data.waiting.length || 0,
+      ...summary(), ...(peer && settings ? { settings: settings.status() } : {}),
       pending: requestAt > 0 && now() - requestAt < 60000, reason };
   }
 
-  function respond(socket, message) {
+  async function respond(socket, message) {
     if (!message || message.v !== 1 || typeof message.token !== 'string' || !ID.test(message.token)) {
       return sendFrame(socket, failure('auth'));
     }
@@ -197,6 +293,7 @@ export function createMemoryLink({
       }
       if (message.bot !== invite.bot || !valid(invite)) return sendFrame(socket, failure('account'));
       const { ip, port, bot, profile, identity } = invite;
+      settings?.reset?.();
       const data = emptyLinkedData();
       data.local = memory.initialTurns(botOf());
       store({ version: 1, ip, port, bot, profile, identity, tokenHash, data, paused: false, scope: scopeOf() });
@@ -206,22 +303,48 @@ export function createMemoryLink({
       return sendFrame(socket, { ok: true });
     }
     if (!peer || peer.paused || !equal(peer.tokenHash, tokenHash)) return sendFrame(socket, failure('auth'));
+    if (transferring) return sendFrame(socket, failure('handoff'));
     if (message.op === 'unlink') {
       revoke(socket);
       return sendFrame(socket, { ok: true });
     }
     if (message.bot !== peer.bot || !valid(peer)) return sendFrame(socket, failure('account'));
+    if (handoff?.refresh && (message.op === 'presence' || (message.op === 'sync' && message.mobile))) {
+      const session = peer;
+      await handoff.refresh();
+      if (disposed || socket.destroyed) return;
+      if (peer !== session || peer.paused || !valid(peer) || transferring) return sendFrame(socket, failure('profile'));
+    }
     liveAt = now();
+    if (message.op !== 'handoff' && message.mobile && !present(message)) return sendFrame(socket, failure('invalid'));
+    if (phone?.automatic === false) requestAt = 0;
+    if (!ticket && !requested && message.mobile?.state === 'online' && desktopState() === 'offline') transferNote = '';
+    if (message.op === 'presence') {
+      return sendFrame(socket, { ok: true, desktop: { v: 1, state: desktopState(), supported: !!handoff } });
+    }
+    if (message.op === 'settings' && settings && aligned()) {
+      return sendFrame(socket, settings.handle(message));
+    }
+    if (message.op === 'handoff') {
+      socket.setTimeout(18000);
+      return void finishTransfer(socket, message).catch(() => sendFrame(socket, failure('handoff')));
+    }
     if (message.op === 'wait') {
       const refresh = () => requestAt > 0 || !message.revision || message.revision !== version() ||
         now() - peer.data.last >= 300000 || now() < peer.data.last || !valid(peer);
       if (requestAt || (message.revision && refresh())) return sendFrame(socket, { ok: true, refresh: true });
       // Wake a connected client for a PC action or change. Timeout also catches
       // ordinary fact edits made through the native desktop management screens.
-      const release = (changed = true) => {
+      const release = async (changed = true) => {
         clearTimeout(timeout);
         if (waiter === release) waiter = null;
-        if (!socket.destroyed && peer) sendFrame(socket, { ok: true, refresh: changed || refresh() });
+        // Role changes shouldn't cause large memory batches every 25 seconds.
+        // Refresh the short-lived QQ cache separately from the memory revision.
+        try {
+          if (!changed && message.mobile && handoff?.refresh) await handoff.refresh();
+          if (!socket.destroyed && peer) sendFrame(socket, { ok: true, refresh: changed || refresh(),
+            ...(message.mobile ? { desktop: { v: 1, state: desktopState(), supported: !!handoff } } : {}) });
+        } catch { sendFrame(socket, failure('storage')); }
       };
       const timeout = setTimeout(() => release(false), 25_000);
       timeout.unref?.();
@@ -254,7 +377,9 @@ export function createMemoryLink({
           store({ ...peer, data, profile, persona: { permit: peer.persona.permit, head: result.hash } });
         }
       }
-      return sendFrame(socket, { ok: true, ...result });
+      return sendFrame(socket, { ok: true, ...result, ...(result.status === 'pending' ?
+        { flush: aligned() && (!peer.persona.head || message.base === peer.persona.head),
+          waiting: peer.data.waiting.length } : {}) });
     }
     if (peer.persona && message.personaOff === true && (peer.persona.head || peer.persona.conflict)) {
       store({ ...peer, persona: { permit: peer.persona.permit } });
@@ -265,7 +390,12 @@ export function createMemoryLink({
     const { next, response } = memory.exchange(peer.data, botOf(), message);
     store({ ...peer, data: next });
     requestAt = 0;
-    sendFrame(socket, { ...response, revision: version(), ...(persona ? { personaAllowed: !!peer.persona } : {}) });
+    if (message.mobile?.v === 1 && phone) phone.pending = response.declined.length;
+    const wireSettings = settings?.wireStatus?.();
+    sendFrame(socket, { ...response, revision: version(), ...(persona ? { personaAllowed: !!peer.persona } : {}),
+      ...(message.flush === true ? { waiting: peer.data.waiting.length } : {}),
+      ...(message.mobile?.v === 1 ? { desktop: offer(message, response) } : {}),
+      ...(wireSettings?.id ? { settings: wireSettings } : {}) });
   }
 
   async function listen(target) {
@@ -280,8 +410,7 @@ export function createMemoryLink({
       socket.setTimeout(10000, () => socket.destroy());
       receiveFrame(socket, message => {
         if (server !== active || disposed) return socket.destroy();
-        try { respond(socket, message); }
-        catch { sendFrame(socket, failure('storage')); }
+        void respond(socket, message).catch(() => sendFrame(socket, failure('storage')));
       });
     });
     active.maxConnections = 8;
@@ -301,13 +430,27 @@ export function createMemoryLink({
     active.unref();
   }
 
-  async function panel(action = 'status', ip = '') {
-    if (action === 'status') return status();
+  async function panel(action = 'status', ip = '', payload = {}) {
+    if (action === 'status' || action === 'takeover') {
+      if (peer && !peer.paused && handoff?.refresh && !transferring && !disposed) {
+        try { await handoff.refresh(); } catch { /* cached status expires independently */ }
+      }
+      if (action === 'status') return status();
+    }
     if (action === 'history') {
       if (!peer || peer.paused || !aligned() || disposed) return { ok: false, message: '请先恢复联动。' };
       return { ...status(), history: memory.preview(peer.data, botOf()) };
     }
-    if (starting || disposed) return { ok: false, message: '正在切换联动状态，请稍后重试。' };
+    if (starting || disposed || transferring) return { ok: false, message: '正在切换联动状态，请稍后重试。' };
+    expireTransfer();
+    if ((ticket || requested) && !['pause', 'unpair'].includes(action))
+      return { ok: false, message: '正在切换回复设备，请稍后重试。' };
+    if (typeof action === 'string' && action.startsWith('settings-') && settings && aligned() && !peer.paused) {
+      const result = await settings.panel(action, payload);
+      revision++;
+      wake();
+      return { ...status(), ...result };
+    }
     starting = true;
     try {
       if (action === 'unpair') revoke();
@@ -327,6 +470,19 @@ export function createMemoryLink({
         timer = setTimeout(() => { if (invite) stop(); }, 300_000);
         timer.unref?.();
         return { ...status(), invitation: ['ROOST1', ip, candidate.port, linkPin(identity.cert), code].join(':') };
+      } else if (action === 'relocate' && peer && valid(peer) && available().some(a => a.ip === ip)) {
+        // Keep the original device identity, token and both outboxes. A new port
+        // also recovers a stale port taken by a different local process.
+        stop();
+        const moved = { ...peer, ip, port: 0, paused: false };
+        await listen(moved);
+        store({ ...moved, port: server.address().port });
+        problem = '';
+      } else if (action === 'takeover' && peer && server?.listening && summary().handoffReady) {
+        requested = now();
+        requestAt = requested;
+        transferNote = '正在同步记忆，等待手机确认…';
+        wake();
       } else if (action === 'persona-on' && peer && !peer.persona && persona && scopeOf()
           && profileOf() && (valid(peer) || (sameScope(peer) && peer.bot === fingerprint('bot', botOf())))) {
         store({ ...peer, scope: scopeOf(), persona: { permit: randomBytes(32).toString('base64url') } });
@@ -343,6 +499,7 @@ export function createMemoryLink({
         store({ ...peer, paused: false });
         problem = '';
       } else if (action === 'sync' && peer && server?.listening && valid(peer)) {
+        if (phone?.automatic === false) return { ...status(), pending: false };
         requestAt = now();
         wake();
       } else return { ok: false, message: '当前状态已变化，请刷新后重试。' };
@@ -391,6 +548,7 @@ export function createMemoryLink({
   }
   return {
     restore, panel,
+    settingsChanged() { revision++; wake(); },
     personaChanged() { if (peer?.persona) wake(); },
     context(chat, payload) {
       try {
@@ -419,6 +577,6 @@ export function createMemoryLink({
       catch { stop(); problem = '联动缓存清理未能保存，已暂停联动，请解除配对。'; }
       wake();
     },
-    close() { disposed = true; clearInterval(health); stop(); },
+    close() { disposed = true; clearInterval(health); stop(); settings?.reset?.(); },
   };
 }

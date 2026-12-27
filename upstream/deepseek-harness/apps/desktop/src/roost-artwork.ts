@@ -1,7 +1,7 @@
 /** Local, resolution-independent Roost artwork shared by NSIS and Electron. */
 export function roostArtwork(dark = false, sidebar = false): string {
   const ink = dark ? '#eff4e8' : '#193e32'
-  const green = dark ? '#d6e452' : '#507840'
+  const green = dark ? '#86dbc6' : '#156859'
   const sky = dark ? '#233731' : '#edf5ed'
   const far = dark ? '#37534a' : '#d2e6d8'
   const near = dark ? '#507362' : '#a4c7ad'
@@ -54,15 +54,15 @@ export function roostStartupHtml(dark = false): string {
     <title>Roost Desktop</title><style>
     body{margin:0;-webkit-app-region:drag;font:14px "Microsoft YaHei UI","Segoe UI",sans-serif;
       color:${dark ? '#b6c5b9' : '#567065'};background:${dark ? '#151517' : '#fff'}}
-    svg{display:block;width:100%;height:auto;margin:23px 0 16px}
-    footer{margin:0 38px} .label{display:flex;align-items:center;justify-content:space-between;gap:8px}
-    span{font:600 11px "Segoe UI",sans-serif;letter-spacing:2px}
-    .track{margin-top:14px;height:4px;border-radius:4px;background:${dark ? '#333c37' : '#e4ede6'};overflow:hidden}
-    .track:after{content:"";display:block;width:40%;height:100%;border-radius:4px;background:${dark ? '#d6e452' : '#477c51'};
-      animation:drift 1.6s ease-in-out infinite alternate}
+    svg{display:block;width:100%;height:auto;margin:21px 0 12px}
+    footer{margin:0 54px}
+    [role=status]{font-weight:500;line-height:24px}
+    .track{margin-top:13px;height:5px;border-radius:5px;background:${dark ? '#2e403c' : '#e3efea'};overflow:hidden}
+    .track:after{content:"";display:block;width:40%;height:100%;border-radius:inherit;background:${dark ? '#86dbc6' : '#156859'};
+      animation:drift 1.5s ease-in-out infinite alternate}
     @keyframes drift{from{transform:translateX(0)}to{transform:translateX(150%)}}
     @media(prefers-reduced-motion:reduce){.track:after{animation:none;width:100%;opacity:.54}}
     [role=status]:before{content:var(--stage,"正在准备本地环境")}
-    </style><body>${roostArtwork(dark)}<footer><div class="label"><div role="status"></div><span>ROOST DESKTOP</span></div>
-    <div class="track"></div></footer></body></html>`
+    </style><body>${roostArtwork(dark)}<footer><div role="status" aria-live="polite"></div>
+    <div class="track" role="progressbar" aria-label="正在启动 Roost"></div></footer></body></html>`
 }

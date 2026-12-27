@@ -11,7 +11,7 @@ import { checkLinkUI } from './memory-link-smoke.mjs'
 
 const output = process.argv[2] && resolve(process.argv[2])
 if (output) await mkdir(output)
-const result = await checkLinkUI(async ({ tap, page, panel, desktop, route, button }) => {
+const result = await checkLinkUI(async ({ tap, page, panel, desktop, button }) => {
   await tap('取消配对')
   await button('配对手机').waitFor()
   const cdp = await page.context().newCDPSession(page)
@@ -107,6 +107,14 @@ const result = await checkLinkUI(async ({ tap, page, panel, desktop, route, butt
   const accept = preview.getByRole('button', { name: '应用', exact: true })
   const cancel = preview.getByRole('button', { name: '取消', exact: true })
   for (const name of ['打开外观与个性化', '个性化']) {
+    if (name === '个性化') {
+      const lookup = page.getByRole('searchbox', { name: '搜索功能入口' })
+      await lookup.fill('不存在的入口')
+      await page.getByText('没有匹配的入口', { exact: true }).waitFor()
+      await lookup.press('Escape')
+      assert.equal(await lookup.inputValue(), '')
+      await lookup.fill(name)
+    }
     const entry = page.getByRole('button', { name, exact: true })
     await entry.evaluate(el => { el.scrollIntoView({ block: 'center' }); el.click() })
     await inline.waitFor()
@@ -131,16 +139,54 @@ const result = await checkLinkUI(async ({ tap, page, panel, desktop, route, butt
     await collapse()
   }
   await resize([1360, 880])
-  await route('home', 'dashboard')
+  const nav = page.locator('nav:has(button[data-product-panel])')
+  assert.equal(await nav.locator('button[data-product-panel]').count(), 9)
+  const first = nav.locator('button[data-product-panel]').first()
+  if (!await first.isVisible()) {
+    await click(page.getByRole('button', { name: '打开侧边栏', exact: true }).first())
+    await first.waitFor()
+    await delay(400)
+  }
+  await first.focus()
+  assert.equal(await first.evaluate(button => button === document.activeElement), true)
+  await first.press('End')
+  assert.equal(await page.evaluate(() => document.activeElement?.dataset.productPanel), 'roost-product-diagnostics')
+  assert.equal(await panel.count(), 1)
+  const brand = page.locator('button[aria-label^="Roost · "]')
+  await brand.evaluate(button => { button.focus(); button.click(); button.blur() })
   await panel.waitFor({ state: 'detached' })
   const card = page.locator('article').filter({ hasText: 'QQ 账号' }).first()
   await card.waitFor()
   await delay(1100)
   await screenshot('home.png')
+  const footer = page.locator('button.roost-footer-status-link')
+  assert.equal(await footer.count(), 2)
+  for (const title of await footer.evaluateAll(buttons => buttons.map(button => button.title))) {
+    assert.doesNotMatch(title, /\/setup|\/config|\/quick/)
+    assert.match(title, /查看连接|查看模型/)
+  }
   const home = await card.innerText()
   assert.match(home, /重新连接/)
   assert.doesNotMatch(home, /需用真实账号验证|已配置但离线/)
-  return { checks, catalog: true, index: true, preferenceRetained: true, previewCancelled: true, home }
+  await click(nav.locator('[data-product-panel="roost-product-models"]'))
+  const search = page.getByRole('searchbox', { name: '搜索模型' })
+  const empty = page.getByText('模型目录为空', { exact: true })
+  await search.or(empty).first().waitFor()
+  if (await empty.isVisible()) {
+    await screenshot('models-empty.png')
+    assert.equal(await search.count(), 0)
+    return { checks, catalog: true, index: true, preferenceRetained: true, previewCancelled: true,
+      keyboardNavigation: true, modelSearch: 'no configured models', settingsSearch: true, home }
+  }
+  await search.fill('no-such-roost-model-1323')
+  await page.getByText('没有匹配的模型', { exact: true }).waitFor()
+  await search.press('Escape')
+  assert.equal(await search.inputValue(), '')
+  await search.fill('deepseek')
+  await delay(300)
+  await screenshot('models.png')
+  return { checks, catalog: true, index: true, preferenceRetained: true, previewCancelled: true,
+    keyboardNavigation: true, modelSearch: true, settingsSearch: true, home }
 })
 if (output) await writeFile(join(output, 'report.json'), JSON.stringify(result, null, 2), { flag: 'wx' })
 console.log(JSON.stringify(result))

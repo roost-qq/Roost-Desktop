@@ -400,6 +400,16 @@ test('real React row action saves the clicked default with local feedback and pr
       target: { value: 'provider-a::model-b' },
     })
     const getCallsBeforeSave = success.state.getCalls
+    const search = screen.getByRole('searchbox', { name: '搜索模型' })
+    fireEvent.change(search, { target: { value: '不存在的模型名称' } })
+    assert.ok(screen.getByText('没有匹配的模型'))
+    fireEvent.change(search, { target: { value: '中文实验模型' } })
+    assert.equal(success.state.writes.length, 0)
+    assert.equal(success.state.pingCalls, 0)
+    assert.equal(success.state.getCalls, getCallsBeforeSave)
+    assert.equal(kindSelect.value, 'provider-a::model-b')
+    fireEvent.keyDown(search, { key: 'Escape' })
+    assert.equal(search.value, '')
     let unicodeTargetRow = await rowFor('中文实验模型')
     assert.ok(unicodeTargetRow)
     const saveButton = within(unicodeTargetRow).getByRole('button', { name: '选作默认' })
