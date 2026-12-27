@@ -1737,7 +1737,7 @@ function createLegacyClient(require2) {
       label: String(Array.isArray(o.props?.children) ? o.props.children.join("") : o.props?.children ?? o.props?.value ?? ""),
       disabled: Boolean(o.props?.disabled)
     }));
-    const current = list.find((o) => String(o.value) === String(value)) || list[0];
+    const current2 = list.find((o) => String(o.value) === String(value)) || list[0];
     const emit = (v) => {
       if (typeof onChange === "function") onChange({ target: { value: v } });
     };
@@ -1882,7 +1882,7 @@ function createLegacyClient(require2) {
             onClick: openSheet,
             onKeyDown: onKey
           },
-          h("span", { className: "roost-dropdown-val" }, current ? current.label : ""),
+          h("span", { className: "roost-dropdown-val" }, current2 ? current2.label : ""),
           h("span", { className: "roost-dropdown-caret", "aria-hidden": "true" })
         ),
         sheet ? h(
@@ -1942,7 +1942,7 @@ function createLegacyClient(require2) {
           },
           onKeyDown: onKey
         },
-        h("span", { className: "roost-dropdown-val" }, current ? current.label : ""),
+        h("span", { className: "roost-dropdown-val" }, current2 ? current2.label : ""),
         h("span", { className: "roost-dropdown-caret", "aria-hidden": "true" })
       ),
       open ? h("div", {
@@ -18526,16 +18526,18 @@ tags:
         h("b", null, label),
         hint ? h("small", null, hint) : null
       ),
-      h("div", { className: "roost-g-ctl" }, children)
+      // Single numeric fields use the visible row name. Paired fields supply distinct names.
+      h("div", { className: "roost-g-ctl" }, children?.type === GNum ? h(GNum, { label, ...children.props }) : children)
     );
   }
-  function GNum({ value, onSave, min = 0, max = 99999, step = 1, unit, disabled }) {
+  function GNum({ label, value, onSave, min = 0, max = 99999, step = 1, unit, disabled }) {
     return h(
       "span",
       { style: { display: "inline-flex", alignItems: "center", gap: 6 } },
       h("input", {
         type: "number",
         className: "roost-g-num",
+        "aria-label": label,
         min: String(min),
         max: String(max),
         step: String(step),
@@ -18620,13 +18622,14 @@ tags:
     { key: "burstMax", label: "\u7A81\u53D1\u7A97\u53E3\u5185\u6700\u591A\u63A5\u51E0\u6B21", kind: "num", min: 0, max: 50, unit: "\u6B21" },
     { key: "shortAskMustReply", label: "\u77ED\u95EE\u5FC5\u7B54", kind: "switch" }
   ];
-  function GOvNum({ value, onSave, min = 0, max = 99999, unit, disabled }) {
+  function GOvNum({ label, value, onSave, min = 0, max = 99999, unit, disabled }) {
     return h(
       "span",
       { style: { display: "inline-flex", alignItems: "center", gap: 6 } },
       h("input", {
         type: "number",
         className: "roost-g-num",
+        "aria-label": label,
         min: String(min),
         max: String(max),
         step: "1",
@@ -18666,6 +18669,7 @@ tags:
       return n > 1 ? Math.round(n) : Math.round(n * 100);
     };
     return f.kind === "num" ? h(GOvNum, {
+      label: f.label,
       value,
       min: f.min,
       max: f.max,
@@ -18673,6 +18677,7 @@ tags:
       disabled,
       onSave
     }) : f.kind === "pct" ? h(GOvNum, {
+      label: f.label,
       value: pctShow(value),
       min: f.min,
       max: f.max,
@@ -18704,12 +18709,12 @@ tags:
     });
   }
   function OvGuestQuiet({ from, to, onSave, onIncomplete, disabled }) {
-    const current = from === void 0 && to === void 0 ? "follow" : from === "" && to === "" ? "off" : "custom";
-    const [mode, setMode] = useState(current);
+    const current2 = from === void 0 && to === void 0 ? "follow" : from === "" && to === "" ? "off" : "custom";
+    const [mode, setMode] = useState(current2);
     const [a, setA] = useState(from || "");
     const [b, setB] = useState(to || "");
     useEffect(() => {
-      setMode(current);
+      setMode(current2);
       setA(from || "");
       setB(to || "");
     }, [from, to]);
@@ -19669,6 +19674,7 @@ ${effect}`
               { style: { display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" } },
               h("span", { className: "roost-g-unit" }, "\u6700\u8FD1"),
               h(GNum, {
+                label: "\u5224\u65AD\u7FA4\u51B7\u6E05\u7684\u65F6\u95F4\u8303\u56F4\uFF08\u79D2\uFF09",
                 value: groupCfg.activeWindowSec ?? 300,
                 min: 30,
                 max: 3600,
@@ -19678,6 +19684,7 @@ ${effect}`
               }),
               h("span", { className: "roost-g-unit" }, "\u5C11\u4E8E"),
               h(GNum, {
+                label: "\u5224\u65AD\u7FA4\u51B7\u6E05\u7684\u6700\u5C11\u6D88\u606F\u6570",
                 value: groupCfg.minRecentMessages ?? 0,
                 min: 0,
                 max: 50,
@@ -19705,6 +19712,7 @@ ${effect}`
             GRow,
             { label: "\u5979\u522B\u63D2\u8BDD", hint: "\u8FD9\u6BB5\u5185\u4E0D\u4E3B\u52A8\u63A5\u8BDD\uFF0C\u4F46\u88AB @ / \u88AB\u53EB\u5230\u8FD8\u662F\u4F1A\u56DE\uFF1B\u8D77\u6B62\u76F8\u540C = \u4E0D\u8BBE" },
             h(GNum, {
+              label: "\u5B89\u9759\u5F00\u59CB\u65F6\u95F4\uFF08\u5C0F\u65F6\uFF09",
               value: decide.quietStartHour ?? 0,
               min: 0,
               max: 23,
@@ -19714,6 +19722,7 @@ ${effect}`
             }),
             h("span", { className: "roost-g-unit" }, "\u5230"),
             h(GNum, {
+              label: "\u5B89\u9759\u7ED3\u675F\u65F6\u95F4\uFF08\u5C0F\u65F6\uFF09",
               value: decide.quietEndHour ?? 0,
               min: 0,
               max: 23,
@@ -19828,6 +19837,7 @@ ${effect}`
               "span",
               { style: { display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" } },
               h(GNum, {
+                label: "\u7A81\u53D1\u65F6\u95F4\u7A97\u53E3\uFF08\u79D2\uFF09",
                 value: decide.burstWindowSec ?? 120,
                 min: 30,
                 max: 600,
@@ -19837,6 +19847,7 @@ ${effect}`
               }),
               h("span", { className: "roost-g-unit" }, "\u5185\u6700\u591A"),
               h(GNum, {
+                label: "\u7A81\u53D1\u7A97\u53E3\u5185\u6700\u591A\u63A5\u51E0\u6B21",
                 value: decide.burstMax ?? 0,
                 min: 0,
                 max: 50,
@@ -40470,12 +40481,12 @@ ${scopesText(scopeAsk.scopes)}`) + (scopeAsk.scopes?.length ? `
         if (event?.origin !== "dsh-app://roost") return;
         const type = event?.data?.type;
         if (type !== "dsh-roost-ready" && type !== "dsh-roost-login-required") return;
-        setState((current) => current.phase === "loadingFrame" ? {
-          ...current,
+        setState((current2) => current2.phase === "loadingFrame" ? {
+          ...current2,
           phase: "ready",
           message: type === "dsh-roost-login-required" ? "\u9700\u8981\u767B\u5F55" : "",
           authRequired: type === "dsh-roost-login-required"
-        } : current.authRequired === true && type === "dsh-roost-ready" ? { ...current, message: "", authRequired: false } : current);
+        } : current2.authRequired === true && type === "dsh-roost-ready" ? { ...current2, message: "", authRequired: false } : current2);
       };
       window.addEventListener("message", onMessage);
       return () => window.removeEventListener("message", onMessage);
@@ -41068,10 +41079,10 @@ function createProductLegacyRoute(tabOrInput, extra = {}) {
     scope: normalizeScope(source.scope)
   });
 }
-function routeForPanel(panelId, current = {}) {
+function routeForPanel(panelId, current2 = {}) {
   const section2 = SECTION_BY_PANEL[String(panelId ?? "")];
-  if (!section2) return normalizeProductRoute(current);
-  if (current.section === section2) return normalizeProductRoute(current);
+  if (!section2) return normalizeProductRoute(current2);
+  if (current2.section === section2) return normalizeProductRoute(current2);
   return normalizeProductRoute({
     section: section2,
     page: PRODUCT_PAGES[section2][0],
@@ -41129,8 +41140,8 @@ function readInitialProductRouteIntent(locationLike) {
     route: readInitialProductRoute(locationLike)
   });
 }
-function mergeProductRoute(current, patch, { replace = false } = {}) {
-  const base = normalizeProductRoute(current);
+function mergeProductRoute(current2, patch, { replace = false } = {}) {
+  const base = normalizeProductRoute(current2);
   const next = normalizeProductRoute({
     ...base,
     ...patch && typeof patch === "object" ? patch : {}
@@ -41289,6 +41300,81 @@ function installProductPanels({
   return installation;
 }
 
+// client/src/app/desktop-readiness.js
+var receptionStates = /* @__PURE__ */ new Set([
+  "unconfigured",
+  "stopped",
+  "unknown",
+  "takenOver",
+  "quotaWaiting",
+  "retrying",
+  "connecting",
+  "offline",
+  "subscriptionPending",
+  "disconnected",
+  "stale"
+]);
+function createDesktopReadiness(status, staleAfterMs) {
+  let disposed = false;
+  let pending = null;
+  let snapshot = status?.getSnapshot?.();
+  let generation = 0;
+  const elapsed = () => Math.round(globalThis.performance.now());
+  const firstReadyMs = { panel: elapsed(), host: null, settings: null, receive: null };
+  function getReadiness() {
+    const checkedAt = Number.isFinite(snapshot?.checkedAt) ? snapshot.checkedAt : 0;
+    const age = Date.now() - checkedAt;
+    const fresh = !disposed && checkedAt > 0 && age >= 0 && age <= staleAfterMs;
+    const { service, response, reception } = snapshot || {};
+    const hostReady = fresh && service?.desktopManaged === true && !service.stale && !["unknown", "stale"].includes(service.state);
+    const settingsReady = hostReady && !response?.stale && typeof response?.enabled === "boolean";
+    const receiveReady = settingsReady && reception?.ready === true && reception.state === "ready";
+    const reason = disposed ? "disposed" : !checkedAt ? "unavailable" : !fresh ? "stale" : !hostReady ? "hostPending" : !settingsReady ? "settingsPending" : receiveReady ? "ready" : receptionStates.has(reception?.state) ? reception.state : "unknown";
+    const now = elapsed();
+    if (hostReady) firstReadyMs.host ??= now;
+    if (settingsReady) firstReadyMs.settings ??= now;
+    if (receiveReady) firstReadyMs.receive ??= now;
+    return Object.freeze({
+      version: 1,
+      panelReady: !disposed,
+      hostReady,
+      settingsReady,
+      receiveReady,
+      reason,
+      checkedAt,
+      firstReadyMs: Object.freeze({ ...firstReadyMs })
+    });
+  }
+  const unsubscribe = status?.subscribe?.((value) => {
+    generation++;
+    snapshot = value;
+    getReadiness();
+  });
+  getReadiness();
+  function refreshReadiness() {
+    if (disposed) return Promise.resolve(getReadiness());
+    if (pending) return pending;
+    const before = generation;
+    pending = Promise.resolve().then(() => disposed ? null : status?.read?.({ key: "desktop:readiness" })).then((value) => {
+      if (!disposed && generation === before) snapshot = value;
+    }, () => {
+      snapshot = null;
+    }).then(getReadiness).finally(() => {
+      pending = null;
+    });
+    return pending;
+  }
+  return {
+    getReadiness,
+    refreshReadiness,
+    dispose() {
+      disposed = true;
+      snapshot = null;
+      unsubscribe?.();
+    }
+  };
+}
+
 // client/src/app/product-runtime.js
 var appliedContexts = /* @__PURE__ */ new WeakMap();
 var navigationBridgeKey = "__ROOST_PRODUCT_NAVIGATION_BRIDGE__";
@@ -41375,14 +41461,14 @@ function subscribePendingSessionIntent(documentLike, listener) {
   };
 }
 function createProductRouteStore(initial = readInitialProductRoute()) {
-  let current = normalizeProductRoute(initial);
+  let current2 = normalizeProductRoute(initial);
   const listeners = /* @__PURE__ */ new Set();
   return Object.freeze({
-    get: () => current,
+    get: () => current2,
     set(next) {
-      current = normalizeProductRoute(next);
-      for (const listener of listeners) listener(current);
-      return current;
+      current2 = normalizeProductRoute(next);
+      for (const listener of listeners) listener(current2);
+      return current2;
     },
     subscribe(listener) {
       listeners.add(listener);
@@ -41596,6 +41682,7 @@ function createProductIntegration({
   let navigationIntentGeneration = 0;
   let pendingNavigation = null;
   let installedBridge = null;
+  let readiness = null;
   let previousBridge;
   let bridgeInstalled = false;
   let bridgeOwner = null;
@@ -41617,19 +41704,26 @@ function createProductIntegration({
     if (!hasDirty || typeof dirtyForms?.requestLeave !== "function") {
       return Object.freeze({ kind: "ok", value: Object.freeze({ dirty: false }) });
     }
-    return dirtyForms.requestLeave({
-      action,
-      target: next,
-      timeoutMs: options.timeoutMs
-    });
+    try {
+      return await dirtyForms.requestLeave({
+        action,
+        target: next,
+        timeoutMs: options.timeoutMs
+      });
+    } catch {
+      return Object.freeze({ kind: "unavailable", message: "\u64CD\u4F5C\u672A\u5B8C\u6210\uFF0C\u8BF7\u68C0\u67E5\u8FDE\u63A5\u540E\u91CD\u8BD5\u3002" });
+    }
   };
   const leaveIsBlocked = (leaveOutcome) => leaveOutcome !== void 0 && leaveOutcome !== null && (leaveOutcome.kind !== "ok" || leaveOutcome.value?.dirty === true);
   const requestTarget = async ({
     route,
     panelId = null,
     updateRoute = true
-  }, options = {}) => {
-    navigationIntentGeneration += 1;
+  }, options = {}, approval = null) => {
+    if (pendingNavigation?.busy && pendingNavigation !== approval) {
+      return Object.freeze({ committed: false, route: routes.get() });
+    }
+    const generation = ++navigationIntentGeneration;
     if (pendingNavigation?.exitRequestId) {
       const exitRequestId = pendingNavigation.exitRequestId;
       pendingNavigation = null;
@@ -41637,6 +41731,9 @@ function createProductIntegration({
     }
     const next = normalizeProductRoute(route);
     const leaveOutcome = await requestDirtyLeave(next, options);
+    if (generation !== navigationIntentGeneration) {
+      return Object.freeze({ committed: false, route: routes.get() });
+    }
     if (leaveIsBlocked(leaveOutcome)) {
       pendingNavigation = Object.freeze({
         route: next,
@@ -41670,8 +41767,13 @@ function createProductIntegration({
       await respondExit(requestId, false);
       return false;
     }
+    const generation = ++navigationIntentGeneration;
     const target = Object.freeze({ reason: "quit" });
     const leaveOutcome = await requestDirtyLeave(target);
+    if (generation !== navigationIntentGeneration) {
+      await respondExit(requestId, false);
+      return false;
+    }
     if (leaveIsBlocked(leaveOutcome)) {
       pendingNavigation = Object.freeze({
         route: routes.get(),
@@ -41700,7 +41802,12 @@ function createProductIntegration({
     },
     async approve(action, options = {}) {
       const pending = pendingNavigation;
-      if (!pending) return Object.freeze({ committed: false, route: routes.get() });
+      if (!pending || pending.busy) return Object.freeze({ committed: false, route: routes.get() });
+      if (["save", "discard"].includes(action)) {
+        navigationIntentGeneration++;
+        pendingNavigation = Object.freeze({ ...pending, busy: action });
+        notifyNavigation();
+      }
       if (pending.exitRequestId) {
         if (!["save", "discard"].includes(action)) {
           pendingNavigation = null;
@@ -41728,6 +41835,7 @@ function createProductIntegration({
             ...pending,
             exitRequestId: null,
             exitIntent: true,
+            requestedAction: action,
             outcome: leaveOutcome
           });
         }
@@ -41751,10 +41859,12 @@ function createProductIntegration({
       }, {
         ...options,
         leaveAction: action
-      });
+      }, pendingNavigation);
     },
     cancel() {
       const pending = pendingNavigation;
+      if (pending?.busy) return routes.get();
+      navigationIntentGeneration++;
       pendingNavigation = null;
       notifyNavigation();
       if (pending?.exitRequestId) void respondExit(pending.exitRequestId, false);
@@ -41775,13 +41885,23 @@ function createProductIntegration({
   const navigate = (patch, options = {}) => navigation.request(patch, options);
   function DirtyNavigationPrompt() {
     const [pending, setPending] = React.useState(() => navigation.getPending());
+    const dialog = React.useRef(null);
     React.useEffect(() => navigation.subscribe(setPending), []);
+    React.useEffect(() => {
+      if (!pending) return;
+      const previous = globalThis.document?.activeElement;
+      dialog.current?.focus();
+      return () => {
+        if (previous?.isConnected) previous.focus?.();
+      };
+    }, [Boolean(pending)]);
     if (!pending) return null;
+    const busy = Boolean(pending.busy);
     const saveFailed = ["conflict", "unavailable", "cancelled", "refused"].includes(pending.outcome?.kind);
     const message = pending.outcome?.message || "\u5F53\u524D\u8868\u5355\u6709\u672A\u4FDD\u5B58\u4FEE\u6539\u3002\u4FDD\u5B58\u6216\u653E\u5F03\u540E\u518D\u5207\u6362\u9875\u9762\u3002";
     const exitAction = pending.exitRequestId ? "\u9000\u51FA" : "\u5207\u6362";
-    const title = saveFailed ? "\u4FDD\u5B58\u5931\u8D25\uFF0C\u4FEE\u6539\u4ECD\u4FDD\u7559" : pending.exitRequestId ? "\u6709\u672A\u4FDD\u5B58\u7684\u4FEE\u6539\uFF0C\u786E\u5B9A\u9000\u51FA\uFF1F" : "\u6709\u672A\u4FDD\u5B58\u7684\u4FEE\u6539";
-    const detail = saveFailed ? "\u5F53\u524D\u8349\u7A3F\u548C\u5931\u8D25\u4FE1\u606F\u4ECD\u4FDD\u7559\u3002\u53EF\u4EE5\u91CD\u8BD5\u4FDD\u5B58\u3001\u653E\u5F03\u4FEE\u6539\uFF0C\u6216\u7EE7\u7EED\u7F16\u8F91\u3002" : "\u8BF7\u5148\u4FDD\u5B58\u6216\u653E\u5F03\u5F53\u524D\u4FEE\u6539\u3002\u4E5F\u53EF\u4EE5\u7EE7\u7EED\u7F16\u8F91\uFF0C\u8349\u7A3F\u4F1A\u7559\u5728\u5F53\u524D\u9875\u9762\u3002";
+    const title = busy ? pending.busy === "save" ? "\u6B63\u5728\u4FDD\u5B58\u2026" : "\u6B63\u5728\u653E\u5F03\u4FEE\u6539\u2026" : saveFailed ? pending.requestedAction === "discard" ? "\u672A\u80FD\u653E\u5F03\u4FEE\u6539" : "\u4FDD\u5B58\u5931\u8D25\uFF0C\u4FEE\u6539\u4ECD\u4FDD\u7559" : pending.exitRequestId ? "\u6709\u672A\u4FDD\u5B58\u7684\u4FEE\u6539\uFF0C\u786E\u5B9A\u9000\u51FA\uFF1F" : "\u6709\u672A\u4FDD\u5B58\u7684\u4FEE\u6539";
+    const detail = busy ? "\u5B8C\u6210\u540E\u5C06\u81EA\u52A8" + exitAction + "\u3002" : saveFailed ? "\u53EF\u4EE5\u91CD\u8BD5\u3001\u653E\u5F03\u4FEE\u6539\u6216\u7EE7\u7EED\u7F16\u8F91\u3002" : "\u6309 Esc \u7EE7\u7EED\u7F16\u8F91\uFF0C\u8349\u7A3F\u4F1A\u7559\u5728\u5F53\u524D\u9875\u9762\u3002";
     const actionStyle = {
       boxSizing: "border-box",
       flex: "1 1 144px",
@@ -41793,6 +41913,16 @@ function createProductIntegration({
       "div",
       {
         role: "alertdialog",
+        ref: dialog,
+        tabIndex: -1,
+        "data-testid": "roost-unsaved",
+        "aria-busy": busy,
+        onKeyDown: (event) => {
+          if (event.key !== "Escape") return;
+          event.preventDefault();
+          event.stopPropagation();
+          navigation.cancel();
+        },
         "aria-labelledby": "roost-product-dirty-title",
         "aria-describedby": "roost-product-dirty-message roost-product-dirty-detail",
         "aria-live": "assertive",
@@ -41854,7 +41984,7 @@ function createProductIntegration({
           h("p", {
             id: "roost-product-dirty-message",
             style: { margin: "5px 0 0", fontSize: 13, lineHeight: 1.45 }
-          }, message),
+          }, busy ? "" : message),
           h("p", {
             id: "roost-product-dirty-detail",
             style: {
@@ -41883,12 +42013,16 @@ function createProductIntegration({
         h("button", {
           type: "button",
           className: "roost-primary roost-product-dirty-save",
+          "data-testid": "roost-unsaved-save",
+          disabled: busy,
           style: actionStyle,
           onClick: () => navigation.approve("save")
         }, saveFailed ? "\u91CD\u8BD5\u4FDD\u5B58" : `\u4FDD\u5B58\u5E76${exitAction}`),
         h("button", {
           type: "button",
           className: "roost-btn roost-danger roost-product-dirty-discard",
+          "data-testid": "roost-unsaved-discard",
+          disabled: busy,
           style: {
             ...actionStyle,
             borderColor: "var(--dsw-alias-state-error-primary, #d14b45)",
@@ -41900,6 +42034,8 @@ function createProductIntegration({
         h("button", {
           type: "button",
           className: "roost-btn roost-product-dirty-continue",
+          "data-testid": "roost-unsaved-continue",
+          disabled: busy,
           style: {
             ...actionStyle,
             borderColor: "var(--dsw-alias-border-l3, currentColor)",
@@ -41969,7 +42105,10 @@ function createProductIntegration({
     if (bridgeInstalled || typeof globalThis !== "object") return;
     bridgeInstalled = true;
     previousBridge = globalThis[navigationBridgeKey];
+    readiness = createDesktopReadiness(services?.desktopStatus, FOOTER_STATUS_STALE_AFTER_MS);
     installedBridge = Object.freeze({
+      getReadiness: readiness.getReadiness,
+      refreshReadiness: readiness.refreshReadiness,
       requestPanel: (panelId) => navigation.requestPanel(panelId),
       requestRoute: (route, options) => navigation.request(route, options),
       getPending: () => navigation.getPending(),
@@ -41985,6 +42124,8 @@ function createProductIntegration({
       if (previousBridge === void 0) delete globalThis[navigationBridgeKey];
       else globalThis[navigationBridgeKey] = previousBridge;
     }
+    readiness?.dispose();
+    readiness = null;
     bridgeOwner = null;
     installedBridge = null;
     previousBridge = void 0;
@@ -43095,10 +43236,10 @@ function createUi(React) {
     function onKeyDown(event) {
       if (event.altKey || event.ctrlKey || event.metaKey || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
       const tabs = [...event.currentTarget.querySelectorAll("[role=tab]:not(:disabled)")];
-      const current = tabs.indexOf(event.target);
-      if (current < 0) return;
+      const current2 = tabs.indexOf(event.target);
+      if (current2 < 0) return;
       event.preventDefault();
-      const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : (current + (event.key === "ArrowLeft" ? -1 : 1) + tabs.length) % tabs.length;
+      const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : (current2 + (event.key === "ArrowLeft" ? -1 : 1) + tabs.length) % tabs.length;
       tabs[next].focus();
     }
     return h(
@@ -43110,6 +43251,7 @@ function createUi(React) {
         role: "tab",
         tabIndex: item === selected ? 0 : -1,
         className: "rpp-tab",
+        "data-testid": `roost-tab-${item.id}`,
         disabled: item.disabled === true,
         "aria-selected": item.id === value ? "true" : "false",
         onClick: () => onChange(item.id)
@@ -43161,7 +43303,7 @@ function createUi(React) {
       ])
     );
   }
-  function StepList({ steps, current, onSelect, disabled = false }) {
+  function StepList({ steps, current: current2, onSelect, disabled = false }) {
     return h(
       "nav",
       { className: "rpp-steps", "aria-label": "\u914D\u7F6E\u6B65\u9AA4" },
@@ -43171,10 +43313,11 @@ function createUi(React) {
           key: step.id,
           type: "button",
           className: "rpp-step",
+          "data-testid": `roost-step-${step.id}`,
           "data-verified": step.verified ? "true" : void 0,
           disabled,
           title: [step.summary, step.status].filter(Boolean).join(" \xB7 "),
-          "aria-current": index === current ? "step" : void 0,
+          "aria-current": index === current2 ? "step" : void 0,
           onClick: () => onSelect(index)
         },
         h("span", { className: "rpp-step-index" }, String(index + 1)),
@@ -43184,13 +43327,20 @@ function createUi(React) {
       ))
     );
   }
-  function Meter({ current, total }) {
+  function Meter({ current: current2, total }) {
     return h(
       "div",
-      { className: "rpp-meter", "aria-label": `\u5411\u5BFC\u8FDB\u5EA6 ${current + 1}/${total}` },
+      {
+        className: "rpp-meter",
+        role: "progressbar",
+        "aria-label": "\u5411\u5BFC\u8FDB\u5EA6",
+        "aria-valuemin": 1,
+        "aria-valuenow": current2 + 1,
+        "aria-valuemax": total
+      },
       Array.from({ length: total }, (_, index) => h("span", {
         key: index,
-        "data-done": index <= current ? "true" : "false"
+        "data-done": index <= current2 ? "true" : "false"
       }))
     );
   }
@@ -43437,7 +43587,7 @@ function shapeDesktopStatus({
     now,
     staleAfterMs,
     source: "desktop+/setup",
-    available: Boolean(status && setup),
+    available: Boolean(status && setup && !status.stale && !setup.stale),
     value: {
       state: setup?.running ? "ready" : setup?.installed ? "stopped" : "unavailable",
       installed: setup?.installed === true,
@@ -43445,6 +43595,7 @@ function shapeDesktopStatus({
       listening: status?.listening === true,
       desktopManaged: setup?.desktopManaged === true,
       port: numberOr(status?.actualPort, setup?.port, 0),
+      roostPort: numberOr(setup?.port, 0),
       version: text(setup?.version),
       reason: text(status?.serverError)
     }
@@ -43456,7 +43607,7 @@ function shapeDesktopStatus({
     now,
     staleAfterMs,
     source: "/status.roost",
-    available: Boolean(status?.roost),
+    available: Boolean(status?.roost && !status.stale && !status.roost.stale),
     value: {
       state: directLinkState(roostState),
       connected: roostState === "online",
@@ -43468,9 +43619,9 @@ function shapeDesktopStatus({
       lastAt: numberOr(status?.roost?.lastAt, 0)
     }
   });
-  const qqAccount = accountState(setup, qqHealth);
-  const main = Array.isArray(setup?.bots) ? setup.bots.find((bot) => bot?.id === "main") : null;
-  const ownerCount = main?.ownerCount ?? setup?.ownerCount ?? (Array.isArray(setup?.owners) ? setup.owners.length : null);
+  const qqAccount = accountState(setup, qqHealth, status?.roost?.bot);
+  const selected = Array.isArray(setup?.bots) ? setup.bots.find((bot) => bot?.id === (qqAccount.botId || "main")) : null;
+  const ownerCount = selected?.ownerCount ?? setup?.ownerCount ?? (Array.isArray(setup?.owners) ? setup.owners.length : null);
   const qq = section(previous.qq, {
     checkedAt,
     now,
@@ -43483,9 +43634,12 @@ function shapeDesktopStatus({
       online: qqAccount.online,
       bots: qqAccount.total,
       onlineBots: qqAccount.onlineCount,
+      botId: qqAccount.botId || "",
+      appIdSuffix: qqAccount.appIdSuffix || "",
       takenOver: qqAccount.takenOver === true,
       retrying: qqAccount.retrying === true,
       quotaWaiting: qqAccount.quotaWaiting === true,
+      nextRetryAt: qqAccount.nextRetryAt ?? null,
       owners: Number.isSafeInteger(ownerCount) && ownerCount >= 0 ? ownerCount : null
     }
   });
@@ -43539,6 +43693,7 @@ function shapeDesktopStatus({
     service,
     qq,
     directLink,
+    reception: receptionStatus({ service, qq, directLink }),
     model,
     response
   });
@@ -43563,23 +43718,33 @@ function section(previousValue, { checkedAt, now, staleAfterMs, source, availabl
     stale
   });
 }
-function accountState(setup, qqHealth) {
+function receptionStatus({ service, qq, directLink } = {}) {
+  const state = service?.stale || qq?.stale || directLink?.stale ? "stale" : service?.state === "unknown" ? "unknown" : qq?.configured === false ? "unconfigured" : service?.running === false ? "stopped" : !qq?.configured || qq.state === "unknown" ? "unknown" : qq.takenOver ? "takenOver" : qq.quotaWaiting ? "quotaWaiting" : qq.retrying ? "retrying" : qq.state === "checking" ? "connecting" : !qq.online ? "offline" : directLink?.state === "unknown" || directLink?.subscribed === null ? "subscriptionPending" : !service?.running || !directLink?.connected ? "disconnected" : directLink.subscribed !== true ? "subscriptionPending" : "ready";
+  return Object.freeze({ state, ready: state === "ready" });
+}
+function accountState(setup, qqHealth, linkBot) {
   const bots = Array.isArray(qqHealth?.bots) ? qqHealth.bots : [];
-  const indicators = bots.map((bot) => {
-    if (typeof bot?.online === "boolean") return bot.online;
-    if (bot?.state === "online") return true;
-    if (bot?.state === "offline") return false;
+  const onlineOf = (bot2) => {
+    if (typeof bot2?.online === "boolean") return bot2.online;
+    if (bot2?.state === "online") return true;
+    if (bot2?.state === "offline") return false;
     return void 0;
-  });
-  const knownIndicators = indicators.filter((value) => value !== void 0);
-  const known = qqHealth?.ok === true && knownIndicators.length === bots.length && bots.length > 0;
-  const onlineCount = knownIndicators.filter(Boolean).length;
+  };
+  const onlineCount = bots.filter(onlineOf).length;
   if (setup?.hasCreds === false) {
-    return { known: qqHealth?.ok === true, state: "unconfigured", online: false, total: 0, onlineCount: 0 };
+    return { known: !setup.stale, state: "unconfigured", online: false, total: 0, onlineCount: 0 };
   }
   if (setup?.installed === true && setup.running === false && setup.hasCreds === true) {
     return { known: true, state: "offline", online: false, total: setup.bots?.length || 1, onlineCount: 0 };
   }
+  const configured = Array.isArray(setup?.bots) ? setup.bots : [];
+  const id = text(linkBot?.id || qqHealth?.current || configured.length === 1 && configured[0]?.id || "");
+  const matches = bots.filter((bot2) => (!id || bot2?.id === id) && (!linkBot?.appId || text(bot2?.appId) === text(linkBot.appId)));
+  const bot = matches.length === 1 ? matches[0] : null;
+  const saved = configured.find((item) => item?.id === bot?.id);
+  const appId = text(bot?.appId).trim();
+  const online = onlineOf(bot);
+  const known = qqHealth?.ok === true && !qqHealth.stale && !setup?.stale && online !== void 0 && (!configured.length || saved && (saved.appId == null || appId && text(saved.appId).trim() === appId));
   if (!known) {
     return {
       known: false,
@@ -43589,13 +43754,19 @@ function accountState(setup, qqHealth) {
       onlineCount
     };
   }
+  const takenOver = !online && bot.takenOver === true;
+  const quotaWaiting = !online && !takenOver && bot.quotaWaiting === true;
+  const retrying = !online && !takenOver && (quotaWaiting || bot.retrying === true);
   return {
     known: true,
-    state: onlineCount > 0 ? "online" : bots.some((bot) => bot?.state === "starting") ? "checking" : "offline",
-    takenOver: !onlineCount && bots.some((bot) => bot?.takenOver === true),
-    retrying: !onlineCount && bots.some((bot) => bot?.retrying === true),
-    quotaWaiting: !onlineCount && bots.some((bot) => bot?.quotaWaiting === true),
-    online: onlineCount > 0,
+    state: online ? "online" : !takenOver && (bot.state === "starting" || retrying) ? "checking" : "offline",
+    botId: text(bot.id),
+    appIdSuffix: /^\d{5,}$/.test(appId) ? appId.slice(-4) : "",
+    takenOver,
+    retrying,
+    quotaWaiting,
+    nextRetryAt: retrying && Number.isSafeInteger(bot.nextRetryAt) && bot.nextRetryAt > 0 ? bot.nextRetryAt : null,
+    online,
     total: bots.length,
     onlineCount
   };
@@ -43629,8 +43800,7 @@ function safeBot(bot) {
   if (!bot || typeof bot !== "object") return null;
   return {
     id: text(bot.id),
-    name: text(bot.name),
-    appId: text(bot.appId)
+    name: text(bot.name)
   };
 }
 function safeSelection(value) {
@@ -43727,9 +43897,9 @@ async function inspectWizardStep(api, step, { verify = false, signal, sources } 
     case "qq": {
       const setup = sources && payloadOf(sources["/setup"]);
       const disk = setup?.bots?.find?.((item) => item?.id === "main" && item.appId);
-      const { bots, current } = setup?.hasCreds === false ? { bots: [] } : disk && setup.running === false ? { bots: [disk] } : await read("/account/bots");
+      const { bots, current: current2 } = setup?.hasCreds === false ? { bots: [] } : disk && setup.running === false ? { bots: [disk] } : await read("/account/bots");
       if (!Array.isArray(bots)) throw new Error("unavailable");
-      const currentId = typeof current === "string" ? current : current?.id;
+      const currentId = typeof current2 === "string" ? current2 : current2?.id;
       const bot = bots.find((item) => item?.id === "main") || bots.find((item) => currentId && item?.id === currentId) || (bots.length === 1 && !currentId ? bots[0] : null);
       const online = bot?.online === true || bot?.online == null && bot?.state === "online";
       return {
@@ -44002,14 +44172,14 @@ function createConnectionPanels(React, uiDeps = {}) {
       requestScope?.cancel?.("connections:qr-poll");
     }, [requestScope]);
     const loadRegistrations = React.useCallback(async () => {
-      const current = ++generation.current;
+      const current2 = ++generation.current;
       setOptions(null);
       let value;
       try {
         value = payloadOf(await api.get("/registrations", { key: "connections:registrations" }));
       } catch {
       }
-      if (current !== generation.current) return;
+      if (current2 !== generation.current) return;
       const ways = Array.isArray(value?.list) ? value.list.filter((item) => ["qr", "manual"].includes(item?.name)) : [];
       setMethod(ways.find((item) => item.name === value.current)?.name || ways[0]?.name || "");
       setOptions(ways);
@@ -44038,7 +44208,7 @@ function createConnectionPanels(React, uiDeps = {}) {
         return null;
       }
       writing.current = true;
-      const current = generation.current;
+      const current2 = generation.current;
       setBusy("\u6B63\u5728\u4FDD\u5B58\u51ED\u8BC1");
       setIssue(null);
       let result;
@@ -44052,9 +44222,9 @@ function createConnectionPanels(React, uiDeps = {}) {
         result = { kind: "unavailable", mayHaveCommitted: true };
       } finally {
         writing.current = false;
-        if (current === generation.current) setBusy("");
+        if (current2 === generation.current) setBusy("");
       }
-      if (current !== generation.current) return null;
+      if (current2 !== generation.current) return null;
       const outcome = outcomeOf(result);
       const saved = payloadOf(result);
       if (saved?.ok !== true) {
@@ -44074,14 +44244,14 @@ function createConnectionPanels(React, uiDeps = {}) {
       return saved;
     };
     const confirmWrite = async () => {
-      const current = generation.current;
+      const current2 = generation.current;
       setBusy("\u6B63\u5728\u6838\u5BF9\u914D\u7F6E");
       let value;
       try {
         value = payloadOf(await api.get("/setup", { key: "connections:registration:confirm" }));
       } catch {
       }
-      if (current !== generation.current) return;
+      if (current2 !== generation.current) return;
       setBusy("");
       if (!Array.isArray(value?.bots) || value.stale) {
         setIssue({ title: "\u4ECD\u65E0\u6CD5\u786E\u8BA4\u4FDD\u5B58\u7ED3\u679C", body: "\u6682\u65F6\u8BFB\u4E0D\u5230\u672C\u673A\u914D\u7F6E\u3002\u8BF7\u68C0\u67E5\u670D\u52A1\u72B6\u6001\u540E\u518D\u6838\u5BF9\u3002" });
@@ -44134,8 +44304,8 @@ function createConnectionPanels(React, uiDeps = {}) {
       setTask(null);
       setIssue(error);
     };
-    const poll = async (taskId, current, deadline, failures = 0) => {
-      if (current !== generation.current) return;
+    const poll = async (taskId, current2, deadline, failures = 0) => {
+      if (current2 !== generation.current) return;
       const expired = { title: "\u4E8C\u7EF4\u7801\u5DF2\u8FC7\u671F", body: "\u8BF7\u751F\u6210\u65B0\u4E8C\u7EF4\u7801\uFF0C\u7528\u624B\u673A QQ \u91CD\u65B0\u626B\u7801\u3002" };
       if (Date.now() >= deadline) return endScan(expired);
       let result;
@@ -44146,7 +44316,7 @@ function createConnectionPanels(React, uiDeps = {}) {
         });
       } catch {
       }
-      if (current !== generation.current) return;
+      if (current2 !== generation.current) return;
       const outcome = outcomeOf(result);
       const value = payloadOf(result);
       const status = outcome.status || value?.status;
@@ -44158,21 +44328,21 @@ function createConnectionPanels(React, uiDeps = {}) {
       if (status === "expired") return endScan(expired);
       if (outcome.kind === "unavailable" && !status && failures < 2) {
         setIssue({ title: "\u7F51\u7EDC\u6682\u65F6\u4E2D\u65AD", body: "\u6B63\u5728\u5C1D\u8BD5\u6062\u590D\u8FDE\u63A5\uFF0C\u8BF7\u4FDD\u7559\u6B64\u9875\u9762\u3002" });
-        timer.current = setTimeout(() => void poll(taskId, current, deadline, failures + 1), 3e3);
+        timer.current = setTimeout(() => void poll(taskId, current2, deadline, failures + 1), 3e3);
         return;
       }
       if (outcome.kind !== "ok" || status !== "pending") {
         return endScan({ title: "\u672A\u80FD\u786E\u8BA4\u626B\u7801\u7ED3\u679C", body: "\u8BF7\u68C0\u67E5\u7F51\u7EDC\u548C Roost \u670D\u52A1\uFF0C\u7136\u540E\u91CD\u65B0\u751F\u6210\u4E8C\u7EF4\u7801\u3002" });
       }
       setIssue(null);
-      timer.current = setTimeout(() => void poll(taskId, current, deadline), 1600);
+      timer.current = setTimeout(() => void poll(taskId, current2, deadline), 1600);
     };
     const startQr = async () => {
       if (generating.current || busy || writing.current || dirty || uncertain.current) return;
       generating.current = true;
       endScan();
-      const current = generation.current;
-      const cancelled2 = () => current !== generation.current;
+      const current2 = generation.current;
+      const cancelled2 = () => current2 !== generation.current;
       try {
         if (service && needsStart) {
           setBusy("\u6B63\u5728\u542F\u52A8 Roost");
@@ -44200,7 +44370,7 @@ function createConnectionPanels(React, uiDeps = {}) {
         if (!taskId || !qrSvg && !qrUrl) throw new Error("Missing QR");
         setTask({ qrSvg, qrUrl });
         const deadline = Date.now() + 10 * 60 * 1e3;
-        timer.current = setTimeout(() => void poll(taskId, current, deadline), 900);
+        timer.current = setTimeout(() => void poll(taskId, current2, deadline), 900);
       } catch {
         if (!cancelled2()) setIssue({
           title: "\u672A\u80FD\u751F\u6210\u4E8C\u7EF4\u7801",
@@ -44680,10 +44850,10 @@ function createConnectionPanels(React, uiDeps = {}) {
     const [state, setState] = React.useState({ status: "loading", value: null, error: "", checkedAt: 0 });
     const generation = React.useRef(0);
     const load = React.useCallback(async () => {
-      const current = ++generation.current;
+      const current2 = ++generation.current;
       try {
         const result = await readAccountBots({ api, requestScope });
-        if (current !== generation.current) return;
+        if (current2 !== generation.current) return;
         const value = payloadOf(result);
         if (outcomeOf(result).kind === "ok") {
           setState({ status: "ready", value, error: "", checkedAt: Date.now() });
@@ -44696,7 +44866,7 @@ function createConnectionPanels(React, uiDeps = {}) {
           }));
         }
       } catch (error) {
-        if (current !== generation.current) return;
+        if (current2 !== generation.current) return;
         setState((previous) => ({
           status: previous.value ? "stale" : "error",
           value: previous.value,
@@ -44995,9 +45165,9 @@ function createModelPanel(React, uiDeps = {}) {
       const capture = requestScope?.capture?.("models:selection", { timeoutMs: 31e3 });
       setLoadBusy(true);
       try {
-        if (!readbackOnly) setCatalog((current) => ({ ...current, status: "loading" }));
-        setModelRead((current) => ({
-          ...current,
+        if (!readbackOnly) setCatalog((current2) => ({ ...current2, status: "loading" }));
+        setModelRead((current2) => ({
+          ...current2,
           status: "loading",
           tone: "info",
           title: "",
@@ -45046,9 +45216,9 @@ function createModelPanel(React, uiDeps = {}) {
               message: "\u8BFB\u53D6\u6A21\u578B\u8BBE\u7F6E\u8D85\u65F6\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6\u540E\u91CD\u8BD5\u3002",
               checkedAt: Date.now()
             });
-            if (!readbackOnly) setCatalog((current) => ({
-              ...current,
-              status: current.list.length ? "stale" : "error",
+            if (!readbackOnly) setCatalog((current2) => ({
+              ...current2,
+              status: current2.list.length ? "stale" : "error",
               error: "\u8BFB\u53D6\u6A21\u578B\u76EE\u5F55\u8D85\u65F6\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6\u3002"
             }));
           }
@@ -45083,10 +45253,10 @@ function createModelPanel(React, uiDeps = {}) {
             setTestState(null);
           }
           setInfo(getValue);
-          setSelectionValue((current) => defaultSelection !== void 0 ? keyOf(defaultSelection) : preserve.hasInfo && preserve.defaultDirty ? current : keyOf(getValue.defaultSel));
-          setEffortValue((current) => defaultSelection !== void 0 ? String(defaultSelection?.reasoningEffort || "") : preserve.hasInfo && preserve.defaultDirty ? current : String(getValue.defaultSel?.reasoningEffort || ""));
-          setGlobalEffortValue((current) => preserve.hasInfo && preserve.globalEffortDirty ? current : String(getValue.effort || ""));
-          setKindValue((current) => preserve.hasInfo && preserve.kindDirty ? current : keyOf(getValue.byKindAll?.[kindScope]));
+          setSelectionValue((current2) => defaultSelection !== void 0 ? keyOf(defaultSelection) : preserve.hasInfo && preserve.defaultDirty ? current2 : keyOf(getValue.defaultSel));
+          setEffortValue((current2) => defaultSelection !== void 0 ? String(defaultSelection?.reasoningEffort || "") : preserve.hasInfo && preserve.defaultDirty ? current2 : String(getValue.defaultSel?.reasoningEffort || ""));
+          setGlobalEffortValue((current2) => preserve.hasInfo && preserve.globalEffortDirty ? current2 : String(getValue.effort || ""));
+          setKindValue((current2) => preserve.hasInfo && preserve.kindDirty ? current2 : keyOf(getValue.byKindAll?.[kindScope]));
         }
         if (getOk && getRevision) {
           if (refresh) {
@@ -45128,9 +45298,9 @@ function createModelPanel(React, uiDeps = {}) {
             checkedAt: Number(listValue.at) || Date.now()
           });
         } else if (!readbackOnly) {
-          setCatalog((current) => ({
-            ...current,
-            status: current.list.length ? "stale" : "error",
+          setCatalog((current2) => ({
+            ...current2,
+            status: current2.list.length ? "stale" : "error",
             error: messageOf(listResult, "\u8BFB\u4E0D\u5230\u6A21\u578B\u6E05\u5355\uFF1B\u53EF\u7EE7\u7EED\u624B\u586B\u6216\u6253\u5F00 DSH \u6A21\u578B\u8BBE\u7F6E")
           }));
         }
@@ -45222,7 +45392,7 @@ function createModelPanel(React, uiDeps = {}) {
       testRequestGeneration.current += 1;
       setTestState(null);
       setTestingFingerprint("");
-      setBusy((current) => current === "test" ? "" : current);
+      setBusy((current2) => current2 === "test" ? "" : current2);
     }, [selectionValue, effortValue, catalog.checkedAt]);
     React.useEffect(() => {
       onTestingChange?.(busy === "test");
@@ -45365,8 +45535,8 @@ function createModelPanel(React, uiDeps = {}) {
         const message = saveProblemRef.current || revisionUnavailableMessage;
         const rowKey = keyOf(rowTarget);
         if (row && rowKey) {
-          setDefaultRowStates((current) => ({
-            ...current,
+          setDefaultRowStates((current2) => ({
+            ...current2,
             [rowKey]: {
               phase: "error",
               tone: "bad",
@@ -45405,8 +45575,8 @@ function createModelPanel(React, uiDeps = {}) {
         setPendingDefaultRow(null);
         setBusy(`default-row:${rowKey}`);
         setError("");
-        setDefaultRowStates((current) => ({
-          ...current,
+        setDefaultRowStates((current2) => ({
+          ...current2,
           [rowKey]: {
             phase: "saving",
             tone: "info",
@@ -45437,8 +45607,8 @@ function createModelPanel(React, uiDeps = {}) {
             const message = `${messageOf(result2, "\u6A21\u578B\u8BBE\u7F6E\u5DF2\u5728\u522B\u5904\u66F4\u65B0")}\u3002\u8FD9\u4E2A\u6A21\u578B\u6CA1\u6709\u8BBE\u4E3A\u9ED8\u8BA4\uFF1B\u5DF2\u6709\u8349\u7A3F\u4ECD\u4FDD\u7559\u3002\u8BF7\u5148\u91CD\u65B0\u8BFB\u53D6\uFF0C\u518D\u786E\u8BA4\u4FDD\u5B58\u3002`;
             setSaveState({ tone: "bad", label: "\u9ED8\u8BA4\u6A21\u578B\u4FDD\u5B58\u51B2\u7A81" });
             setError(message);
-            setDefaultRowStates((current) => ({
-              ...current,
+            setDefaultRowStates((current2) => ({
+              ...current2,
               [rowKey]: {
                 phase: "error",
                 tone: "bad",
@@ -45458,8 +45628,8 @@ function createModelPanel(React, uiDeps = {}) {
               label: uncertain ? "\u9ED8\u8BA4\u6A21\u578B\u4FDD\u5B58\u7ED3\u679C\u5F85\u786E\u8BA4" : "\u9ED8\u8BA4\u6A21\u578B\u4FDD\u5B58\u5931\u8D25"
             });
             setError(message);
-            setDefaultRowStates((current) => ({
-              ...current,
+            setDefaultRowStates((current2) => ({
+              ...current2,
               [rowKey]: {
                 phase: "error",
                 tone: uncertain ? "stale" : "bad",
@@ -45472,8 +45642,8 @@ function createModelPanel(React, uiDeps = {}) {
             return null;
           }
           setSaveState({ tone: "info", label: "\u4FDD\u5B58\u8BF7\u6C42\u5DF2\u63D0\u4EA4\uFF0C\u6B63\u5728\u8BFB\u56DE" });
-          setDefaultRowStates((current) => ({
-            ...current,
+          setDefaultRowStates((current2) => ({
+            ...current2,
             [rowKey]: {
               phase: "saving",
               tone: "info",
@@ -45510,8 +45680,8 @@ function createModelPanel(React, uiDeps = {}) {
               label: readbackComplete ? "\u5199\u5165\u5DF2\u63D0\u4EA4\uFF0C\u5F53\u524D\u9ED8\u8BA4\u5DF2\u53D8\u66F4" : "\u5199\u5165\u5DF2\u63D0\u4EA4\uFF0C\u8BFB\u56DE\u5F85\u786E\u8BA4"
             });
           }
-          setDefaultRowStates((current) => ({
-            ...current,
+          setDefaultRowStates((current2) => ({
+            ...current2,
             [rowKey]: {
               phase: readbackMatched ? "saved" : "uncertain",
               tone: readbackMatched ? "good" : "stale",
@@ -45529,8 +45699,8 @@ function createModelPanel(React, uiDeps = {}) {
           const message = String(saveError?.message || saveError);
           setSaveState({ tone: "bad", label: "\u9ED8\u8BA4\u6A21\u578B\u4FDD\u5B58\u5931\u8D25" });
           setError(message);
-          setDefaultRowStates((current) => ({
-            ...current,
+          setDefaultRowStates((current2) => ({
+            ...current2,
             [rowKey]: {
               phase: "error",
               tone: "bad",
@@ -45545,7 +45715,7 @@ function createModelPanel(React, uiDeps = {}) {
           capture?.complete?.();
           if (defaultRowOwnerRef.current?.generation === generation) {
             defaultRowOwnerRef.current = null;
-            setBusy((current) => current === `default-row:${rowKey}` ? "" : current);
+            setBusy((current2) => current2 === `default-row:${rowKey}` ? "" : current2);
           }
         }
       }
@@ -45730,7 +45900,7 @@ function createModelPanel(React, uiDeps = {}) {
         }, target.provider));
       } finally {
         if (isCurrentModelTestOwner(requestOwner, testRequestGeneration.current)) {
-          setBusy((current) => current === "test" ? "" : current);
+          setBusy((current2) => current2 === "test" ? "" : current2);
           setTestingFingerprint("");
         }
       }
@@ -45796,8 +45966,8 @@ function createModelPanel(React, uiDeps = {}) {
           target,
           draftTarget: keyOf(draftSelection)
         });
-        setDefaultRowStates((current) => ({
-          ...current,
+        setDefaultRowStates((current2) => ({
+          ...current2,
           [rowKey]: {
             phase: "pending",
             tone: "warn",
@@ -45819,8 +45989,8 @@ function createModelPanel(React, uiDeps = {}) {
       const pending = pendingDefaultRow;
       setPendingDefaultRow(null);
       if (!pending) return;
-      setDefaultRowStates((current) => {
-        const next = { ...current };
+      setDefaultRowStates((current2) => {
+        const next = { ...current2 };
         delete next[pending.key];
         return next;
       });
@@ -46151,6 +46321,7 @@ function createModelPanel(React, uiDeps = {}) {
               variant: "primary",
               busy: busy === "default",
               disabled: modelWritesBlocked || Boolean(busy) || Boolean(currentSelection && draftIssue) || !defaultDirty || Boolean(rowDefaultBusyKey) || Boolean(pendingDefaultRow),
+              "data-testid": "roost-model-save",
               onClick: () => saveDefault()
             }, defaultDirty ? "\u4FDD\u5B58\u9ED8\u8BA4\u6A21\u578B\u4E0E\u601D\u8003\u5F3A\u5EA6" : "\u9ED8\u8BA4\u9009\u62E9\u672A\u4FEE\u6539") : null,
             !compact ? h(Button, {
@@ -46382,8 +46553,8 @@ function createModelPanel(React, uiDeps = {}) {
                   disabled: defaultEditDisabled,
                   maxLength: 128,
                   spellCheck: false,
-                  onChange: (event) => setManualTarget((current) => ({
-                    ...current,
+                  onChange: (event) => setManualTarget((current2) => ({
+                    ...current2,
                     provider: event.target.value
                   }))
                 })
@@ -46400,8 +46571,8 @@ function createModelPanel(React, uiDeps = {}) {
                   disabled: defaultEditDisabled,
                   maxLength: 256,
                   spellCheck: false,
-                  onChange: (event) => setManualTarget((current) => ({
-                    ...current,
+                  onChange: (event) => setManualTarget((current2) => ({
+                    ...current2,
                     model: event.target.value
                   }))
                 })
@@ -46551,6 +46722,39 @@ function createModelPanel(React, uiDeps = {}) {
 }
 
 // client/src/product/qq-reconnect.js
+function createRetryCountdown(React) {
+  return function RetryCountdown({ nextRetryAt }) {
+    const [now, setNow] = React.useState(() => Date.now());
+    const valid = Number.isSafeInteger(nextRetryAt) && nextRetryAt > 0 && nextRetryAt <= 864e13;
+    React.useEffect(() => {
+      if (!valid) return;
+      let timer;
+      const tick = () => {
+        window.clearTimeout(timer);
+        if (document.hidden) return;
+        const current2 = Date.now();
+        setNow(current2);
+        if (current2 < nextRetryAt) timer = window.setTimeout(tick, Math.min(1e3, nextRetryAt - current2));
+      };
+      document.addEventListener("visibilitychange", tick);
+      tick();
+      return () => {
+        window.clearTimeout(timer);
+        document.removeEventListener("visibilitychange", tick);
+      };
+    }, [nextRetryAt, valid]);
+    if (!valid) return null;
+    const remaining = Math.ceil((nextRetryAt - now) / 1e3);
+    const minutes = Math.floor(remaining / 60);
+    const duration = minutes > 0 ? `${minutes} \u5206 ${remaining % 60} \u79D2` : `${remaining} \u79D2`;
+    const time = new Date(nextRetryAt).toLocaleTimeString("zh-CN", { hour12: false });
+    return React.createElement(
+      "span",
+      { role: "timer", "data-testid": "qq-retry-countdown" },
+      remaining > 0 ? `${duration}\u540E\u81EA\u52A8\u91CD\u8BD5\uFF08${time}\uFF09` : "\u6B63\u5728\u91CD\u8FDE\uFF0C\u7B49\u5F85\u786E\u8BA4"
+    );
+  };
+}
 function createReconnectButton(React, Button) {
   const h = React.createElement;
   return function ReconnectButton({ api, refresh, retrying = false }) {
@@ -46585,6 +46789,7 @@ function createReconnectButton(React, Button) {
         variant: "primary",
         busy,
         onClick: connect,
+        "data-testid": "qq-reconnect",
         title: "\u5728\u672C\u673A\u63A5\u6536 QQ \u6D88\u606F\uFF0C\u5176\u4ED6\u8BBE\u5907\u4F1A\u4E0B\u7EBF"
       }, busy ? "\u8FDE\u63A5\u4E2D" : retrying ? "\u7ACB\u5373\u91CD\u8FDE" : "\u91CD\u65B0\u8FDE\u63A5"),
       error && h("span", { role: "alert", className: "rpp-note" }, error)
@@ -46665,7 +46870,7 @@ function ReleaseNoticeFactory(React, ui = {}) {
       full && h(
         "div",
         { className: "rpp-row" },
-        h(Button, { disabled: busy, onClick: () => run("check") }, "\u68C0\u67E5\u65B0\u7248"),
+        h(Button, { "data-testid": "roost-check-update", disabled: busy, onClick: () => run("check") }, "\u68C0\u67E5\u65B0\u7248"),
         info && h("label", null, h("input", {
           type: "checkbox",
           checked: info.automatic,
@@ -46837,9 +47042,9 @@ function normalizeWizardProgress(value, now = Date.now()) {
   };
 }
 function updateWizardProgress(progress, stepId, action, details = {}, now = Date.now()) {
-  const current = normalizeWizardProgress(progress, now);
-  if (!STEP_IDS.has(stepId)) return current;
-  const steps = { ...current.steps };
+  const current2 = normalizeWizardProgress(progress, now);
+  if (!STEP_IDS.has(stepId)) return current2;
+  const steps = { ...current2.steps };
   const previous = steps[stepId] || {
     status: "pending",
     checkedAt: 0,
@@ -46894,15 +47099,15 @@ function updateWizardProgress(progress, stepId, action, details = {}, now = Date
   const completed = WIZARD_STEPS.every((step) => steps[step.id]?.saved === true && steps[step.id].check?.status !== "failed");
   const skipped = WIZARD_STEPS.some((step) => steps[step.id]?.skipped === true);
   const checkedAt = Math.max(
-    Number(current.checkedAt) || 0,
+    Number(current2.checkedAt) || 0,
     ...WIZARD_STEPS.map((step) => Math.max(
       Number(steps[step.id]?.checkedAt) || 0,
       Number(steps[step.id]?.check?.checkedAt) || 0
     ))
   );
   return {
-    ...current,
-    currentStep: STEP_IDS.has(String(details.currentStep)) ? details.currentStep : current.currentStep,
+    ...current2,
+    currentStep: STEP_IDS.has(String(details.currentStep)) ? details.currentStep : current2.currentStep,
     steps,
     completed,
     skipped,
@@ -47084,6 +47289,7 @@ function createHomePages(React, uiDeps = {}) {
   } = ui;
   const h = React.createElement;
   const ReconnectButton = createReconnectButton(React, Button);
+  const RetryCountdown = createRetryCountdown(React);
   const ReleaseNotice = ReleaseNoticeFactory(React, ui);
   const connections = createConnectionPanels(React, ui);
   const models = createModelPanel(React, ui);
@@ -47143,7 +47349,7 @@ function createHomePages(React, uiDeps = {}) {
     const chatGeneration = React.useRef(0);
     const chatPending = React.useRef(false);
     const readStatus = React.useCallback(async () => {
-      const current = ++generation.current;
+      const current2 = ++generation.current;
       scan.current?.abort();
       const controller = new AbortController();
       scan.current = controller;
@@ -47160,7 +47366,7 @@ function createHomePages(React, uiDeps = {}) {
         const value2 = await services.desktopStatus.read({ key: "home:desktop-status", signal: controller.signal }, (input) => {
           sources = input;
         });
-        if (current !== generation.current) return;
+        if (current2 !== generation.current) return;
         setSnapshot({
           status: "ready",
           value: value2,
@@ -47187,7 +47393,7 @@ function createHomePages(React, uiDeps = {}) {
           }
         }
       } catch (error) {
-        if (current !== generation.current) return;
+        if (current2 !== generation.current) return;
         setSnapshot((previous) => ({
           status: previous.value ? "stale" : "error",
           value: previous.value && {
@@ -47209,7 +47415,7 @@ function createHomePages(React, uiDeps = {}) {
     const readRecentChats = React.useCallback(async (background = false, signal) => {
       if (background === true && chatPending.current) return;
       chatPending.current = true;
-      const current = ++chatGeneration.current;
+      const current2 = ++chatGeneration.current;
       if (background !== true) setRecentChats((previous) => ({
         ...previous,
         status: previous.value.length ? "stale-loading" : "loading",
@@ -47225,7 +47431,7 @@ function createHomePages(React, uiDeps = {}) {
           scope: route?.scope,
           signal
         });
-        if (current !== chatGeneration.current || signal?.aborted) return;
+        if (current2 !== chatGeneration.current || signal?.aborted) return;
         const value2 = payloadOf(result);
         const outcome = outcomeOf(result);
         if (outcome.kind !== "ok") {
@@ -47243,14 +47449,14 @@ function createHomePages(React, uiDeps = {}) {
           error: ""
         });
       } catch (error) {
-        if (current !== chatGeneration.current || signal?.aborted) return;
+        if (current2 !== chatGeneration.current || signal?.aborted) return;
         setRecentChats((previous) => ({
           ...previous,
           status: previous.value.length ? "stale" : "error",
           error: String(error?.message || error)
         }));
       } finally {
-        if (current === chatGeneration.current) chatPending.current = false;
+        if (current2 === chatGeneration.current) chatPending.current = false;
       }
     }, [route?.scope, services]);
     React.useEffect(() => {
@@ -47311,8 +47517,8 @@ function createHomePages(React, uiDeps = {}) {
           read("/account/bots", "qq", signal)
         ]);
         if (closed || signal.aborted || seq !== generation.current) return;
-        const { qq: qq2, directLink, service } = shapeDesktopStatus({ status, setup, qqHealth, previous });
-        const next = { ...previous, qq: qq2, directLink, service };
+        const { qq: qq2, directLink, service, reception: reception2 } = shapeDesktopStatus({ status, setup, qqHealth, previous });
+        const next = { ...previous, qq: qq2, directLink, service, reception: reception2 };
         setSnapshot((prev) => prev.status === "ready" ? { ...prev, value: next } : prev);
         if (foreground || Date.now() - lastChats >= 15e3 || directLink.lastAt > (previous?.directLink?.lastAt || 0)) {
           lastChats = Date.now();
@@ -47348,6 +47554,20 @@ function createHomePages(React, uiDeps = {}) {
       };
     }, [services, readStatus, readRecentChats, snapshot.status]);
     const qq = value?.qq;
+    const reception = snapshot.status === "ready" ? value?.reception ?? receptionStatus(value || {}) : { state: snapshot.status === "stale" ? "stale" : "unknown", ready: false };
+    const receptionLabel = {
+      ready: "\u53EF\u4EE5\u63A5\u6536\u6D88\u606F",
+      stopped: "\u670D\u52A1\u5DF2\u505C\uFF0C\u70B9\u300C\u91CD\u65B0\u8FDE\u63A5\u300D\u63A5\u6536\u6D88\u606F",
+      unconfigured: "\u8BF7\u5148\u6DFB\u52A0\u8D26\u53F7",
+      takenOver: "\u53EF\u5728\u672C\u673A\u63A5\u56DE",
+      connecting: "\u7B49\u5F85\u8FDE\u63A5",
+      offline: "\u7B49\u5F85\u8FDE\u63A5",
+      retrying: "\u81EA\u52A8\u91CD\u8FDE\u4E2D",
+      quotaWaiting: "\u7B49\u5F85\u989D\u5EA6\u6062\u590D",
+      subscriptionPending: "\u8BA2\u9605\u5F85\u786E\u8BA4",
+      disconnected: "\u7B49\u5F85\u76F4\u8FDE\u63A5\u901A"
+    }[reception.state] || "\u5F85\u786E\u8BA4";
+    const botLabel = [qq?.botId, qq?.appIdSuffix && `\u5C3E\u53F7 ${qq.appIdSuffix}`].filter(Boolean).join(" \xB7 ");
     const reconnect = qq?.configured && !qq.quotaWaiting && (qq.stale || !qq.online) && (qq.state !== "checking" || qq.retrying);
     const owners = value?.qq?.owners;
     React.useEffect(() => {
@@ -47407,7 +47627,7 @@ function createHomePages(React, uiDeps = {}) {
         ))
       ),
       showOwnerTip && h(
-        "aside",
+        "div",
         { className: "rpp-owner-reminder rpp-row-between", role: "status" },
         h("div", null, h("strong", null, "\u5C1A\u672A\u7ED1\u5B9A\u4E3B\u4EBA"), h("span", null, "\u7A0D\u540E\u53EF\u5728\u300C\u8FDE\u63A5 \u2192 \u76F4\u8FDE\u4E0E\u4E3B\u4EBA\u300D\u4E2D\u8BBE\u7F6E\u3002")),
         h(
@@ -47424,7 +47644,7 @@ function createHomePages(React, uiDeps = {}) {
       ) : null,
       h(
         "div",
-        { className: "rpp-dashboard-layout" },
+        { className: "rpp-dashboard-layout", "data-testid": "home-dashboard" },
         h(
           Section,
           {
@@ -47487,9 +47707,15 @@ function createHomePages(React, uiDeps = {}) {
               },
               h(KeyValue, {
                 rows: [
-                  ["\u673A\u5668\u4EBA", qq?.bots == null ? "\u2014" : `${qq.bots} \u4E2A`],
+                  ["\u673A\u5668\u4EBA", botLabel || (qq?.bots == null ? "\u2014" : `${qq.bots} \u4E2A`)],
+                  ...value?.service?.roostPort ? [["\u670D\u52A1\u7AEF\u53E3", value.service.roostPort]] : [],
                   ["\u4E3B\u4EBA", qq?.owners == null ? "\u2014" : qq.owners > 0 ? `${qq.owners} \u4EBA` : "\u672A\u7ED1\u5B9A"],
-                  ["\u6D88\u606F", !qq || qq.stale || qq.state === "unknown" || value?.service?.stale || snapshot.status !== "ready" ? "\u5F85\u786E\u8BA4" : qq.takenOver ? "\u53EF\u5728\u672C\u673A\u63A5\u56DE" : !qq.configured ? "\u8BF7\u5148\u6DFB\u52A0\u8D26\u53F7" : value?.service?.running === false ? "\u670D\u52A1\u5DF2\u505C\uFF0C\u70B9\u300C\u91CD\u65B0\u8FDE\u63A5\u300D\u63A5\u6536\u6D88\u606F" : !qq.online ? "\u7B49\u5F85\u8FDE\u63A5" : subscriptionUnknown ? "\u8BA2\u9605\u5F85\u786E\u8BA4" : value?.service?.running && value?.directLink?.connected ? "\u53EF\u4EE5\u63A5\u6536\u6D88\u606F" : "\u7B49\u5F85\u76F4\u8FDE\u63A5\u901A"]
+                  ["\u6D88\u606F", h("span", {
+                    "data-testid": "qq-reception",
+                    "data-reception-state": reception.state,
+                    "data-reception-ready": String(reception.ready)
+                  }, receptionLabel)],
+                  ...["retrying", "quotaWaiting"].includes(reception.state) && qq?.nextRetryAt ? [["\u4E0B\u6B21\u91CD\u8BD5", h(RetryCountdown, { nextRetryAt: qq.nextRetryAt })]] : []
                 ]
               })
             ),
@@ -47690,7 +47916,7 @@ function createHomePages(React, uiDeps = {}) {
     }, [notifyReady]);
     const service = React.useMemo(() => createQqService(api, "wizard:qq-gate"), [api]);
     const runGate = React.useCallback(async () => {
-      const current = ++generation.current;
+      const current2 = ++generation.current;
       const missingService = () => setState({
         phase: "failed",
         tone: "bad",
@@ -47706,7 +47932,7 @@ function createHomePages(React, uiDeps = {}) {
       });
       try {
         const initial = await service.read();
-        if (current !== generation.current || initial.kind === "cancelled") return;
+        if (current2 !== generation.current || initial.kind === "cancelled") return;
         if (initial.kind === "running") {
           notifyReady(true);
           setState({
@@ -47732,8 +47958,8 @@ function createHomePages(React, uiDeps = {}) {
           title: "\u6B63\u5728\u81EA\u52A8\u542F\u52A8 Roost",
           message: "\u670D\u52A1\u5C31\u7EEA\u540E\u4F1A\u81EA\u52A8\u68C0\u67E5 QQ \u8D26\u53F7\u3002"
         });
-        const { started, readback } = await service.startAndCheck(() => current !== generation.current);
-        if (current !== generation.current || readback.kind === "cancelled") return;
+        const { started, readback } = await service.startAndCheck(() => current2 !== generation.current);
+        if (current2 !== generation.current || readback.kind === "cancelled") return;
         if (readback.kind === "uninstalled") return missingService();
         if (readback.kind === "running") {
           notifyReady(true);
@@ -47760,7 +47986,7 @@ function createHomePages(React, uiDeps = {}) {
           ].filter(Boolean).join("\u3002")
         });
       } catch (error) {
-        if (current !== generation.current) return;
+        if (current2 !== generation.current) return;
         setState({
           phase: "failed",
           tone: "bad",
@@ -48308,6 +48534,7 @@ function createConnectionView(React, uiDeps = {}) {
   } = ui;
   const h = React.createElement;
   const ReconnectButton = createReconnectButton(React, Button);
+  const RetryCountdown = createRetryCountdown(React);
   const panels = createConnectionPanels(React, ui);
   function LifecycleControls({ services }) {
     const [snapshot, setSnapshot] = React.useState({ value: null, status: "loading", checkedAt: 0, error: "" });
@@ -48316,11 +48543,11 @@ function createConnectionView(React, uiDeps = {}) {
     const generation = React.useRef(0);
     const changing = React.useRef(false);
     const load = React.useCallback(async () => {
-      const current = ++generation.current;
+      const current2 = ++generation.current;
       setSnapshot((previous) => ({ ...previous, status: "loading" }));
       try {
         const value = await services?.desktopStatus?.read({ key: "connections:lifecycle-status" });
-        if (current !== generation.current) return;
+        if (current2 !== generation.current) return;
         setSnapshot({
           value,
           status: "ready",
@@ -48328,7 +48555,7 @@ function createConnectionView(React, uiDeps = {}) {
           error: ""
         });
       } catch (error) {
-        if (current !== generation.current) return;
+        if (current2 !== generation.current) return;
         setSnapshot((previous) => ({
           value: previous.value,
           status: previous.value ? "stale" : "error",
@@ -48438,13 +48665,13 @@ function createConnectionView(React, uiDeps = {}) {
     const [view, setView] = React.useState({ phase: "reading" });
     const generation = React.useRef(0);
     const accountKey = "connections:registration:account";
-    const inspect = React.useCallback(async ({ savedId: savedId2 = "", start = false, restartMissing = false } = {}) => {
-      const current = ++generation.current;
-      const cancelled2 = () => current !== generation.current;
+    const inspect = React.useCallback(async ({ savedId: savedId2 = "", start = false, restartMissing = false, silent = false } = {}) => {
+      const current2 = ++generation.current;
+      const cancelled2 = () => current2 !== generation.current;
       const show = (phase2, extra) => {
         if (!cancelled2()) setView({ phase: phase2, savedId: savedId2, ...extra });
       };
-      show(savedId2 ? "checking" : "reading");
+      if (!silent) show(savedId2 ? "checking" : "reading");
       let state = await service.read();
       if (cancelled2()) return;
       if (state.kind === "stopped" && start) {
@@ -48461,9 +48688,9 @@ function createConnectionView(React, uiDeps = {}) {
       if (!expected) return show("form", { stopped });
       if (stopped) return show(start ? "startFailed" : "stopped");
       if (restartMissing) return show("restart");
-      show("checking");
+      if (!silent) show("checking");
       let result = "unavailable";
-      const attempts = savedId2 || start ? 5 : 1;
+      const attempts = !silent && (savedId2 || start) ? 5 : 1;
       for (let attempt = 0; attempt < attempts; attempt++) {
         if (attempt) await new Promise((resolve) => setTimeout(resolve, 1200));
         if (cancelled2()) return;
@@ -48482,9 +48709,14 @@ function createConnectionView(React, uiDeps = {}) {
           result = "mismatch";
           continue;
         }
-        if (bot.online === true || bot.online == null && bot.state === "online") return show("online");
-        result = bot.takenOver ? "takenOver" : bot.quotaWaiting ? "quotaWaiting" : "offline";
-        if (result !== "offline") break;
+        const instance = { suffix: /^\d{5,}$/.test(expected) ? expected.slice(-4) : "", port: state.value.port };
+        if (bot.online === true || bot.online == null && bot.state === "online") return show("online", instance);
+        if (bot.takenOver) return show("takenOver", instance);
+        if (bot.quotaWaiting || bot.retrying) return show(
+          bot.quotaWaiting ? "quotaWaiting" : "retrying",
+          { ...instance, nextRetryAt: bot.nextRetryAt }
+        );
+        if (attempt === attempts - 1) return show(bot.state === "starting" ? "connecting" : "offline", instance);
       }
       show(result);
     }, [api, service]);
@@ -48497,6 +48729,23 @@ function createConnectionView(React, uiDeps = {}) {
       };
     }, [inspect, service, requestScope]);
     const { phase, savedId } = view;
+    React.useEffect(() => {
+      if (!["retrying", "quotaWaiting", "connecting"].includes(phase)) return;
+      let timer;
+      const schedule = () => {
+        window.clearTimeout(timer);
+        if (document.hidden) return;
+        const left = Number.isSafeInteger(view.nextRetryAt) ? view.nextRetryAt - Date.now() : 0;
+        const delay = left > 0 ? Math.min(left + 500, 3e4) : 4e3;
+        timer = window.setTimeout(() => inspect({ savedId, silent: true }), delay);
+      };
+      schedule();
+      document.addEventListener("visibilitychange", schedule);
+      return () => {
+        window.clearTimeout(timer);
+        document.removeEventListener("visibilitychange", schedule);
+      };
+    }, [phase, view, savedId, inspect]);
     if (phase === "form") {
       return h(panels.RegistrationFlow, {
         api,
@@ -48525,13 +48774,15 @@ function createConnectionView(React, uiDeps = {}) {
       restart: ["\u9700\u8981\u91CD\u542F Roost", "\u65B0\u51ED\u8BC1\u53EF\u80FD\u5C1A\u672A\u751F\u6548\u3002\u8BF7\u524D\u5F80\u670D\u52A1\u7BA1\u7406\uFF0C\u505C\u6B62\u518D\u542F\u52A8 Roost \u540E\u8FD4\u56DE\u8FD9\u91CC\u3002"],
       mismatch: ["\u670D\u52A1\u5C1A\u672A\u52A0\u8F7D\u5F53\u524D\u673A\u5668\u4EBA", "\u8BF7\u5728\u670D\u52A1\u7BA1\u7406\u4E2D\u91CD\u542F Roost\uFF0C\u518D\u68C0\u67E5\u8D26\u53F7\u72B6\u6001\u3002"],
       offline: ["\u673A\u5668\u4EBA\u6682\u672A\u5728\u7EBF", "\u8FDE\u63A5 QQ \u53EF\u80FD\u9700\u8981\u4E00\u70B9\u65F6\u95F4\u3002\u7A0D\u540E\u91CD\u65B0\u68C0\u67E5\uFF0C\u82E5\u4ECD\u79BB\u7EBF\uFF0C\u8BF7\u6838\u5BF9\u7F51\u7EDC\u548C\u673A\u5668\u4EBA\u51ED\u8BC1\u3002"],
+      connecting: ["\u6B63\u5728\u8FDE\u63A5 QQ", "\u8FDE\u63A5\u540E\u4F1A\u81EA\u52A8\u66F4\u65B0\u5728\u7EBF\u72B6\u6001\u3002"],
+      retrying: ["\u81EA\u52A8\u91CD\u8FDE\u4E2D", "\u7F51\u7EDC\u6062\u590D\u540E\u4F1A\u81EA\u52A8\u8FDE\u63A5\uFF0C\u4E5F\u53EF\u7ACB\u5373\u91CD\u8BD5\u3002"],
       takenOver: ["\u5176\u4ED6\u8BBE\u5907\u5DF2\u63A5\u7BA1", "\u70B9\u51FB\u201C\u91CD\u65B0\u8FDE\u63A5\u201D\u5373\u53EF\u5728\u672C\u673A\u63A5\u6536\u6D88\u606F\uFF0C\u53E6\u4E00\u53F0\u8BBE\u5907\u4F1A\u4E0B\u7EBF\u3002"],
-      quotaWaiting: ["\u4ECA\u65E5\u8FDE\u63A5\u6B21\u6570\u5DF2\u7528\u5B8C", "QQ \u6062\u590D\u8FDE\u63A5\u989D\u5EA6\u540E\u4F1A\u81EA\u52A8\u91CD\u8BD5\u3002"],
+      quotaWaiting: ["\u8FDE\u63A5\u6B21\u6570\u5DF2\u7528\u5B8C", "QQ \u6062\u590D\u8FDE\u63A5\u989D\u5EA6\u540E\u4F1A\u81EA\u52A8\u91CD\u8BD5\u3002"],
       online: ["QQ \u673A\u5668\u4EBA\u5DF2\u5728\u7EBF", "\u53EF\u4EE5\u7EE7\u7EED\u914D\u7F6E\u76F4\u8FDE\uFF0C\u4E3B\u4EBA\u53EF\u7A0D\u540E\u7ED1\u5B9A\u3002\u8BF7\u5728 QQ \u91CC\u53D1\u9001\u4E00\u6761\u6D88\u606F\u9A8C\u8BC1\u5B9E\u9645\u6536\u53D1\u3002"]
     }[phase];
     const pending = ["reading", "starting", "checking"].includes(phase);
     const online = phase === "online";
-    const canChange = online || ["offline", "takenOver", "quotaWaiting", "stopped", "mismatch"].includes(phase);
+    const canChange = online || ["offline", "retrying", "takenOver", "quotaWaiting", "stopped", "mismatch"].includes(phase);
     return h(
       "div",
       { className: "rpp-surface rpp-card rpp-stack" },
@@ -48544,14 +48795,22 @@ function createConnectionView(React, uiDeps = {}) {
           h("strong", null, pending && h("span", { className: "rpp-spinner" }), title),
           (savedId || online || phase === "offline") && h(Status, { tone: "good" }, "\u51ED\u8BC1\u5DF2\u4FDD\u5B58")
         ),
-        h("div", { className: "rpp-registration-copy" }, detail)
+        h("div", { className: "rpp-registration-copy" }, detail),
+        view.suffix && h(
+          "span",
+          { className: "rpp-note", "data-testid": "qq-instance" },
+          `main \xB7 \u5C3E\u53F7 ${view.suffix}`,
+          view.port ? ` \xB7 \u670D\u52A1\u7AEF\u53E3 ${view.port}` : ""
+        )
       ),
+      Boolean(view.nextRetryAt) && h(RetryCountdown, { nextRetryAt: view.nextRetryAt }),
       !pending && h(
         "div",
         { className: "rpp-row" },
         online && h(Button, { variant: "primary", trailingIcon: "arrow", onClick: onPair }, "\u524D\u5F80\u76F4\u8FDE\u4E0E\u4E3B\u4EBA"),
-        ["offline", "takenOver"].includes(phase) && h(ReconnectButton, {
+        ["offline", "takenOver", "retrying"].includes(phase) && h(ReconnectButton, {
           api,
+          retrying: phase === "retrying",
           refresh: () => inspect({ savedId, start: true })
         }),
         phase === "stopped" && h(Button, {
@@ -48559,7 +48818,7 @@ function createConnectionView(React, uiDeps = {}) {
           onClick: () => inspect({ savedId, start: true })
         }, "\u542F\u52A8\u5E76\u68C0\u67E5"),
         phase !== "stopped" && phase !== "restart" && h(Button, {
-          variant: online || ["uninstalled", "offline", "takenOver"].includes(phase) ? "secondary" : "primary",
+          variant: online || ["uninstalled", "offline", "takenOver", "retrying"].includes(phase) ? "secondary" : "primary",
           icon: "refresh",
           onClick: () => inspect({ savedId })
         }, "\u91CD\u65B0\u68C0\u67E5"),
@@ -48569,7 +48828,10 @@ function createConnectionView(React, uiDeps = {}) {
         }, "\u524D\u5F80\u670D\u52A1\u7BA1\u7406"),
         canChange && h(Button, {
           variant: "quiet",
-          onClick: () => setView({ phase: "form", stopped: phase === "stopped", replacing: true })
+          onClick: () => {
+            generation.current++;
+            setView({ phase: "form", stopped: phase === "stopped", replacing: true });
+          }
         }, "\u66F4\u6362\u673A\u5668\u4EBA\u51ED\u8BC1")
       )
     );
@@ -48946,8 +49208,8 @@ function scopedChatId(route, scopeContext) {
     return routeScope.kind === "global" ? "" : String(routeScope.id || "").trim();
   }
   try {
-    const current = scopeContext?.get?.();
-    if (current && current.kind !== "global") return String(current.id || "").trim();
+    const current2 = scopeContext?.get?.();
+    if (current2 && current2.kind !== "global") return String(current2.id || "").trim();
   } catch {
   }
   return "";
@@ -49407,10 +49669,10 @@ function createContentPanels(React, uiDeps = {}) {
             outcome: outcomeOf(result),
             chatsOutcome: outcomeOf(chatsResult)
           });
-          const current2 = String(value.current || "");
+          const current3 = String(value.current || "");
           const first = Array.isArray(value.personas) ? value.personas[0]?.id : "";
           const bound = value.byChat?.[bindingTarget.current];
-          setSelectedId((selected) => selected || bound || current2 || String(first || ""));
+          setSelectedId((selected) => selected || bound || current3 || String(first || ""));
         } else {
           setListState((previous) => ({
             ...previous,
@@ -49473,23 +49735,23 @@ function createContentPanels(React, uiDeps = {}) {
       void loadDocument(selectedId);
     }, [loadDocument, selectedId]);
     const saveDocument = React.useCallback(async () => {
-      const current2 = docRef.current;
-      const dirty = personaDraftFingerprint(current2.id, current2.draft) !== personaDraftFingerprint(current2.id, current2.baseline);
+      const current3 = docRef.current;
+      const dirty = personaDraftFingerprint(current3.id, current3.draft) !== personaDraftFingerprint(current3.id, current3.baseline);
       if (!dirty) return outcomeOf({ ok: true, value: { saved: false } });
-      if (!api || !current2.id) {
+      if (!api || !current3.id) {
         return { kind: "refused", message: "\u8BF7\u5148\u9009\u62E9\u4E00\u4E2A\u4EBA\u683C" };
       }
-      if (!canSaveRevisionedResource(current2)) {
+      if (!canSaveRevisionedResource(current3)) {
         return {
           kind: "refused",
           message: "\u672A\u80FD\u786E\u8BA4\u6587\u6863\u7248\u672C\u3002\u8349\u7A3F\u5DF2\u4FDD\u7559\uFF0C\u8BF7\u5237\u65B0\u540E\u91CD\u8BD5\u3002"
         };
       }
-      const capturedId = current2.id;
-      const capturedDraft = current2.draft;
+      const capturedId = current3.id;
+      const capturedDraft = current3.draft;
       setBusy("document");
       try {
-        const result = await savePersonaDocument(api, capturedId, capturedDraft, current2.revision);
+        const result = await savePersonaDocument(api, capturedId, capturedDraft, current3.revision);
         if (!mounted.current) return result;
         if (outcomeOf(result).kind === "ok") {
           if (docRef.current.id === capturedId) {
@@ -49595,8 +49857,8 @@ function createContentPanels(React, uiDeps = {}) {
         id: "product-content:persona",
         label: "\u4EBA\u683C\u6587\u6863\u4E0E\u4F5C\u7528\u8303\u56F4",
         isDirty: () => {
-          const current2 = docRef.current;
-          return personaDraftFingerprint(current2.id, current2.draft) !== personaDraftFingerprint(current2.id, current2.baseline) || personaScopeDraftFingerprint(scopeDraftRef.current) !== personaScopeDraftFingerprint(scopeBaselineRef.current);
+          const current3 = docRef.current;
+          return personaDraftFingerprint(current3.id, current3.draft) !== personaDraftFingerprint(current3.id, current3.baseline) || personaScopeDraftFingerprint(scopeDraftRef.current) !== personaScopeDraftFingerprint(scopeBaselineRef.current);
         },
         save: () => saveAllRef.current?.(),
         discard: () => discardAllRef.current?.(),
@@ -49705,13 +49967,13 @@ function createContentPanels(React, uiDeps = {}) {
     const personas = filterPersonas(listState.value?.personas, search);
     const chats = Array.isArray(listState.value?.chats) ? listState.value.chats : [];
     const labels = chatLabels(chats);
-    const current = listState.value?.byChat || {};
-    const boundPersonaIds = new Set(Object.values(current).map(String));
+    const current2 = listState.value?.byChat || {};
+    const boundPersonaIds = new Set(Object.values(current2).map(String));
     const personaNames = new Map((listState.value?.personas || []).map(
       (persona) => [persona.id, persona.name || persona.label || persona.id]
     ));
     const globalName = personaNames.get(listState.value?.current) || listState.value?.globalName || listState.value?.current;
-    const boundName = personaNames.get(current[bindChatId]) || current[bindChatId];
+    const boundName = personaNames.get(current2[bindChatId]) || current2[bindChatId];
     const selectedName = personaNames.get(selectedId) || selectedId || "\u672A\u9009\u62E9";
     const documentStatus = docState.status === "ready" ? { tone: documentDirty ? "warn" : "good", label: documentDirty ? "\u6709\u672A\u4FDD\u5B58\u4FEE\u6539" : "\u5DF2\u8BFB\u53D6" } : docState.status === "loading" ? { tone: "info", label: "\u6B63\u5728\u8BFB\u53D6" } : { tone: docState.status === "stale" ? "stale" : "bad", label: docState.status === "stale" ? "\u8BFB\u53D6\u7ED3\u679C\u8FC7\u671F" : "\u8BFB\u53D6\u5931\u8D25" };
     const listTone = listState.status === "ready" ? "good" : listState.status === "stale" ? "stale" : listState.status === "loading" ? "info" : "bad";
@@ -49777,7 +50039,7 @@ function createContentPanels(React, uiDeps = {}) {
             h(
               "div",
               { className: "rpp-row-between" },
-              h("h3", null, "\u4EBA\u8BBE\u5217\u8868"),
+              h("h2", { className: "rpp-section-title" }, "\u4EBA\u8BBE\u5217\u8868"),
               h(Status, { tone: listTone }, listState.status === "ready" ? `${personas.length} \u4E2A` : listState.status === "loading" ? "\u8BFB\u53D6\u4E2D" : "\u5F85\u5237\u65B0")
             ),
             h("input", {
@@ -49811,7 +50073,7 @@ function createContentPanels(React, uiDeps = {}) {
                       persona.id,
                       Number(persona.chars) ? `${persona.chars} \u5B57` : "",
                       persona.id === listState.value?.current ? "\u5168\u5C40\u9ED8\u8BA4" : "",
-                      bindChatId && current[bindChatId] === persona.id ? "\u5F53\u524D\u4F1A\u8BDD\u4F7F\u7528" : boundPersonaIds.has(String(persona.id)) ? "\u5DF2\u7ED1\u5B9A\u4F1A\u8BDD" : ""
+                      bindChatId && current2[bindChatId] === persona.id ? "\u5F53\u524D\u4F1A\u8BDD\u4F7F\u7528" : boundPersonaIds.has(String(persona.id)) ? "\u5DF2\u7ED1\u5B9A\u4F1A\u8BDD" : ""
                     ].filter(Boolean).join(" \xB7 ")
                   )
                 )
@@ -49831,7 +50093,7 @@ function createContentPanels(React, uiDeps = {}) {
               h(
                 "div",
                 { className: "rpp-row-between" },
-                h("h3", null, "\u4EBA\u8BBE\u7ED1\u5B9A"),
+                h("h2", { className: "rpp-section-title" }, "\u4EBA\u8BBE\u7ED1\u5B9A"),
                 h(
                   Status,
                   { tone: listTone },
@@ -49870,7 +50132,7 @@ function createContentPanels(React, uiDeps = {}) {
                 h(Button, {
                   variant: "primary",
                   busy: busy === "bind",
-                  disabled: !docState.id || docState.status !== "ready" || busy === "unbind" || docState.id === (bindChatId ? current[bindChatId] : listState.value?.current),
+                  disabled: !docState.id || docState.status !== "ready" || busy === "unbind" || docState.id === (bindChatId ? current2[bindChatId] : listState.value?.current),
                   onClick: bindSelected
                 }, bindChatId ? `\u7ED1\u5B9A\u300C${selectedName}\u300D` : `\u5C06\u300C${selectedName}\u300D\u8BBE\u4E3A\u5168\u5C40\u9ED8\u8BA4`),
                 bindChatId ? h(Button, {
@@ -49889,7 +50151,7 @@ function createContentPanels(React, uiDeps = {}) {
                 h(
                   "div",
                   null,
-                  h("h3", null, `${selectedName} \xB7 \u4EBA\u683C\u6587\u6863`),
+                  h("h2", { className: "rpp-section-title" }, `${selectedName} \xB7 \u4EBA\u683C\u6587\u6863`),
                   h(
                     "div",
                     { className: "rpp-note" },
@@ -49943,7 +50205,7 @@ function createContentPanels(React, uiDeps = {}) {
               h(
                 "div",
                 { className: "rpp-row-between", style: { marginBottom: 9 } },
-                h("h3", null, "\u4EBA\u683C\u8BB0\u5FC6\u4F5C\u7528\u8303\u56F4"),
+                h("h2", { className: "rpp-section-title" }, "\u4EBA\u683C\u8BB0\u5FC6\u4F5C\u7528\u8303\u56F4"),
                 h(
                   Status,
                   { tone: scopeTone },
@@ -50293,23 +50555,23 @@ function createContentPanels(React, uiDeps = {}) {
     discardEditorRef.current = discardEditor;
     const saveEditor = React.useCallback(async () => {
       if (saving.current) return { kind: "refused", message: "\u6B63\u5728\u4FDD\u5B58\u8BB0\u5FC6\uFF0C\u8BF7\u7A0D\u5019" };
-      const current = editorRef.current;
-      if (!current?.mode) return outcomeOf({ ok: true, value: { saved: false } });
-      if (!String(current.text || "").trim()) {
+      const current2 = editorRef.current;
+      if (!current2?.mode) return outcomeOf({ ok: true, value: { saved: false } });
+      if (!String(current2.text || "").trim()) {
         const refused2 = { kind: "refused", message: "\u8BB0\u5FC6\u6B63\u6587\u4E0D\u80FD\u4E3A\u7A7A" };
         setActionState({ tone: "bad", message: refused2.message });
         return refused2;
       }
       if (!api) return { kind: "unavailable", message: "\u670D\u52A1\u5C1A\u672A\u5C31\u7EEA" };
-      if (current.scope === "chat" && current.chatId && current.chatId !== chatId) {
+      if (current2.scope === "chat" && current2.chatId && current2.chatId !== chatId) {
         return { kind: "refused", message: "\u4F1A\u8BDD\u5DF2\u6539\u53D8\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u8BB0\u5FC6\u3002" };
       }
-      if (current.scope === "chat" && !current.chatId && !chatId) {
+      if (current2.scope === "chat" && !current2.chatId && !chatId) {
         const message = "\u8BF7\u9009\u62E9\u4F1A\u8BDD\uFF0C\u6216\u5C06\u5F52\u5C5E\u8303\u56F4\u8BBE\u4E3A\u5168\u5C40\u8BB0\u5FC6\u3002";
         setActionState({ tone: "warn", message });
         return { kind: "refused", message };
       }
-      if (current.mode === "edit" && (current.status !== "ready" || !canSaveRevisionedResource(current))) {
+      if (current2.mode === "edit" && (current2.status !== "ready" || !canSaveRevisionedResource(current2))) {
         const refused2 = {
           kind: "refused",
           message: "\u672A\u80FD\u786E\u8BA4\u8FD9\u6761\u4E8B\u5B9E\u7684\u7248\u672C\u3002\u8349\u7A3F\u5DF2\u4FDD\u7559\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u8BB0\u5F55\u3002"
@@ -50318,7 +50580,7 @@ function createContentPanels(React, uiDeps = {}) {
         return refused2;
       }
       const generation = ++editorGeneration.current;
-      const captured = JSON.parse(JSON.stringify(current));
+      const captured = JSON.parse(JSON.stringify(current2));
       saving.current = true;
       setBusy("editor");
       try {
@@ -50396,8 +50658,8 @@ function createContentPanels(React, uiDeps = {}) {
         id: "product-content:memory-editor",
         label: "\u8BB0\u5FC6\u7F16\u8F91",
         isDirty: () => {
-          const current = editorRef.current;
-          return saving.current || Boolean(current?.mode) && memoryEditorFingerprint(current) !== memoryEditorFingerprint(current?.baseline);
+          const current2 = editorRef.current;
+          return saving.current || Boolean(current2?.mode) && memoryEditorFingerprint(current2) !== memoryEditorFingerprint(current2?.baseline);
         },
         save: () => saveEditorRef.current?.(),
         discard: () => discardEditorRef.current?.(),
@@ -50623,7 +50885,7 @@ function createContentPanels(React, uiDeps = {}) {
             h(
               "div",
               { className: "rpp-row-between", style: { marginBottom: 9 } },
-              h("h3", null, "\u6D4F\u89C8\u7ED3\u679C"),
+              h("h2", { className: "rpp-section-title" }, "\u6D4F\u89C8\u7ED3\u679C"),
               h(
                 Status,
                 { tone: browseTone },
@@ -51227,10 +51489,10 @@ function createPermissionPanel(React, uiDeps = {}) {
       { className: "rpp-surface rpp-permission-list" },
       h("h2", null, glyph(h, "settings", 18), page === "group" ? "\u7FA4\u804A\u5168\u5C40\u8BBE\u7F6E" : "\u529F\u80FD\u8BBE\u7F6E"),
       rows.length ? rows.map((feature) => {
-        const current = state.value?.on?.[feature.id];
+        const current2 = state.value?.on?.[feature.id];
         const setting = state.value?.settings?.[feature.id];
         const option = feature.options?.find((item) => String(item.value) === String(setting));
-        const status = setting != null ? option?.label || String(setting) + (feature.id === "quotePercent" ? "%" : "") : current === true ? "\u5DF2\u5F00\u542F" : current === false ? "\u5DF2\u5173\u95ED" : "\u672A\u77E5";
+        const status = setting != null ? option?.label || String(setting) + (feature.id === "quotePercent" ? "%" : "") : current2 === true ? "\u5DF2\u5F00\u542F" : current2 === false ? "\u5DF2\u5173\u95ED" : "\u672A\u77E5";
         return h(
           "div",
           { key: feature.id, className: "rpp-feature" },
@@ -51241,7 +51503,7 @@ function createPermissionPanel(React, uiDeps = {}) {
             feature.desc ? h("p", null, feature.desc) : null,
             feature.requires?.length ? h("small", null, "\u4F9D\u8D56 ", feature.requires.map((id) => labels.get(id) || id).join("\u3001")) : null
           ),
-          h(Status, { tone: current === true ? "good" : "unknown" }, status)
+          h(Status, { tone: current2 === true ? "good" : "unknown" }, status)
         );
       }) : h("p", { className: "rpp-note" }, state.error || (state.loading ? "\u6B63\u5728\u8BFB\u53D6\u2026" : "\u6682\u65E0\u76F8\u5173\u5F00\u5173"))
     );
@@ -53552,6 +53814,7 @@ function createSettingsPanel(React, uiDeps = {}) {
         type: "button",
         role: "switch",
         className: "rpp-login-toggle",
+        "data-testid": "roost-login-item",
         "aria-label": "\u5F00\u673A\u81EA\u542F\u52A8",
         "aria-checked": on,
         "aria-disabled": saving,
@@ -53832,6 +54095,283 @@ function createSettingsPanel(React, uiDeps = {}) {
   };
 }
 
+// client/src/shared/outcome.js
+function ok(value, checkedAt = Date.now()) {
+  return withStatus({ kind: "ok", value, checkedAt }, value);
+}
+function conflict(message, details = {}) {
+  return withStatus({
+    kind: "conflict",
+    message: cleanMessage(message),
+    currentRevision: details.currentRevision,
+    current: details.current,
+    httpStatus: details.httpStatus ?? 409
+  }, details.value);
+}
+function unavailable(message, details = {}) {
+  return withStatus({
+    kind: "unavailable",
+    message: cleanMessage(message),
+    retryable: details.retryable !== false,
+    mayHaveCommitted: details.mayHaveCommitted === true,
+    code: details.code,
+    httpStatus: details.httpStatus,
+    value: details.value
+  }, details.value);
+}
+function refused(message, details = {}) {
+  return withStatus({
+    kind: "refused",
+    message: cleanMessage(message),
+    field: details.field,
+    code: details.code,
+    httpStatus: details.httpStatus,
+    value: details.value
+  }, details.value);
+}
+function businessStatus(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return void 0;
+  return value.status;
+}
+function cleanMessage(value, maxLength = 600) {
+  let text2 = String(value ?? "").replace(/<[^>]*>/g, " ").replace(
+    /(?<![\\"])\b(authorization)\b(\s*[:=]\s*)(?:(?:bearer|basic|digest)\s+)?(?:"[^"]*"|'[^']*'|[^&#\s,;}]+)/gi,
+    "$1$2[redacted]"
+  ).replace(
+    /((?:\\?["'])?(?:access[_-]?key|login[_-]?password|x-roost-desktop-auth|dsh-desktop-session|roost_sid|api[_-]?key|app[_-]?secret|access[_-]?token|refresh[_-]?token|client[_-]?secret|token|secret|password|passphrase|authorization|cookie|private[_-]?key|key)(?:\\?["'])?\s*:\s*)(?:\\?["'](?:\\.|[^"'\\])*\\?["']|[^,\s}\]]+)/gi,
+    '$1"[redacted]"'
+  ).replace(
+    /\b(access[_-]?key|login[_-]?password|x-roost-desktop-auth|dsh-desktop-session|roost_sid|api[_-]?key|app[_-]?secret|access[_-]?token|refresh[_-]?token|client[_-]?secret|token|secret|password|passphrase|authorization|cookie|private[_-]?key|key)=([^&#\s,;}]+)/gi,
+    "$1=[redacted]"
+  ).replace(
+    /(?<![\\"])\b(access[_-]?key|login[_-]?password|x-roost-desktop-auth|dsh-desktop-session|roost_sid|api[_-]?key|app[_-]?secret|access[_-]?token|refresh[_-]?token|client[_-]?secret|token|secret|password|passphrase|authorization|cookie|private[_-]?key|key)\b\s*:\s*(?:"[^"]*"|'[^']*'|[^\s,;}]+)/gi,
+    "$1: [redacted]"
+  ).replace(/(https?:\/\/)[^/\s:@]+(?::[^/\s@]*)?@/gi, "$1<redacted>@").replace(/\b(bearer\s+)[^\s,;]+/gi, "$1[redacted]").replace(/-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?-----END [^-]*PRIVATE KEY-----/gi, "[redacted-private-key]").replace(/([A-Za-z]:[\\/]+Users[\\/]+)[^\\/\s"'<>]+/gi, "$1<redacted-user>").replace(
+    /\b(user|username|account|owner)(\s*[:=]\s*|\s+)(?!(?:is|was|not|id|name)\b)[A-Za-z0-9._-]{2,64}\b/gi,
+    "$1$2<redacted-user>"
+  ).replace(/\s+/g, " ").trim();
+  text2 = text2.slice(0, maxLength);
+  return text2;
+}
+function withStatus(outcome, value) {
+  const status = businessStatus(value);
+  if (status !== void 0) outcome.status = status;
+  return outcome;
+}
+
+// client/src/shared/diagnostics.js
+var VERSION_KEYS = Object.freeze(["product", "dsh", "roost", "qqBot", "build"]);
+var STATUS_KEYS = Object.freeze(["listening", "fenceDegraded", "wantPort", "actualPort"]);
+var SETUP_KEYS = Object.freeze([
+  "desktopManaged",
+  "installed",
+  "running",
+  "hasCreds",
+  "ownersConfigured",
+  "ownerCount",
+  "verifyIdentity"
+]);
+var ROOST_KEYS = Object.freeze(["state", "transport", "transportPref", "lastAt"]);
+var HEALTH_KEYS = Object.freeze([
+  "ok",
+  "ready",
+  "installed",
+  "running",
+  "listening",
+  "configured",
+  "connected",
+  "state",
+  "code",
+  "checkedAt"
+]);
+var ISSUED_PREVIEWS = /* @__PURE__ */ new WeakSet();
+var STATES = /* @__PURE__ */ new Set([
+  "ready",
+  "stopped",
+  "unavailable",
+  "offline",
+  "online",
+  "unknown",
+  "checking",
+  "connecting",
+  "connected",
+  "disconnected",
+  "running",
+  "stale",
+  "error",
+  "disabled",
+  "unconfigured"
+]);
+var TRANSPORTS = /* @__PURE__ */ new Set(["ws", "sse", "auto", "http", "websocket"]);
+var FLOW_KEYS = ["online", "subscribed", "takenOver", "retrying", "quotaWaiting", "enabled", "tested", "credentials"];
+function safeDiagnosticVersion(value, key) {
+  if (key === "build" && Number.isSafeInteger(value) && value >= 0 && value <= 999999) return value;
+  if (typeof value !== "string") return void 0;
+  const version2 = value.trim();
+  return /^v?\d{1,6}(?:\.\d{1,6}){1,3}(?:-(?:alpha|beta|rc|dev|preview)(?:\.?\d{1,6})?)?$/i.test(version2) ? version2 : void 0;
+}
+function diagnosticErrorCode(value) {
+  if (!value) return void 0;
+  const text2 = typeof value === "string" ? value.slice(0, 4096) : "";
+  if (/\bEADDRINUSE\b|address already in use|端口.{0,8}占用/i.test(text2)) return "EADDRINUSE";
+  if (/\b(?:EACCES|EPERM)\b|permission denied/i.test(text2)) return "EACCES";
+  if (/\b(?:ETIMEDOUT|TIMEOUT)\b|timed? out|超时/i.test(text2)) return "TIMEOUT";
+  if (/\b(?:ECONNREFUSED|ECONNRESET|ENOTFOUND|CONNECTION_FAILED)\b/i.test(text2)) return "CONNECTION_FAILED";
+  if (/\b(?:MISSING_CREDENTIAL|MODEL_AUTH)\b/i.test(text2)) return "MODEL_AUTH";
+  if (/redacted-user|[\\/]Users[\\/]|[\\/]home[\\/]/i.test(text2)) return "[redacted-user]";
+  return "UNAVAILABLE";
+}
+function createDiagnosticPreview(input = {}, checkedAt = Date.now()) {
+  const status = input.status && typeof input.status === "object" ? input.status : {};
+  const setup = input.setup && typeof input.setup === "object" ? input.setup : {};
+  const roost = status.roost && typeof status.roost === "object" ? status.roost : {};
+  const config = input.config && typeof input.config === "object" ? input.config : {};
+  const model = config.model && typeof config.model === "object" ? config.model : {};
+  const defaultModel = model.default && typeof model.default === "object" ? model.default : {};
+  const value = deepFreeze({
+    schemaVersion: 1,
+    generatedAt: safeTime(checkedAt),
+    versions: pickScalars(input.versions, VERSION_KEYS),
+    status: {
+      ...pickScalars(status, STATUS_KEYS),
+      chatCount: safeCount(status.chats),
+      roost: {
+        ...pickScalars(roost, ROOST_KEYS),
+        lastError: diagnosticErrorCode(roost.lastError)
+      },
+      statusErrors: sanitizeErrors(status.statusErrors)
+    },
+    setup: {
+      ...pickScalars(setup, SETUP_KEYS),
+      botCount: Array.isArray(setup.bots) ? setup.bots.length : void 0,
+      version: safeDiagnosticVersion(setup.version)
+    },
+    model: {
+      selected: model.default === void 0 ? void 0 : Boolean(defaultModel.provider && defaultModel.model),
+      effort: ["none", "minimal", "low", "medium", "high", "xhigh"].includes(model.effort) ? model.effort : void 0
+    },
+    health: pickScalars(input.safeHealth, HEALTH_KEYS),
+    flow: pickScalars(input.flow, FLOW_KEYS),
+    errors: sanitizeErrors(input.statusErrors)
+  });
+  ISSUED_PREVIEWS.add(value);
+  return value;
+}
+function createDiagnosticsServices({ now = Date.now } = {}) {
+  const preview = (input = {}, options = {}) => createDiagnosticPreview(
+    input,
+    plainOptions(options).checkedAt ?? now()
+  );
+  const resolve = (input, options) => {
+    const opts = plainOptions(options);
+    const hasPreviewOption = Object.prototype.hasOwnProperty.call(opts, "preview");
+    const supplied = hasPreviewOption ? opts.preview : input;
+    if (hasPreviewOption || isPreviewShape(input)) {
+      if (!ISSUED_PREVIEWS.has(supplied)) {
+        return {
+          error: refused("\u8BCA\u65AD\u5BFC\u51FA\u53EA\u63A5\u53D7 createPreview \u751F\u6210\u5E76\u51BB\u7ED3\u7684\u5FEB\u7167", {
+            field: "preview"
+          })
+        };
+      }
+      return { value: supplied };
+    }
+    return {
+      value: preview(input, Object.prototype.hasOwnProperty.call(opts, "checkedAt") ? { checkedAt: opts.checkedAt } : {})
+    };
+  };
+  const toJson = (input = {}, options = {}) => {
+    const resolved = resolve(input, plainOptions(options));
+    if (resolved.error) throw new TypeError(resolved.error.message);
+    return `${JSON.stringify(resolved.value, null, 2)}
+`;
+  };
+  const download = (input = {}, options = {}) => {
+    const opts = plainOptions(options);
+    const resolved = resolve(input, opts);
+    if (resolved.error) return resolved.error;
+    const value = resolved.value;
+    const text2 = `${JSON.stringify(value, null, 2)}
+`;
+    const filename = opts.filename || `roost-diagnostics-${fileTime(value.generatedAt)}.json`;
+    const blob = typeof Blob === "function" ? new Blob([text2], { type: "application/json" }) : void 0;
+    const payload = Object.freeze({ filename, text: text2, blob, preview: value });
+    if (typeof opts.saveAs === "function") {
+      opts.saveAs(payload);
+      return ok(payload, now());
+    }
+    if (typeof opts.saveAs === "string") {
+      return refused("\u8BCA\u65AD\u5BFC\u51FA\u9700\u8981\u4E8C\u8FDB\u5236\u5199\u5165\u9002\u914D\u5668\uFF0C\u5B57\u7B26\u4E32\u4E0D\u662F\u4FDD\u5B58\u9002\u914D\u5668", {
+        field: "saveAs",
+        value: payload
+      });
+    }
+    return ok(payload, now());
+  };
+  return Object.freeze({ createPreview: preview, toJson, download });
+}
+function plainOptions(value) {
+  return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+}
+function isPreviewShape(value) {
+  return Boolean(
+    value && typeof value === "object" && value.schemaVersion === 1 && Object.prototype.hasOwnProperty.call(value, "generatedAt")
+  );
+}
+function deepFreeze(value) {
+  if (!value || typeof value !== "object" || Object.isFrozen(value)) return value;
+  for (const child of Object.values(value)) deepFreeze(child);
+  return Object.freeze(value);
+}
+function sanitizeErrors(values) {
+  if (!Array.isArray(values)) return [];
+  return values.slice(0, 20).map(diagnosticErrorCode).filter(Boolean);
+}
+function pickScalars(source, keys) {
+  if (!source || typeof source !== "object") return {};
+  return Object.fromEntries(keys.flatMap((key) => {
+    const value = source[key];
+    const safe = allowedValue(key, value);
+    return safe === void 0 ? [] : [[key, safe]];
+  }));
+}
+function allowedValue(key, value) {
+  if (VERSION_KEYS.includes(key)) return safeDiagnosticVersion(value, key);
+  switch (key) {
+    case "actualPort":
+    case "wantPort":
+      return Number.isInteger(value) && value > 0 && value <= 65535 ? value : void 0;
+    case "checkedAt":
+    case "lastAt":
+      return Number.isSafeInteger(value) && value > 0 && value <= 864e13 ? value : void 0;
+    case "ownerCount":
+      return Number.isSafeInteger(value) && value >= 0 ? value : void 0;
+    case "state":
+      return STATES.has(value) ? value : void 0;
+    case "code":
+      return diagnosticErrorCode(value);
+    case "transport":
+    case "transportPref":
+      return TRANSPORTS.has(value) ? value : void 0;
+    case "tested":
+      return ["passed", "failed", "untested"].includes(value) ? value : void 0;
+    case "credentials":
+      return ["configured", "missing", "unknown"].includes(value) ? value : void 0;
+    default:
+      return typeof value === "boolean" ? value : void 0;
+  }
+}
+function safeCount(value) {
+  return Number.isSafeInteger(value) && value >= 0 ? value : void 0;
+}
+function safeTime(value) {
+  const number = Number(value);
+  return Number.isSafeInteger(number) && number >= 0 && number <= 864e13 ? number : 0;
+}
+function fileTime(value) {
+  return new Date(safeTime(value) || Date.now()).toISOString().replace(/[:.]/g, "-");
+}
+
 // client/src/product/diagnostics-panel.js
 function redactDiagnosticText(value) {
   return String(value ?? "").replace(/<[^>]*>/g, " ").replace(
@@ -53846,8 +54386,8 @@ function safeVersionInfo(value) {
   if (!value || typeof value !== "object") return {};
   const allowed = ["product", "dsh", "roost", "qqBot", "build"];
   return Object.fromEntries(allowed.flatMap((key) => {
-    const item = value[key];
-    return ["string", "number", "boolean"].includes(typeof item) ? [[key, typeof item === "string" ? redactDiagnosticText(item) : item]] : [];
+    const item = safeDiagnosticVersion(value[key], key);
+    return item === void 0 ? [] : [[key, item]];
   }));
 }
 function safeHealthInfo(value) {
@@ -53879,16 +54419,19 @@ function buildDiagnosticVersions(support, desktopMetadata) {
     ...support?.build !== void 0 || declared.build !== void 0 ? { build: support?.build ?? declared.build } : {}
   });
 }
+function current(part) {
+  return !part || part.stale || part.state === "stale" || part.state === "unknown" ? {} : part;
+}
 function buildDiagnosticHealth(snapshot) {
-  const service = snapshot?.service || {};
-  const qq = snapshot?.qq || {};
-  const directLink = snapshot?.directLink || {};
+  const service = current(snapshot?.service);
+  const qq = current(snapshot?.qq);
+  const directLink = current(snapshot?.directLink);
   return safeHealthInfo({
     installed: service.installed,
     running: service.running,
     listening: service.listening,
     configured: qq.configured,
-    connected: directLink.stale || directLink.subscribed === null ? void 0 : directLink.connected,
+    connected: directLink.subscribed === true ? directLink.connected : directLink.connected === false || directLink.subscribed === false ? false : void 0,
     state: service.state,
     checkedAt: Number(snapshot?.checkedAt) || Number(service.checkedAt) || void 0
   });
@@ -53940,34 +54483,33 @@ function buildDiagnosticsInput({
   desktopMetadata,
   errors = []
 } = {}) {
-  const service = snapshot?.service || {};
-  const qq = snapshot?.qq || {};
-  const directLink = snapshot?.directLink || {};
-  const model = snapshot?.model || {};
-  const response = snapshot?.response || {};
+  const service = current(snapshot?.service);
+  const qq = current(snapshot?.qq);
+  const directLink = current(snapshot?.directLink);
+  const model = current(snapshot?.model);
+  const response = current(snapshot?.response);
+  const issues = Object.freeze([...errors, service.reason, ...Array.isArray(snapshot?.errors) ? snapshot.errors : []].filter(Boolean).slice(0, 20).map(diagnosticErrorCode));
   return Object.freeze({
     versions: buildDiagnosticVersions(support, desktopMetadata),
     status: Object.freeze({
       listening: service.listening,
-      actualPort: service.port,
+      actualPort: service.listening === true ? service.port : void 0,
       roost: Object.freeze({
         state: directLink.state,
         transport: directLink.transport,
         transportPref: directLink.transportPreference,
         lastAt: directLink.lastAt,
-        lastError: redactDiagnosticText(directLink.lastError)
+        lastError: diagnosticErrorCode(directLink.lastError)
       }),
-      statusErrors: Object.freeze(
-        [...errors, ...Array.isArray(snapshot?.errors) ? snapshot.errors : []].filter(Boolean).slice(0, 20).map(redactDiagnosticText)
-      )
+      statusErrors: issues
     }),
     setup: Object.freeze({
       desktopManaged: service.desktopManaged,
       installed: service.installed,
       running: service.running,
       hasCreds: qq.configured,
-      ownersConfigured: Number(qq.owners) > 0,
-      ownerCount: Number(qq.owners) || 0,
+      ownersConfigured: Number.isSafeInteger(qq.owners) ? qq.owners > 0 : void 0,
+      ownerCount: qq.owners,
       verifyIdentity: void 0,
       version: service.version
     }),
@@ -53981,9 +54523,17 @@ function buildDiagnosticsInput({
       })
     }),
     safeHealth: buildDiagnosticHealth(snapshot),
-    statusErrors: Object.freeze(
-      [...errors, ...Array.isArray(snapshot?.errors) ? snapshot.errors : []].filter(Boolean).slice(0, 20).map(redactDiagnosticText)
-    )
+    flow: Object.freeze({
+      online: qq.online,
+      takenOver: qq.takenOver,
+      retrying: qq.retrying,
+      quotaWaiting: qq.quotaWaiting,
+      subscribed: directLink.subscribed,
+      enabled: response.enabled,
+      credentials: model.credentials,
+      tested: model.tested
+    }),
+    statusErrors: issues
   });
 }
 async function readLatestReview(api) {
@@ -54000,27 +54550,38 @@ function diagnosticCards(snapshot, latestReview) {
   const { service, qq, directLink, model, response } = snapshot;
   const cards = [];
   const add = (title, part, route, action, describe) => {
-    const [tone, label, detail] = !part || part.stale || part.state === "stale" ? ["stale", "\u5F85\u786E\u8BA4", "\u672A\u8BFB\u5230\u6700\u65B0\u72B6\u6001\uFF0C\u8BF7\u7A0D\u540E\u518D\u8BCA\u65AD\u3002"] : describe();
+    const [tone, label, detail] = !part || part.stale || part.state === "stale" || part.state === "unknown" ? ["stale", "\u5F85\u786E\u8BA4", "\u672A\u8BFB\u5230\u6700\u65B0\u72B6\u6001\uFF0C\u8BF7\u7A0D\u540E\u518D\u8BCA\u65AD\u3002"] : describe();
     cards.push({ title, status: { tone, label }, detail, checkedAt: part?.checkedAt, route, action });
   };
   add("\u684C\u9762\u670D\u52A1", service, { section: "connections", page: "overview" }, "\u7BA1\u7406\u670D\u52A1", () => {
     if (service.installed === false) return ["bad", "\u672A\u5B89\u88C5", "\u672A\u627E\u5230\u5185\u7F6E\u670D\u52A1\uFF0C\u8BF7\u68C0\u67E5\u684C\u9762\u7248\u5B89\u88C5\u3002"];
+    if (service.listening === false && diagnosticErrorCode(service.reason) === "EADDRINUSE") {
+      return ["warn", "\u7AEF\u53E3\u88AB\u5360\u7528", "\u68C0\u67E5\u662F\u5426\u91CD\u590D\u542F\u52A8\u4E86\u672C\u5730\u670D\u52A1\uFF0C\u786E\u8BA4\u7AEF\u53E3\u53EF\u7528\u540E\u518D\u542F\u52A8\u3002"];
+    }
+    if (service.listening === false && diagnosticErrorCode(service.reason) === "EACCES") {
+      return ["warn", "\u7AEF\u53E3\u8BBF\u95EE\u53D7\u9650", "\u68C0\u67E5\u7AEF\u53E3\u6743\u9650\u53CA\u5B89\u5168\u8F6F\u4EF6\u62E6\u622A\u8BB0\u5F55\uFF0C\u518D\u91CD\u542F\u670D\u52A1\u3002"];
+    }
     if (service.running === false) return ["warn", "\u5DF2\u505C\u6B62", "\u8981\u5728\u8FD9\u53F0\u7535\u8111\u6536\u6D88\u606F\uFF0C\u8BF7\u5148\u542F\u52A8\u670D\u52A1\u3002"];
-    if (service.running) return ["good", "\u8FD0\u884C\u4E2D", "\u63A5\u4E0B\u6765\u68C0\u67E5 QQ \u8D26\u53F7\u548C\u76F4\u8FDE\u8BA2\u9605\u3002"];
+    if (service.listening === false) return ["warn", "\u672A\u76D1\u542C", "\u672C\u5730\u7AEF\u53E3\u5C1A\u672A\u5C31\u7EEA\uFF0C\u8BF7\u7A0D\u540E\u518D\u8BCA\u65AD\u3002\u4ECD\u65E0\u53D8\u5316\u65F6\uFF0C\u68C0\u67E5\u670D\u52A1\u65E5\u5FD7\u3002"];
+    if (service.running === true) return ["good", "\u8FD0\u884C\u4E2D", "\u63A5\u4E0B\u6765\u68C0\u67E5 QQ \u8D26\u53F7\u548C\u76F4\u8FDE\u8BA2\u9605\u3002"];
     return ["unknown", "\u5F85\u786E\u8BA4", "\u8BF7\u68C0\u67E5\u672C\u673A\u670D\u52A1\u3002"];
   });
-  add("QQ \u8D26\u53F7", qq, { section: "connections", page: "registration" }, "\u7BA1\u7406\u8D26\u53F7", () => {
+  const takeover = current(qq).takenOver === true;
+  const accountRoute = takeover ? { section: "settings", page: "overview" } : { section: "connections", page: "registration" };
+  add("QQ \u8D26\u53F7", qq, accountRoute, takeover ? "\u624B\u673A\u8054\u52A8" : "\u7BA1\u7406\u8D26\u53F7", () => {
     if (qq.state === "unconfigured") return ["warn", "\u672A\u914D\u7F6E", "\u8BF7\u626B\u7801\u6216\u586B\u5199\u673A\u5668\u4EBA\u51ED\u8BC1\u3002"];
-    if (qq.takenOver) return ["warn", "\u5176\u4ED6\u8BBE\u5907\u5DF2\u63A5\u7BA1", "\u8981\u5728\u7535\u8111\u4E0A\u63A5\u6536\u6D88\u606F\uFF0C\u8BF7\u5148\u786E\u8BA4\u624B\u673A\u5DF2\u505C\u6B62\uFF0C\u518D\u624B\u52A8\u91CD\u8FDE\u3002"];
+    if (qq.takenOver) return ["warn", "\u5176\u4ED6\u8BBE\u5907\u5DF2\u63A5\u7BA1", "\u9700\u8981\u5207\u56DE\u7535\u8111\u65F6\uFF0C\u8BF7\u5728\u624B\u673A\u8054\u52A8\u4E2D\u53D1\u8D77\u63A5\u7BA1\u3002\u672A\u914D\u5BF9\u65F6\uFF0C\u5148\u505C\u6B62\u53E6\u4E00\u7AEF\u518D\u624B\u52A8\u91CD\u8FDE\u3002"];
     if (qq.quotaWaiting) return ["warn", "\u7B49\u5F85\u989D\u5EA6\u6062\u590D", "\u6682\u65F6\u65E0\u6CD5\u91CD\u65B0\u767B\u5F55\uFF0C\u8BF7\u7B49\u5F85\u989D\u5EA6\u6062\u590D\u3002"];
     if (qq.retrying || qq.state === "checking") return ["info", "\u8FDE\u63A5\u4E2D", "\u6B63\u5728\u8FDE\u63A5 QQ\uFF0C\u8BF7\u7A0D\u540E\u518D\u8BCA\u65AD\u3002"];
-    if (qq.online) return ["good", "\u5728\u7EBF", "QQ \u8FDE\u63A5\u6B63\u5E38\uFF0C\u684C\u9762\u7AEF\u8FD8\u9700\u8981\u8BA2\u9605\u6D88\u606F\u3002"];
+    if (qq.online === true) return ["good", "\u5728\u7EBF", "QQ \u5DF2\u8FDE\u63A5\u3002\u80FD\u5426\u6536\u5230\u6D88\u606F\u8FD8\u53D6\u51B3\u4E8E\u672C\u673A\u8BA2\u9605\u3002"];
     return qq.online === false ? ["warn", "\u79BB\u7EBF", "\u8BF7\u786E\u8BA4\u670D\u52A1\u5DF2\u542F\u52A8\uFF0C\u518D\u68C0\u67E5\u673A\u5668\u4EBA\u8FDE\u63A5\u3002"] : ["unknown", "\u5F85\u786E\u8BA4", "\u8BF7\u67E5\u770B\u5F53\u524D\u8D26\u53F7\u7684\u8FDE\u63A5\u72B6\u6001\u3002"];
   });
   add("Roost \u76F4\u8FDE", directLink, { section: "connections", page: "pairing" }, "\u68C0\u67E5\u76F4\u8FDE", () => {
     if (service?.running === false && !service.stale) return ["warn", "\u670D\u52A1\u5DF2\u505C", "\u5148\u542F\u52A8\u670D\u52A1\uFF0C\u518D\u68C0\u67E5\u8BA2\u9605\u3002"];
-    if (directLink.subscribed === null) return ["unknown", "\u8BA2\u9605\u5F85\u786E\u8BA4", "\u8BF7\u5728\u76F4\u8FDE\u9875\u68C0\u67E5\u672C\u673A\u8BA2\u9605\u3002"];
-    if (directLink.connected) return ["good", "\u5DF2\u8BA2\u9605", "\u5F53\u524D\u7535\u8111\u5DF2\u63A5\u901A\u6D88\u606F\u8BA2\u9605\u3002"];
+    if (directLink.connected === true && directLink.subscribed === true) return ["good", "\u5DF2\u8BA2\u9605", "\u5F53\u524D\u7535\u8111\u5DF2\u63A5\u901A\u6D88\u606F\u8BA2\u9605\u3002"];
+    if (directLink.subscribed === null || directLink.connected !== false && directLink.subscribed === void 0) {
+      return ["unknown", "\u8BA2\u9605\u5F85\u786E\u8BA4", "\u8BF7\u5728\u76F4\u8FDE\u9875\u68C0\u67E5\u672C\u673A\u8BA2\u9605\u3002"];
+    }
     return ["warn", "\u672A\u63A5\u901A", "QQ \u5728\u7EBF\u65F6\u4ECD\u6536\u4E0D\u5230\u6D88\u606F\uFF0C\u8BF7\u68C0\u67E5\u914D\u5BF9\u548C\u8BA2\u9605\u72B6\u6001\u3002"];
   });
   add("\u56DE\u590D\u6A21\u578B", model, { section: "models", page: "selection" }, "\u68C0\u67E5\u6A21\u578B", () => {
@@ -54031,7 +54592,7 @@ function diagnosticCards(snapshot, latestReview) {
     return ["warn", "\u672A\u786E\u8BA4\u9ED8\u8BA4\u6A21\u578B", "\u8BF7\u9009\u62E9\u9ED8\u8BA4\u6A21\u578B\uFF0C\u5E76\u68C0\u67E5\u4F1A\u8BDD\u5355\u72EC\u4F7F\u7528\u7684\u6A21\u578B\u3002"];
   });
   add("\u81EA\u52A8\u56DE\u590D", response, { section: "permissions", page: "response" }, "\u68C0\u67E5\u54CD\u5E94\u89C4\u5219", () => {
-    if (response.enabled === false) return ["warn", "\u5DF2\u6682\u505C", "\u53EF\u4EE5\u6536\u6D88\u606F\uFF0C\u4F46\u4E0D\u4F1A\u81EA\u52A8\u56DE\u590D\u3002\u8BF7\u6309\u9700\u5F00\u542F\u54CD\u5E94\u3002"];
+    if (response.enabled === false) return ["warn", "\u5DF2\u6682\u505C", "\u6536\u5230\u6D88\u606F\u540E\u4E0D\u4F1A\u81EA\u52A8\u56DE\u590D\u3002\u8BF7\u6309\u9700\u5F00\u542F\u54CD\u5E94\u3002"];
     if (response.enabled === true) return ["good", "\u5DF2\u5F00\u542F", "\u53EA\u56DE\u590D\u7B26\u5408\u89C4\u5219\u7684\u6D88\u606F\u3002\u7FA4\u804A\u53EF\u5C1D\u8BD5 @ \u673A\u5668\u4EBA\u3002"];
     return ["unknown", "\u5F85\u786E\u8BA4", "\u8BF7\u67E5\u770B\u54CD\u5E94\u5F00\u5173\u548C\u6743\u9650\u89C4\u5219\u3002"];
   });
@@ -54045,6 +54606,44 @@ function diagnosticCards(snapshot, latestReview) {
     return ["info", label, last];
   });
   return cards;
+}
+var issueLabels = {
+  EADDRINUSE: "\u672C\u5730\u7AEF\u53E3\u5DF2\u88AB\u5360\u7528",
+  EACCES: "\u8BBF\u95EE\u6743\u9650\u4E0D\u8DB3",
+  TIMEOUT: "\u8BFB\u53D6\u8D85\u65F6",
+  CONNECTION_FAILED: "\u8FDE\u63A5\u5931\u8D25",
+  MODEL_AUTH: "\u8BF7\u68C0\u67E5\u6A21\u578B\u51ED\u636E"
+};
+function issueLabel(code) {
+  return issueLabels[code] || "\u90E8\u5206\u72B6\u6001\u6682\u65F6\u65E0\u6CD5\u8BFB\u53D6";
+}
+function nextStep(cards) {
+  const [service, account, subscription, model, response] = cards;
+  const issue = [service, account, subscription, response, model].find((card) => card && card.status.tone !== "good");
+  if (issue) return issue;
+  return {
+    title: cards.length ? "\u9A8C\u8BC1\u5B9E\u9645\u6536\u53D1" : "\u6682\u672A\u8BFB\u5230\u8FD0\u884C\u72B6\u6001",
+    status: { tone: "info" },
+    detail: cards.length ? "\u8BF7\u5728 QQ \u79C1\u804A\u6216\u7FA4\u91CC @ \u673A\u5668\u4EBA\u3002\u82E5\u6CA1\u6709\u56DE\u590D\uFF0C\u8BF7\u67E5\u770B\u4F1A\u8BDD\u548C\u53D1\u9001\u524D\u5BA1\u6838\u8BB0\u5F55\u3002" : "\u8BF7\u7A0D\u540E\u518D\u70B9\u4E00\u6B21\u201C\u4E00\u952E\u8BCA\u65AD\u201D\u3002"
+  };
+}
+function diagnosticSummary({ snapshot, support, desktopMetadata, errors } = {}) {
+  const safe = createDiagnosticPreview(buildDiagnosticsInput({ snapshot, support, desktopMetadata, errors }));
+  const { versions, setup, status, health } = safe;
+  const cards = diagnosticCards(snapshot).slice(0, 5);
+  const next = nextStep(cards);
+  const process = setup.running === true ? "\u8FD0\u884C\u4E2D" : setup.running === false ? "\u5DF2\u505C\u6B62" : "\u5F85\u786E\u8BA4";
+  const port = status.listening === false ? "\u672A\u76D1\u542C" : status.actualPort || "\u5F85\u786E\u8BA4";
+  const issues = [...new Set(safe.errors.map(issueLabel))];
+  return [
+    "Roost \u684C\u9762\u7248\u8BCA\u65AD \xB7 " + (health.checkedAt ? formatterDate(health.checkedAt) : "\u68C0\u67E5\u65F6\u95F4\u5F85\u786E\u8BA4"),
+    "\u684C\u9762\u7248 " + (versions.product || "\u672A\u77E5") + " \xB7 \u4F1A\u8BDD\u5F15\u64CE " + (versions.dsh || "\u672A\u77E5"),
+    "Roost " + (versions.roost || "\u672A\u77E5") + " \xB7 QQ \u8FDE\u63A5 " + (versions.qqBot || "\u672A\u77E5"),
+    "QQ \u670D\u52A1\u8FDB\u7A0B " + process + " \xB7 \u672C\u5730\u7AEF\u53E3 " + port,
+    ...cards.map((card) => card.title + " \xB7 " + card.status.label),
+    ...issues.length ? ["\u8BFB\u53D6\u63D0\u9192 \xB7 " + issues.join("\u3001")] : [],
+    "\u4E0B\u4E00\u6B65 \xB7 " + next.detail
+  ].join("\n");
 }
 var SOURCE_TOOL_TITLES = Object.freeze({
   "ch-diag": "\u9891\u9053\u6392\u969C",
@@ -54091,9 +54690,16 @@ function createDiagnosticsPanel(React, uiDeps = {}) {
     const [preview, setPreview] = React.useState("");
     const [previewRecord, setPreviewRecord] = React.useState(null);
     const [exportState, setExportState] = React.useState(null);
+    const [copyState, setCopyState] = React.useState(null);
+    const fallbackRef = React.useRef(null);
     const generation = React.useRef(0);
+    React.useEffect(() => {
+      if (copyState?.text) fallbackRef.current?.select();
+    }, [copyState]);
     const readSources = React.useCallback(async () => {
-      const current = ++generation.current;
+      const current2 = ++generation.current;
+      setCopyState(null);
+      setExportState(null);
       setLoadState((previous) => ({
         ...previous,
         status: previous.checkedAt ? "stale-loading" : "loading",
@@ -54114,12 +54720,12 @@ function createDiagnosticsPanel(React, uiDeps = {}) {
           readDesktopMetadataProjection(services),
           readLatestReview(services?.api)
         ]);
-        if (current !== generation.current) return;
+        if (current2 !== generation.current) return;
         const statusResult = statusRead.status === "fulfilled" ? statusRead.value : null;
         const supportResult = supportRead.status === "fulfilled" ? supportRead.value : null;
         const metadataResult = metadataRead.status === "fulfilled" ? metadataRead.value : {
           kind: "unavailable",
-          message: String(metadataRead.reason?.message || metadataRead.reason || "\u4EA7\u54C1\u7248\u672C\u8BFB\u53D6\u5931\u8D25"),
+          message: "\u4EA7\u54C1\u7248\u672C\u8BFB\u53D6\u5931\u8D25",
           retryable: true
         };
         const supportValue = payloadOf(supportResult);
@@ -54127,10 +54733,10 @@ function createDiagnosticsPanel(React, uiDeps = {}) {
         setSnapshot(statusResult);
         setLatestReview(reviewRead.status === "fulfilled" ? reviewRead.value : null);
         setSupport(supportValue);
-        if (metadataValue) setDesktopMetadata(metadataValue);
-        const statusError = statusRead.status === "rejected" ? String(statusRead.reason?.message || statusRead.reason || "\u684C\u9762\u72B6\u6001\u8BFB\u53D6\u5931\u8D25") : "";
-        const supportError = supportResult && outcomeOf(supportResult).kind !== "ok" ? messageOf(supportResult, "\u7248\u672C\u4E0E\u5065\u5EB7\u6458\u8981\u8BFB\u53D6\u5931\u8D25") : "";
-        const metadataError = outcomeOf(metadataResult).kind !== "ok" ? messageOf(metadataResult, "\u7248\u672C\u4FE1\u606F\u6682\u672A\u8BFB\u53D6") : "";
+        setDesktopMetadata(metadataValue || null);
+        const statusError = statusResult ? "" : "\u684C\u9762\u72B6\u6001\u8BFB\u53D6\u5931\u8D25";
+        const supportError = supportValue ? "" : "\u7EC4\u4EF6\u7248\u672C\u8BFB\u53D6\u5931\u8D25";
+        const metadataError = metadataValue ? "" : "\u684C\u9762\u7248\u672C\u8BFB\u53D6\u5931\u8D25";
         setMetadataState((previous) => metadataValue ? { status: "ready", error: "", checkedAt: Date.now() } : {
           status: previous.checkedAt ? "stale" : "unavailable",
           error: metadataError,
@@ -54142,20 +54748,14 @@ function createDiagnosticsPanel(React, uiDeps = {}) {
           error: sourceErrors.join("\uFF1B"),
           checkedAt: Number(statusResult?.checkedAt) || Date.now()
         });
-      } catch (error) {
-        if (current !== generation.current) return;
+      } catch {
+        if (current2 !== generation.current) return;
         setSnapshot(null);
         setLatestReview(null);
-        setLoadState((previous) => ({
-          status: previous.checkedAt ? "stale" : "error",
-          error: String(error?.message || error),
-          checkedAt: previous.checkedAt
-        }));
-        setMetadataState((previous) => ({
-          status: previous.checkedAt ? "stale" : "unavailable",
-          error: String(error?.message || error),
-          checkedAt: previous.checkedAt
-        }));
+        setSupport(null);
+        setDesktopMetadata(null);
+        setLoadState({ status: "error", error: "\u684C\u9762\u72B6\u6001\u8BFB\u53D6\u5931\u8D25", checkedAt: 0 });
+        setMetadataState({ status: "unavailable", error: "\u684C\u9762\u7248\u672C\u8BFB\u53D6\u5931\u8D25", checkedAt: 0 });
       }
     }, [services]);
     React.useEffect(() => {
@@ -54166,15 +54766,28 @@ function createDiagnosticsPanel(React, uiDeps = {}) {
         services?.requestScope?.cancel?.("diagnostics:review");
       };
     }, [page, readSources, services]);
-    const input = buildDiagnosticsInput({
+    const sources = {
       snapshot,
       support,
       desktopMetadata,
-      errors: loadState.error ? [loadState.error] : []
-    });
+      errors: [loadState.error, metadataState.error].filter(Boolean)
+    };
+    const loading = loadState.status === "idle" || loadState.status.includes("loading");
+    const copySummary = async () => {
+      const current2 = generation.current;
+      const text2 = diagnosticSummary(sources);
+      setCopyState({ busy: true });
+      try {
+        await globalThis.navigator.clipboard.writeText(text2);
+        if (generation.current === current2) setCopyState({ copied: true });
+      } catch {
+        if (generation.current === current2) setCopyState({ text: text2 });
+      }
+    };
+    const input = buildDiagnosticsInput(sources);
     const versions = input.versions;
     const inputSignature = diagnosticInputSignature(input);
-    const previewCurrent = isDiagnosticPreviewCurrent(previewRecord, inputSignature);
+    const previewCurrent = !loading && isDiagnosticPreviewCurrent(previewRecord, inputSignature);
     const createPreview = () => {
       if (typeof services?.diagnostics?.createPreview !== "function") {
         setExportState({ tone: "bad", label: "\u672C\u673A\u6682\u4E0D\u652F\u6301\u8BCA\u65AD\u9884\u89C8" });
@@ -54212,6 +54825,7 @@ function createDiagnosticsPanel(React, uiDeps = {}) {
         setExportState({ tone: "warn", label: "\u8BF7\u5148\u751F\u6210\u6700\u65B0\u9884\u89C8" });
         return;
       }
+      const current2 = generation.current;
       setExportState({ tone: "info", label: "\u6B63\u5728\u751F\u6210\u8131\u654F\u5BFC\u51FA" });
       let downloaded = null;
       try {
@@ -54220,8 +54834,9 @@ function createDiagnosticsPanel(React, uiDeps = {}) {
             downloaded = payload;
           }
         });
+        if (generation.current !== current2) return;
         if (outcomeOf(result).kind !== "ok") {
-          setExportState({ tone: "bad", label: "\u5BFC\u51FA\u5931\u8D25", message: messageOf(result, "\u5BFC\u51FA\u5931\u8D25") });
+          setExportState({ tone: "bad", label: "\u5BFC\u51FA\u5931\u8D25\uFF0C\u8BF7\u590D\u5236\u4E0B\u65B9\u9884\u89C8\u3002" });
           return;
         }
         const value = payloadOf(result) || downloaded;
@@ -54235,13 +54850,13 @@ function createDiagnosticsPanel(React, uiDeps = {}) {
           label: saved ? "\u8131\u654F\u6587\u4EF6\u5DF2\u4FDD\u5B58" : "\u5DF2\u751F\u6210\u9884\u89C8\uFF0C\u5BBF\u4E3B\u672A\u63D0\u4F9B\u6587\u4EF6\u4FDD\u5B58",
           message: saved ? value?.filename : "\u53EF\u4ECE\u4E0B\u65B9\u9884\u89C8\u590D\u5236\u3002"
         });
-      } catch (error) {
-        setExportState({ tone: "bad", label: "\u5BFC\u51FA\u5931\u8D25", message: String(error?.message || error) });
+      } catch {
+        if (generation.current === current2) setExportState({ tone: "bad", label: "\u5BFC\u51FA\u5931\u8D25\uFF0C\u8BF7\u590D\u5236\u4E0B\u65B9\u9884\u89C8\u3002" });
       }
     };
-    const switchPage = (next) => navigate?.({
+    const switchPage = (next2) => navigate?.({
       section: "diagnostics",
-      page: next,
+      page: next2,
       scope: route?.scope
     });
     const sourceToolTab = String(route?.tab || "");
@@ -54291,6 +54906,8 @@ function createDiagnosticsPanel(React, uiDeps = {}) {
       );
     }
     const cards = diagnosticCards(snapshot, latestReview);
+    const next = nextStep(cards);
+    const issues = [...new Set((Array.isArray(snapshot?.errors) ? snapshot.errors : []).slice(0, 20).filter(Boolean).map((value) => issueLabel(diagnosticErrorCode(value))))];
     const versionRows = [
       ["\u4EA7\u54C1\u7248\u672C", versions.product || "\u6682\u672A\u8BFB\u53D6"],
       ["\u4F1A\u8BDD\u5F15\u64CE", versions.dsh || "\u6682\u672A\u8BFB\u53D6"],
@@ -54336,15 +54953,30 @@ function createDiagnosticsPanel(React, uiDeps = {}) {
         actions: h(
           React.Fragment,
           null,
-          h(Button, { busy: loadState.status.includes("loading"), onClick: readSources }, "\u4E00\u952E\u8BCA\u65AD"),
-          h(Button, { onClick: createPreview }, "\u751F\u6210\u8131\u654F\u9884\u89C8"),
+          h(Button, { "data-testid": "diagnostics-check", busy: loading, onClick: readSources }, "\u4E00\u952E\u8BCA\u65AD"),
           h(Button, {
+            "data-testid": "diagnostics-copy-summary",
             variant: "primary",
-            disabled: !previewCurrent,
-            onClick: download
-          }, previewCurrent ? "\u5BFC\u51FA\u9884\u89C8\u4E2D\u7684\u8BCA\u65AD\u6587\u4EF6" : "\u5148\u9884\u89C8\u518D\u5BFC\u51FA")
+            busy: copyState?.busy,
+            disabled: loading,
+            onClick: copySummary
+          }, "\u590D\u5236\u8131\u654F\u6458\u8981")
         )
       },
+      copyState?.copied ? h("div", { role: "status", className: "rpp-note" }, "\u5DF2\u590D\u5236\u8131\u654F\u6458\u8981\uFF0C\u53EF\u7C98\u8D34\u5230\u95EE\u9898\u53CD\u9988\u4E2D\u3002") : null,
+      copyState?.text ? h(
+        "div",
+        { className: "rpp-stack" },
+        h("div", { role: "status" }, "\u65E0\u6CD5\u81EA\u52A8\u590D\u5236\uFF0C\u5DF2\u9009\u4E2D\u8131\u654F\u6458\u8981\u3002\u8BF7\u6309 Ctrl+C \u590D\u5236\u3002"),
+        h("textarea", {
+          ref: fallbackRef,
+          className: "rpp-input",
+          "aria-label": "\u8131\u654F\u8BCA\u65AD\u6458\u8981",
+          readOnly: true,
+          rows: 10,
+          value: copyState.text
+        })
+      ) : null,
       loadState.error ? h(
         Notice,
         { tone: loadState.status === "stale" ? "warn" : "bad", title: "\u90E8\u5206\u8BCA\u65AD\u6765\u6E90\u4E0D\u53EF\u7528" },
@@ -54366,6 +54998,22 @@ function createDiagnosticsPanel(React, uiDeps = {}) {
           title: "\u6536\u53D1\u8BCA\u65AD",
           description: loadState.checkedAt ? `\u4E0A\u6B21\u68C0\u67E5 \xB7 ${formatDate(loadState.checkedAt)}\u3002\u5B9E\u9645\u6536\u53D1\u8BF7\u5728 QQ \u79C1\u804A\u6216\u7FA4\u91CC @ \u673A\u5668\u4EBA\u786E\u8BA4\u3002` : "\u5C1A\u672A\u5B8C\u6210\u53EA\u8BFB\u68C0\u67E5\u3002"
         },
+        !loading ? h(
+          Notice,
+          {
+            tone: next.status.tone === "info" ? "info" : "warn",
+            title: "\u4E0B\u4E00\u6B65 \xB7 " + next.title + (next.status.label ? "\uFF08" + next.status.label + "\uFF09" : "")
+          },
+          h(
+            "div",
+            { className: "rpp-row-between", "data-testid": "diagnostics-next-step" },
+            h("span", null, next.detail),
+            next.route && navigate ? h(Button, {
+              "data-testid": "diagnostics-next-action",
+              onClick: () => navigate(next.route)
+            }, "\u524D\u5F80" + next.action) : null
+          )
+        ) : null,
         cards.length ? h(
           "div",
           { className: "rpp-grid" },
@@ -54378,26 +55026,11 @@ function createDiagnosticsPanel(React, uiDeps = {}) {
           }, h("div", { className: "rpp-note" }, card.detail)))
         ) : h(Empty, { title: loadState.status === "loading" ? "\u6B63\u5728\u68C0\u67E5\u6536\u53D1\u72B6\u6001" : "\u6682\u65E0\u53EF\u663E\u793A\u72B6\u6001" })
       ),
-      snapshot?.errors?.length ? h(
-        Section,
-        {
-          index: "02",
-          title: "\u8BFB\u53D6\u63D0\u9192",
-          description: "\u53EA\u5C55\u793A\u672C\u6B21\u53EA\u8BFB\u68C0\u67E5\u8FD4\u56DE\u7684\u9519\u8BEF\u6458\u8981\uFF0C\u654F\u611F\u503C\u5DF2\u7ECF\u9690\u85CF\u3002"
-        },
-        h(
-          "div",
-          { className: "rpp-surface rpp-card rpp-stack" },
-          snapshot.errors.map((item, index) => h("div", {
-            className: "rpp-error",
-            key: index
-          }, redactDiagnosticText(item)))
-        )
-      ) : null,
+      issues.length ? h(Notice, { title: "\u8BFB\u53D6\u63D0\u9192", tone: "warn" }, issues.join("\u3001")) : null,
       h(
         Section,
         {
-          index: "03",
+          index: "02",
           title: "\u7248\u672C\u4FE1\u606F",
           description: "\u6392\u67E5\u95EE\u9898\u65F6\uFF0C\u8BF7\u4E00\u5E76\u63D0\u4F9B\u684C\u9762\u7248\u672C\u548C\u4EE5\u4E0B\u8FD0\u884C\u4FE1\u606F\u3002"
         },
@@ -54415,9 +55048,20 @@ function createDiagnosticsPanel(React, uiDeps = {}) {
       h(
         Section,
         {
-          index: "04",
+          index: "03",
           title: "\u8131\u654F\u5BFC\u51FA\u9884\u89C8",
-          description: "\u767D\u540D\u5355\u4EC5\u542B\u7248\u672C\u3001\u5E03\u5C14/\u6709\u9650\u72B6\u6001\u3001\u65F6\u95F4\u4E0E\u5DF2\u8131\u654F\u9519\u8BEF\u3002"
+          description: "\u9700\u8981\u63D0\u4F9B\u66F4\u591A\u6392\u67E5\u4FE1\u606F\u65F6\uFF0C\u53EF\u9884\u89C8\u5E76\u5BFC\u51FA JSON \u6587\u4EF6\u3002",
+          actions: h(
+            React.Fragment,
+            null,
+            h(Button, { "data-testid": "diagnostics-preview", disabled: loading, onClick: createPreview }, "\u751F\u6210\u8131\u654F\u9884\u89C8"),
+            h(Button, {
+              "data-testid": "diagnostics-export",
+              variant: "primary",
+              disabled: !previewCurrent,
+              onClick: download
+            }, previewCurrent ? "\u5BFC\u51FA\u9884\u89C8\u4E2D\u7684\u8BCA\u65AD\u6587\u4EF6" : "\u5148\u9884\u89C8\u518D\u5BFC\u51FA")
+          )
         },
         h(
           "div",
@@ -54493,70 +55137,6 @@ function createProductViews({ React, services, legacy, navigate } = {}) {
     "roost-product-settings": bind(settings.SettingsPanel),
     "roost-product-diagnostics": bind(diagnostics.DiagnosticsPanel)
   });
-}
-
-// client/src/shared/outcome.js
-function ok(value, checkedAt = Date.now()) {
-  return withStatus({ kind: "ok", value, checkedAt }, value);
-}
-function conflict(message, details = {}) {
-  return withStatus({
-    kind: "conflict",
-    message: cleanMessage(message),
-    currentRevision: details.currentRevision,
-    current: details.current,
-    httpStatus: details.httpStatus ?? 409
-  }, details.value);
-}
-function unavailable(message, details = {}) {
-  return withStatus({
-    kind: "unavailable",
-    message: cleanMessage(message),
-    retryable: details.retryable !== false,
-    mayHaveCommitted: details.mayHaveCommitted === true,
-    code: details.code,
-    httpStatus: details.httpStatus,
-    value: details.value
-  }, details.value);
-}
-function refused(message, details = {}) {
-  return withStatus({
-    kind: "refused",
-    message: cleanMessage(message),
-    field: details.field,
-    code: details.code,
-    httpStatus: details.httpStatus,
-    value: details.value
-  }, details.value);
-}
-function businessStatus(value) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return void 0;
-  return value.status;
-}
-function cleanMessage(value, maxLength = 600) {
-  let text2 = String(value ?? "").replace(/<[^>]*>/g, " ").replace(
-    /(?<![\\"])\b(authorization)\b(\s*[:=]\s*)(?:(?:bearer|basic|digest)\s+)?(?:"[^"]*"|'[^']*'|[^&#\s,;}]+)/gi,
-    "$1$2[redacted]"
-  ).replace(
-    /((?:\\?["'])?(?:access[_-]?key|login[_-]?password|x-roost-desktop-auth|dsh-desktop-session|roost_sid|api[_-]?key|app[_-]?secret|access[_-]?token|refresh[_-]?token|client[_-]?secret|token|secret|password|passphrase|authorization|cookie|private[_-]?key|key)(?:\\?["'])?\s*:\s*)(?:\\?["'](?:\\.|[^"'\\])*\\?["']|[^,\s}\]]+)/gi,
-    '$1"[redacted]"'
-  ).replace(
-    /\b(access[_-]?key|login[_-]?password|x-roost-desktop-auth|dsh-desktop-session|roost_sid|api[_-]?key|app[_-]?secret|access[_-]?token|refresh[_-]?token|client[_-]?secret|token|secret|password|passphrase|authorization|cookie|private[_-]?key|key)=([^&#\s,;}]+)/gi,
-    "$1=[redacted]"
-  ).replace(
-    /(?<![\\"])\b(access[_-]?key|login[_-]?password|x-roost-desktop-auth|dsh-desktop-session|roost_sid|api[_-]?key|app[_-]?secret|access[_-]?token|refresh[_-]?token|client[_-]?secret|token|secret|password|passphrase|authorization|cookie|private[_-]?key|key)\b\s*:\s*(?:"[^"]*"|'[^']*'|[^\s,;}]+)/gi,
-    "$1: [redacted]"
-  ).replace(/(https?:\/\/)[^/\s:@]+(?::[^/\s@]*)?@/gi, "$1<redacted>@").replace(/\b(bearer\s+)[^\s,;]+/gi, "$1[redacted]").replace(/-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?-----END [^-]*PRIVATE KEY-----/gi, "[redacted-private-key]").replace(/([A-Za-z]:[\\/]+Users[\\/]+)[^\\/\s"'<>]+/gi, "$1<redacted-user>").replace(
-    /\b(user|username|account|owner)(\s*[:=]\s*|\s+)(?!(?:is|was|not|id|name)\b)[A-Za-z0-9._-]{2,64}\b/gi,
-    "$1$2<redacted-user>"
-  ).replace(/\s+/g, " ").trim();
-  text2 = text2.slice(0, maxLength);
-  return text2;
-}
-function withStatus(outcome, value) {
-  const status = businessStatus(value);
-  if (status !== void 0) outcome.status = status;
-  return outcome;
 }
 
 // client/src/shared/request-scope.js
@@ -54831,7 +55411,7 @@ function timeoutOutcome(token) {
 var API_BASE = "/roost/api";
 var DEFAULT_READ_TIMEOUT_MS = 1e4;
 var DEFAULT_MODEL_TEST_TIMEOUT_MS = 6e4;
-var API_METHODS = deepFreeze({
+var API_METHODS = deepFreeze2({
   status: { read: ["GET", "/status"] },
   setup: {
     read: ["GET", "/setup"],
@@ -55168,9 +55748,9 @@ function withChatQuery(path, scope) {
   if (!scope || scope.kind === "global" || !scope.id) return path;
   return withQuery(path, { chatId: scope.id });
 }
-function deepFreeze(value) {
+function deepFreeze2(value) {
   if (!value || typeof value !== "object" || Object.isFrozen(value)) return value;
-  for (const child of Object.values(value)) deepFreeze(child);
+  for (const child of Object.values(value)) deepFreeze2(child);
   return Object.freeze(value);
 }
 
@@ -55185,7 +55765,7 @@ function createConfigDraft({
   let baseline = withoutRevision(config ?? value ?? {});
   let expectedRevision = normalizeRevision(revision);
   let changes = {};
-  let current = deepMerge(baseline, changes);
+  let current2 = deepMerge(baseline, changes);
   let conflictState = null;
   let disposed = false;
   function assertActive() {
@@ -55193,7 +55773,7 @@ function createConfigDraft({
   }
   function get() {
     assertActive();
-    return clone(current);
+    return clone(current2);
   }
   function getBaseline() {
     assertActive();
@@ -55211,14 +55791,14 @@ function createConfigDraft({
     if (!isPlainObject(patch)) throw new TypeError("config changes must be an object");
     const normalized = withoutRevision(patch);
     changes = deepMerge(changes, normalized);
-    current = deepMerge(baseline, changes);
+    current2 = deepMerge(baseline, changes);
     conflictState = null;
-    return clone(current);
+    return clone(current2);
   }
   function clearChanges() {
     assertActive();
     changes = {};
-    current = clone(baseline);
+    current2 = clone(baseline);
     conflictState = null;
   }
   function toRequest(mode = "patch") {
@@ -55226,7 +55806,7 @@ function createConfigDraft({
     assertRevision(expectedRevision);
     const selectedMode = String(mode);
     if (!MODES.has(selectedMode)) throw new TypeError(`unsupported config mode: ${selectedMode}`);
-    const body = selectedMode === "full" ? clone(current) : clone(changes);
+    const body = selectedMode === "full" ? clone(current2) : clone(changes);
     body.__revision = String(expectedRevision);
     return Object.freeze({
       mode: selectedMode,
@@ -55240,7 +55820,7 @@ function createConfigDraft({
     assertRevision(next?.revision);
     baseline = withoutRevision(next?.config ?? next?.value ?? {});
     expectedRevision = normalizeRevision(next?.revision);
-    current = deepMerge(baseline, changes);
+    current2 = deepMerge(baseline, changes);
     conflictState = null;
     return get();
   }
@@ -55254,7 +55834,7 @@ function createConfigDraft({
         expectedRevision = normalizeRevision(outcome.value.revision);
       }
       changes = {};
-      current = clone(baseline);
+      current2 = clone(baseline);
       conflictState = null;
       return outcome;
     }
@@ -55277,7 +55857,7 @@ function createConfigDraft({
     disposed = true;
     baseline = {};
     changes = {};
-    current = {};
+    current2 = {};
     conflictState = null;
   }
   return Object.freeze({
@@ -55353,164 +55933,6 @@ function clone(value) {
   if (value === void 0) return void 0;
   if (typeof structuredClone === "function") return structuredClone(value);
   return JSON.parse(JSON.stringify(value));
-}
-
-// client/src/shared/diagnostics.js
-var VERSION_KEYS = Object.freeze(["product", "dsh", "roost", "qqBot", "build"]);
-var STATUS_KEYS = Object.freeze(["listening", "fenceDegraded", "wantPort", "actualPort"]);
-var SETUP_KEYS = Object.freeze([
-  "desktopManaged",
-  "installed",
-  "running",
-  "hasCreds",
-  "ownersConfigured",
-  "ownerCount",
-  "verifyIdentity"
-]);
-var ROOST_KEYS = Object.freeze(["state", "transport", "transportPref", "lastAt"]);
-var HEALTH_KEYS = Object.freeze([
-  "ok",
-  "ready",
-  "installed",
-  "running",
-  "listening",
-  "configured",
-  "connected",
-  "state",
-  "code",
-  "checkedAt"
-]);
-var ISSUED_PREVIEWS = /* @__PURE__ */ new WeakSet();
-function createDiagnosticPreview(input = {}, checkedAt = Date.now()) {
-  const status = input.status && typeof input.status === "object" ? input.status : {};
-  const setup = input.setup && typeof input.setup === "object" ? input.setup : {};
-  const roost = status.roost && typeof status.roost === "object" ? status.roost : {};
-  const config = input.config && typeof input.config === "object" ? input.config : {};
-  const model = config.model && typeof config.model === "object" ? config.model : {};
-  const defaultModel = model.default && typeof model.default === "object" ? model.default : {};
-  const value = deepFreeze2({
-    schemaVersion: 1,
-    generatedAt: safeTime(checkedAt),
-    versions: pickScalars(input.versions, VERSION_KEYS),
-    status: {
-      ...pickScalars(status, STATUS_KEYS),
-      chatCount: safeCount(status.chats),
-      roost: {
-        ...pickScalars(roost, ROOST_KEYS),
-        lastError: redactText(roost.lastError)
-      },
-      statusErrors: sanitizeErrors(status.statusErrors)
-    },
-    setup: {
-      ...pickScalars(setup, SETUP_KEYS),
-      botCount: Array.isArray(setup.bots) ? setup.bots.length : void 0,
-      version: safeText(setup.version, 80)
-    },
-    model: {
-      provider: safeText(defaultModel.provider, 120),
-      model: safeText(defaultModel.model, 160),
-      effort: safeText(model.effort, 64)
-    },
-    health: pickScalars(input.safeHealth, HEALTH_KEYS),
-    errors: sanitizeErrors(input.statusErrors)
-  });
-  ISSUED_PREVIEWS.add(value);
-  return value;
-}
-function createDiagnosticsServices({ now = Date.now } = {}) {
-  const preview = (input = {}, options = {}) => createDiagnosticPreview(
-    input,
-    plainOptions(options).checkedAt ?? now()
-  );
-  const resolve = (input, options) => {
-    const opts = plainOptions(options);
-    const hasPreviewOption = Object.prototype.hasOwnProperty.call(opts, "preview");
-    const supplied = hasPreviewOption ? opts.preview : input;
-    if (hasPreviewOption || isPreviewShape(input)) {
-      if (!ISSUED_PREVIEWS.has(supplied)) {
-        return {
-          error: refused("\u8BCA\u65AD\u5BFC\u51FA\u53EA\u63A5\u53D7 createPreview \u751F\u6210\u5E76\u51BB\u7ED3\u7684\u5FEB\u7167", {
-            field: "preview"
-          })
-        };
-      }
-      return { value: supplied };
-    }
-    return {
-      value: preview(input, Object.prototype.hasOwnProperty.call(opts, "checkedAt") ? { checkedAt: opts.checkedAt } : {})
-    };
-  };
-  const toJson = (input = {}, options = {}) => {
-    const resolved = resolve(input, plainOptions(options));
-    if (resolved.error) throw new TypeError(resolved.error.message);
-    return `${JSON.stringify(resolved.value, null, 2)}
-`;
-  };
-  const download = (input = {}, options = {}) => {
-    const opts = plainOptions(options);
-    const resolved = resolve(input, opts);
-    if (resolved.error) return resolved.error;
-    const value = resolved.value;
-    const text2 = `${JSON.stringify(value, null, 2)}
-`;
-    const filename = opts.filename || `roost-diagnostics-${fileTime(value.generatedAt)}.json`;
-    const blob = typeof Blob === "function" ? new Blob([text2], { type: "application/json" }) : void 0;
-    const payload = Object.freeze({ filename, text: text2, blob, preview: value });
-    if (typeof opts.saveAs === "function") {
-      opts.saveAs(payload);
-      return ok(payload, now());
-    }
-    if (typeof opts.saveAs === "string") {
-      return refused("\u8BCA\u65AD\u5BFC\u51FA\u9700\u8981\u4E8C\u8FDB\u5236\u5199\u5165\u9002\u914D\u5668\uFF0C\u5B57\u7B26\u4E32\u4E0D\u662F\u4FDD\u5B58\u9002\u914D\u5668", {
-        field: "saveAs",
-        value: payload
-      });
-    }
-    return ok(payload, now());
-  };
-  return Object.freeze({ createPreview: preview, toJson, download });
-}
-function plainOptions(value) {
-  return value && typeof value === "object" && !Array.isArray(value) ? value : {};
-}
-function isPreviewShape(value) {
-  return Boolean(
-    value && typeof value === "object" && value.schemaVersion === 1 && Object.prototype.hasOwnProperty.call(value, "generatedAt")
-  );
-}
-function deepFreeze2(value) {
-  if (!value || typeof value !== "object" || Object.isFrozen(value)) return value;
-  for (const child of Object.values(value)) deepFreeze2(child);
-  return Object.freeze(value);
-}
-function sanitizeErrors(values) {
-  if (!Array.isArray(values)) return [];
-  return values.slice(0, 20).map((value) => redactText(value)).filter(Boolean);
-}
-function pickScalars(source, keys) {
-  if (!source || typeof source !== "object") return {};
-  return Object.fromEntries(keys.flatMap((key) => {
-    const value = source[key];
-    if (!["string", "number", "boolean"].includes(typeof value)) return [];
-    return [[key, typeof value === "string" ? redactText(value, 300) : value]];
-  }));
-}
-function redactText(value, maxLength = 600) {
-  return cleanMessage(value, maxLength).replace(/\b(?:sk|rk|pk)-[A-Za-z0-9_-]{8,}\b/g, "[redacted-key]").replace(/\b[0-9a-f]{16,64}\b/gi, "[redacted-id]").replace(/\b[A-Za-z0-9+/=_-]{48,}\b/g, "[redacted-value]");
-}
-function safeText(value, maxLength) {
-  return redactText(value, maxLength);
-}
-function safeCount(value) {
-  const number = Number(value);
-  return Number.isFinite(number) && number >= 0 ? Math.floor(number) : 0;
-}
-function safeTime(value) {
-  const number = Number(value);
-  return Number.isSafeInteger(number) && number >= 0 ? number : 0;
-}
-function fileTime(value) {
-  return new Date(safeTime(value) || Date.now()).toISOString().replace(/[:.]/g, "-");
 }
 
 // client/src/shared/dirty-forms.js
@@ -55821,15 +56243,15 @@ function exposeCanonical(outcome) {
     };
   }
   if (outcome.kind === "conflict") {
-    const current = outcome.current || outcome.progress;
-    return current ? {
+    const current2 = outcome.current || outcome.progress;
+    return current2 ? {
       ...outcome,
-      current,
-      progress: current,
+      current: current2,
+      progress: current2,
       value: Object.freeze({
         ok: false,
-        onboarding: current,
-        progress: current,
+        onboarding: current2,
+        progress: current2,
         revision: outcome.currentRevision,
         message: outcome.message
       })
@@ -55850,15 +56272,15 @@ var KIND_ALIASES = Object.freeze({
   user: "sender"
 });
 function createScopeContext(initial = { kind: "global", id: "" }) {
-  let current = normalizeScope2(initial);
+  let current2 = normalizeScope2(initial);
   let generation = 0;
   let disposed = false;
   function get() {
-    return Object.freeze({ ...current });
+    return Object.freeze({ ...current2 });
   }
   function set(next) {
     if (disposed) throw new Error("scope context has been disposed");
-    current = normalizeScope2(next);
+    current2 = normalizeScope2(next);
     generation += 1;
     return get();
   }
@@ -55873,12 +56295,12 @@ function createScopeContext(initial = { kind: "global", id: "" }) {
       scope: capturedScope,
       generation: capturedGeneration,
       key: capturedKey,
-      isCurrent: () => !disposed && generation === capturedGeneration && scopeKey(current) === capturedKey
+      isCurrent: () => !disposed && generation === capturedGeneration && scopeKey(current2) === capturedKey
     });
   }
   function toQuery(extra = {}) {
     const query = { ...extra };
-    if (current.kind !== "global" && current.id) query.chatId = current.id;
+    if (current2.kind !== "global" && current2.id) query.chatId = current2.id;
     return query;
   }
   function dispose() {
@@ -55893,9 +56315,9 @@ function createScopeContext(initial = { kind: "global", id: "" }) {
     capture,
     invalidate,
     toQuery,
-    isGlobal: () => current.kind === "global",
-    isReady: () => current.kind === "global" || current.id !== "",
-    scopeKey: () => scopeKey(current),
+    isGlobal: () => current2.kind === "global",
+    isReady: () => current2.kind === "global" || current2.id !== "",
+    scopeKey: () => scopeKey(current2),
     dispose
   });
 }

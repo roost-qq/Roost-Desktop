@@ -6,6 +6,7 @@ import {
   buildDiagnosticVersions,
   buildDiagnosticsInput,
   diagnosticCards,
+  diagnosticSummary,
   readLatestReview,
   readDesktopMetadataProjection,
   redactDiagnosticText,
@@ -46,6 +47,52 @@ test('read-only diagnosis separates registration, subscription, model and review
   assert.match(changed.at(-1).detail, /已放行/)
   assert.doesNotMatch(changed.at(-1).detail, /拦截/)
   assert.equal(buildDiagnosticHealth({ directLink: { stale: true, connected: true } }).connected, undefined)
+})
+
+test('copy and export reject unstructured data even inside allowed fields', () => {
+  const sensitive = 'private-name /home/local-path pasted-message https://example.invalid/ ' + secretToken
+  const snapshot = {
+    checkedAt: 1000,
+    service: { installed: true, running: false, listening: false, port: 443, reason: 'EADDRINUSE ' + sensitive, version: sensitive },
+    qq: { online: sensitive, owners: sensitive, configured: sensitive },
+    directLink: { state: sensitive, transport: sensitive, transportPreference: sensitive, lastError: 'ECONNRESET ' + sensitive },
+    model: { default: { provider: sensitive, model: sensitive }, effort: sensitive, credentials: sensitive, tested: sensitive },
+    response: { enabled: sensitive },
+    errors: ['TIMEOUT ' + sensitive],
+  }
+  const source = { snapshot, desktopMetadata: { productRelease: '0.4.0-beta.8', dshCoreVersion: sensitive },
+    support: { version: '1.5.0', build: sensitive, frameworkVersion: sensitive } }
+  const summary = diagnosticSummary(source)
+  const json = createDiagnosticsServices().toJson(buildDiagnosticsInput(source))
+  assert.doesNotMatch(summary + json, /private-name|local-path|pasted-message|example\.invalid|sk-|443/)
+  assert.match(summary, /0\.4\.0-beta\.8/)
+  assert.match(summary, /QQ 服务进程 已停止 · 本地端口 未监听/)
+  assert.match(summary, /下一步 · 检查是否重复启动/)
+  assert.match(json, /CONNECTION_FAILED/)
+  assert.deepEqual(JSON.parse(json).errors, ['EADDRINUSE', 'TIMEOUT'])
+})
+
+test('summary orders actionable blockers and never treats stale connections as verified', () => {
+  const snapshot = {
+    service: { running: true, listening: true, port: 2345 },
+    qq: { online: true },
+    directLink: { connected: true, subscribed: null },
+    model: { state: 'configured', tested: 'failed' },
+    response: { enabled: false },
+  }
+  const report = () => diagnosticSummary({ snapshot })
+  assert.match(report(), /本地端口 2345/)
+  assert.match(report(), /下一步 · 请在直连页/)
+  snapshot.directLink.subscribed = true
+  assert.match(report(), /下一步 · 收到消息后不会自动回复/)
+  snapshot.response.enabled = true
+  assert.match(report(), /下一步 · 请查看模型页/)
+  snapshot.model.tested = 'passed'
+  assert.match(report(), /下一步 · 请在 QQ 私聊/)
+  snapshot.service.stale = snapshot.qq.stale = snapshot.directLink.stale = true
+  assert.doesNotMatch(report(), /2345|QQ 账号 · 在线|已订阅|服务进程 运行中/)
+  assert.match(report(), /下一步 · 未读到最新状态/)
+  assert.match(diagnosticSummary(), /暂|稍后/)
 })
 
 test('desktop diagnostics download masks legacy links and managed session fields', () => {

@@ -38,7 +38,12 @@ async function choose(operation, decision) {
     String(launched.child.pid), '-Operation', operation, '-Decision', decision], options)
   const buttons = [...stdout.matchAll(/clicked (\d+)/g)].map(match => Number(match[1]))
   assert.deepEqual(buttons, { accept: [1], cancel: [2], veto: [1, 2], retry: [1, 4] }[decision])
-  assert.equal(await result, ['cancel', 'veto'].includes(decision) ? 2 : 0)
+  const code = await result
+  if (code === 42 || code === 43) {
+    const details = await readFile(join(dir, 'report.txt'), 'utf8').catch(() => 'No cleanup report')
+    assert.fail('Isolated uninstall failed (' + code + '): ' + details.slice(0, 1800))
+  }
+  assert.equal(code, ['cancel', 'veto'].includes(decision) ? 2 : 0)
   report[operation + '-' + decision] = buttons
 }
 async function start(folder, id) {
@@ -84,7 +89,9 @@ try {
     '!insertmacro RoostConfirmAndWait "$INSTDIR"',
     ...(remove ? [
     "System::Call '$PLUGINSDIR\\window-frame.dll::UninstallPayload(p r1, w \"$INSTDIR\", w \"Roost Desktop.exe\", w \"remove.exe\") i.r0 ?c'",
-    'IntCmp $0 0 +3', 'SetErrorLevel 42', 'Quit',
+    'IntCmp $0 0 +4',
+    "System::Call '$PLUGINSDIR\\window-frame.dll::UninstallPersist(p r1) ?c'",
+    'SetErrorLevel 42', 'Quit',
     "System::Call '$PLUGINSDIR\\window-frame.dll::UninstallFinish(p r1, w \"$INSTDIR\", w \"remove.exe\") i.r0 ?c'",
     'IntCmp $0 0 +3', 'SetErrorLevel 43', 'Quit',
     ] : ['FileOpen $0 "$EXEDIR\\ready.txt" w', 'FileWrite $0 "ready"', 'FileClose $0']),

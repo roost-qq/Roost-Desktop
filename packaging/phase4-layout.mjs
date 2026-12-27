@@ -8,7 +8,7 @@ import { roostStartupHtml } from '../upstream/deepseek-harness/apps/desktop/src/
 const pnpm = createRequire(new URL('../upstream/deepseek-harness/package.json', import.meta.url))
 const { chromium } = pnpm('./node_modules/.pnpm/playwright@1.61.1/node_modules/playwright')
 const esbuild = pnpm('./node_modules/.pnpm/esbuild@0.28.2/node_modules/esbuild')
-const [executablePath, reportPath] = process.argv.slice(2)
+const [executablePath, reportPath, axePath] = process.argv.slice(2)
 assert.ok(executablePath && reportPath)
 const built = await readFile(new URL('../upstream/dsh-roost/client/client.js', import.meta.url), 'utf8')
 const harness = await esbuild.build({
@@ -74,6 +74,7 @@ try {
     route.fulfill({ contentType: 'text/html', body: '<!doctype html><meta charset="utf-8"><style>html,body,#app{margin:0;height:100%}</style><div id="app"></div>' }) : route.abort())
   await page.goto('http://127.0.0.1/')
   await page.evaluate(() => { window.__ModuleLoader__ = { load: mod => { window.registration = mod } } })
+  if (axePath) await page.addScriptTag({ path: resolve(axePath) })
   await page.addScriptTag({ content: built })
   await page.addScriptTag({ content: harness.outputFiles[0].text })
   for (const width of [1270, 690, 380]) for (const theme of ['light', 'dark']) {
@@ -116,7 +117,15 @@ try {
         return { title: document.querySelector('h1').textContent, width: main.clientWidth,
           scrollWidth: main.scrollWidth, shellOverflow: shell.scrollWidth - shell.clientWidth }
       })
-      cases.push({ panel, theme, expanded: ['group','memory','dashboard'].includes(panel), ...metrics })
+      const accessibility = axePath ? await page.evaluate(async () => {
+        const { violations } = await window.axe.run(document.querySelector('#app'), {
+          resultTypes: ['violations'],
+        })
+        return violations.map(({ id, impact, nodes }) => ({
+          id, impact, targets: nodes.map(node => node.target),
+        }))
+      }) : undefined
+      cases.push({ panel, theme, expanded: ['group','memory','dashboard'].includes(panel), ...metrics, accessibility })
     }
   }
   const startup = []
@@ -141,6 +150,10 @@ try {
     clientSha256: createHash('sha256').update(built).digest('hex'), cases, errors }
   await writeFile(reportPath, JSON.stringify(report, null, 2) + '\n')
   assert.deepEqual(errors, [])
+  if (axePath) {
+    const severe = cases.flatMap(c => c.accessibility.filter(v => ['serious', 'critical'].includes(v.impact)))
+    assert.deepEqual([...new Set(severe.map(v => v.id))], [], 'Serious accessibility violations. Check the layout report.')
+  }
   assert.deepEqual(cases.filter(c => c.scrollWidth > c.width || c.shellOverflow > 0), [])
   console.log('Layout passed', cases.length)
 } finally {

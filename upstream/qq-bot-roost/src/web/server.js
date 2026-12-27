@@ -2255,6 +2255,7 @@ mail = null, mock = false, }) {
                             enabled: r ? true : false,
                             takenOver: r?.takenOver === true,
                             retrying: Boolean(r?.gateway?.reconnectTimer),
+                            nextRetryAt: r?.gateway?.reconnectTimer ? r.gateway.nextRetryAt ?? null : null,
                             quotaWaiting: Boolean(r?.gateway?.reconnectTimer && r.gateway.quotaWaiting),
                             error: r?.lastError ?? '',
                         };

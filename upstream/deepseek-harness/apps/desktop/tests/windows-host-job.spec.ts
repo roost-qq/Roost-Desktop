@@ -286,6 +286,23 @@ process.on('message', message => {
     expect(jobEvents(logPath).at(-1)).toBe('CloseHandle')
   })
 
+  it.runIf(process.platform === 'win32')('reaps the child and releases its Job if channel setup throws after spawn', async () => {
+    const { runtime, logPath } = runtimeWithEntry('setInterval(() => {}, 1000)')
+    const failure = new Error('channel setup failed')
+    const onFailure = vi.fn()
+    const host = new DesktopHostProcess(process.execPath, runtime, runtime, {
+      environment: { ...process.env, ROOST_DESKTOP_MANAGED: '1', ROOST_TEST_JOB_LOG: logPath },
+      channels: [{ attach: () => { throw failure } }],
+      onFailure,
+    })
+    hosts.push(host)
+    await expect(host.start()).rejects.toBe(failure)
+    await host.stop()
+    expect(onFailure).toHaveBeenCalledExactlyOnceWith(failure)
+    const events = readFileSync(logPath, 'utf8').trim().split(/\r?\n/u)
+    expect(events.filter(event => event === `${String(process.pid)}:CloseHandle`)).toHaveLength(1)
+  })
+
   it.runIf(process.platform === 'win32')('releases the Job when the Host executable cannot spawn', async () => {
     const { runtime, logPath } = runtimeWithEntry('')
     const host = new DesktopHostProcess(join(runtime, 'missing-node.exe'), runtime, runtime, {

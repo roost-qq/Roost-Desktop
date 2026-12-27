@@ -210,7 +210,7 @@ function openRoostStartup(): void {
   })
   startupWindow = window
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-  window.webContents.on('will-navigate', event => { event.preventDefault() })
+  window.webContents.on('will-navigate', (event) => { event.preventDefault() })
   window.once('closed', () => { if (startupWindow === window) startupWindow = undefined })
   app.once('before-quit', closeRoostStartup)
   void window.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(roostStartupHtml(dark))).then(() => {
@@ -1721,9 +1721,15 @@ async function main(desktopProduct: DesktopProduct, launch: { toTray: boolean })
     if (process.platform !== 'darwin') app.quit()
   })
   if (process.platform !== 'win32') powerMonitor.on('shutdown', () => { sessionEnding = true })
+  let quitCleanupFinished = false
+  // An installer handoff or a second quit can commit while a confirmation is open.
+  const quitCommitted = (): boolean => quitting || shellInstallerOwnsQuit
   const finishQuit = (): void => {
     quitting = true
     shuttingDown = true
+    const started = performance.now()
+    let cleanupFailed = false
+    if (isRoost) console.info('roost desktop shutdown', { phase: 'cleanup-start' })
     updateJournal?.action('quit-requested')
     rendererLeave.dispose()
     quitConfirmation.dispose()
@@ -1743,10 +1749,23 @@ async function main(desktopProduct: DesktopProduct, launch: { toTray: boolean })
       roostWebProxy?.dispose() ?? Promise.resolve(),
       platformView.dispose(),
       disposeFileDrag(),
-    ].map(cleanup => cleanup.catch((error: unknown) => { console.error(error) })))
-      .then(() => { app.quit() })
+    ].map(cleanup => cleanup.catch((error: unknown) => {
+      cleanupFailed = true
+      console.error(error)
+    }))).then(() => {
+      if (isRoost) console.info('roost desktop shutdown', {
+        phase: 'cleanup-finished', cleanupFailed, elapsedMs: Math.round(performance.now() - started),
+      })
+      quitCleanupFinished = true
+      app.quit()
+    })
   }
   app.on('before-quit', (event) => {
+    // Only the final app.quit() may close the windows while the Host and storage are draining.
+    if (quitting) {
+      if (!quitCleanupFinished) event.preventDefault()
+      return
+    }
     if (shellInstallerOwnsQuit) {
       shuttingDown = true
       rendererLeave.dispose()
@@ -1760,7 +1779,6 @@ async function main(desktopProduct: DesktopProduct, launch: { toTray: boolean })
       void platformView.dispose().catch((error: unknown) => { console.error(error) })
       return
     }
-    if (quitting) return
     event.preventDefault()
     if (quitAttempt !== undefined) {
       // A restart can supersede a task confirmation, never a pending unsaved-form decision.
@@ -1783,7 +1801,7 @@ async function main(desktopProduct: DesktopProduct, launch: { toTray: boolean })
             window.webContents.send(DESKTOP_IPC.rendererLeaveRequest, request)
           })
           const rendererSurvived = !window.isDestroyed() && !window.webContents.isDestroyed()
-          if (!approvedByRenderer || !rendererSurvived || quitting || shellInstallerOwnsQuit) {
+          if (!approvedByRenderer || !rendererSurvived || quitCommitted()) {
             restoreCancelledWelcome()
             return
           }
@@ -1791,12 +1809,12 @@ async function main(desktopProduct: DesktopProduct, launch: { toTray: boolean })
         if (skipQuitConfirmation || sessionEnding) { finishQuit(); return }
         try {
           const approved = await quitConfirmation.confirm()
-          if (quitting || shellInstallerOwnsQuit) return
+          if (quitCommitted()) return
           if (approved) { finishQuit(); return }
           restoreCancelledWelcome()
         } catch (error) {
           console.error(error)
-          if (!quitting && !shellInstallerOwnsQuit) finishQuit()
+          if (!quitCommitted()) finishQuit()
         }
       } catch (error) {
         console.error('desktop renderer leave:', error)

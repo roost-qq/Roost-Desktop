@@ -2,6 +2,13 @@
 
 Roost Desktop 是 Windows x64 桌面整合版。可以在一个窗口里接入模型和 QQ 机器人，管理工作区、会话、人格、记忆、权限和插件。
 
+## 0.4.0-beta.8 · 收信状态、诊断与退出改进
+
+- 工作台按实际订阅的机器人显示收信状态、账号尾号和服务端口。断线时可以看下次重试时间。手动停止或手机接管后，电脑仍会等你主动接回。
+- 在「诊断」页查看下一步建议，可直接复制脱敏摘要，或先预览再导出 JSON。摘要不包含密钥、聊天正文和原始日志。
+- 有未保存的设置时，按 Esc 可继续编辑。保存过程中会显示进度并阻止重复提交。退出时会等待后台服务清理，关闭到托盘仍可接收消息。
+- 修复群聊数字设置缺少读屏名称的问题。自动化测试可使用[桌面测试接入说明](docs/桌面测试接入.md)中的独立目录和就绪信号。
+
 ## 0.4.0-beta.7 · 界面更新、手机接管与安装改进
 
 - 点击左上角 Roost 返回工作台。侧栏可以用上下方向键移动焦点，按 Enter 打开选中页面。连接与模型的异常原因会直接显示在侧栏底部。模型、设置页面支持搜索。
@@ -18,7 +25,7 @@ Roost Desktop 是 Windows x64 桌面整合版。可以在一个窗口里接入�
 - 修复模型请求重试耗尽后，排队的下一条输入可能一直等待的问题。
 - Windows 构建优先选择带 C++ 工具的正式版 Visual Studio。没有匹配的正式版时，再查找 Preview 或 Insiders。
 
-**从 0.3 或更早版本升级**时，即使旧面板显示「内核已是最新」，仍需[下载完整 Windows 安装包](https://github.com/roost-qq/Roost-Desktop/releases/download/v0.4.0-beta.7/roost-desktop-0.4.0-beta.7-win-x64-unsigned.exe)。请先备份重要数据，再沿用原安装位置。无需删除用户目录或单独安装 `dsh-roost`。旧版的独立内核通道已停止更新。
+**从 0.3 或更早版本升级**时，即使旧面板显示「内核已是最新」，仍需[下载完整 Windows 安装包](https://github.com/roost-qq/Roost-Desktop/releases/download/v0.4.0-beta.8/roost-desktop-0.4.0-beta.8-win-x64-unsigned.exe)。请先备份重要数据，再沿用原安装位置。无需删除用户目录或单独安装 `dsh-roost`。旧版的独立内核通道已停止更新。
 
 ## 0.4.0-beta.4 · 整版更新
 
@@ -35,7 +42,7 @@ Roost Desktop 是 Windows x64 桌面整合版。可以在一个窗口里接入�
 
 ## 下载与安装
 
-[下载 Windows x64 完整安装包](https://github.com/roost-qq/Roost-Desktop/releases/download/v0.4.0-beta.7/roost-desktop-0.4.0-beta.7-win-x64-unsigned.exe) · [发布说明](https://github.com/roost-qq/Roost-Desktop/releases/tag/v0.4.0-beta.7) · [SHA-256 校验值](https://github.com/roost-qq/Roost-Desktop/releases/download/v0.4.0-beta.7/SHA256SUMS.txt)
+[下载 Windows x64 完整安装包](https://github.com/roost-qq/Roost-Desktop/releases/download/v0.4.0-beta.8/roost-desktop-0.4.0-beta.8-win-x64-unsigned.exe) · [发布说明](https://github.com/roost-qq/Roost-Desktop/releases/tag/v0.4.0-beta.8) · [SHA-256 校验值](https://github.com/roost-qq/Roost-Desktop/releases/download/v0.4.0-beta.8/SHA256SUMS.txt)
 
 测试版未签名，请核对来源和 SHA-256。
 

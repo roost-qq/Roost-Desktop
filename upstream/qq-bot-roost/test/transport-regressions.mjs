@@ -331,12 +331,17 @@ test('网关：会话创建配额耗尽时等重置，RESUME 与字段缺失不�
       shards: 1,
       session_start_limit: { total: 1000, remaining: 0, reset_after: 3600000, max_concurrency: 1 },
     });
+    const start = Date.now();
     void exhausted.start();
     await tick();
     assert.equal(FakeWS.instances.length, 0, '配额耗尽时不该建 WebSocket');
     assert.equal(exhausted.connecting, false, '配额耗尽后 connecting 必须复位，否则重连被卡死');
     assert.ok(exhausted.reconnectTimer, '配额耗尽应安排等待配额重置的重连');
     assert.equal(exhausted.attempt, 0, '配额等待不该推高退避次数');
+    assert.ok(exhausted.nextRetryAt >= start + 3_600_000 && exhausted.nextRetryAt <= Date.now() + 3_600_000);
+    assert.equal(exhausted.retryNow(), false);
+    exhausted.stop();
+    assert.equal(exhausted.nextRetryAt, null);
   }
 
   // 2) 已有 session（要走 RESUME）+ remaining=0：照常建连、发 RESUME，不被误挡

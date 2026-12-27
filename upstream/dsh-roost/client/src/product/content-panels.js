@@ -939,7 +939,7 @@ export function createContentPanels(React, uiDeps = {}) {
         h('div', { className: 'rpp-split' },
           h('aside', { className: 'rpp-card rpp-surface rpp-persona-picker' },
             h('div', { className: 'rpp-row-between' },
-              h('h3', null, '人设列表'),
+              h('h2', { className: 'rpp-section-title' }, '人设列表'),
               h(Status, { tone: listTone }, listState.status === 'ready' ? `${personas.length} 个` : listState.status === 'loading' ? '读取中' : '待刷新')),
             h('input', {
               type: 'search', className: 'rpp-input', 'aria-label': '搜索人格',
@@ -970,7 +970,7 @@ export function createContentPanels(React, uiDeps = {}) {
           h('div', { className: 'rpp-stack', style: { minWidth: 0 } },
             h('div', { className: 'rpp-card rpp-surface rpp-binding' },
               h('div', { className: 'rpp-row-between' },
-                h('h3', null, '人设绑定'),
+                h('h2', { className: 'rpp-section-title' }, '人设绑定'),
                 h(Status, { tone: listTone },
                   listState.status !== 'ready' ? '绑定待确认'
                     : bindChatId && boundName ? `已绑定 · ${boundName}`
@@ -1010,7 +1010,7 @@ export function createContentPanels(React, uiDeps = {}) {
             h('div', { className: 'rpp-card rpp-surface' },
               h('div', { className: 'rpp-row-between', style: { marginBottom: 10 } },
                 h('div', null,
-                  h('h3', null, `${selectedName} · 人格文档`),
+                  h('h2', { className: 'rpp-section-title' }, `${selectedName} · 人格文档`),
                   h('div', { className: 'rpp-note' },
                     '保存后，使用这个人设的会话都会采用新正文。')),
                 h(Status, { tone: documentStatus.tone }, documentStatus.label)),
@@ -1050,7 +1050,7 @@ export function createContentPanels(React, uiDeps = {}) {
                 }, '还原正文'))),
             h('div', { className: 'rpp-card rpp-surface' },
               h('div', { className: 'rpp-row-between', style: { marginBottom: 9 } },
-                h('h3', null, '人格记忆作用范围'),
+                h('h2', { className: 'rpp-section-title' }, '人格记忆作用范围'),
                 h(Status, { tone: scopeTone },
                   scopeState.status === 'ready' ? (scopeDraft.enabled ? '已启用' : '沿用原共享方式') : '未读取')),
               h(Notice, { tone: 'info', title: '只保存归属策略' },
@@ -1709,7 +1709,7 @@ export function createContentPanels(React, uiDeps = {}) {
         },
           h('div', { className: 'rpp-card rpp-surface' },
             h('div', { className: 'rpp-row-between', style: { marginBottom: 9 } },
-              h('h3', null, '浏览结果'),
+              h('h2', { className: 'rpp-section-title' }, '浏览结果'),
               h(Status, { tone: browseTone },
                 browseRange)),
             items.length

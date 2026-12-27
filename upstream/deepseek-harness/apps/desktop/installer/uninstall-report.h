@@ -211,13 +211,30 @@ inline DWORD Payload(Session& session, LPCWSTR directory, LPCWSTR executable, LP
         session.mainBlocked = false;
     }
     const std::wstring main = std::wstring(directory) + L"\\" + executable;
-    const DWORD attributes = GetFileAttributesW((L"\\\\?\\" + main).c_str());
+    const std::wstring extended = L"\\\\?\\" + main;
     DWORD error = ERROR_SUCCESS;
-    if (attributes == INVALID_FILE_ATTRIBUTES) {
-        error = GetLastError();
-        if (error == ERROR_FILE_NOT_FOUND) error = ERROR_SUCCESS;
-    } else if (attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) error = ERROR_ACCESS_DENIED;
-    else error = uninstall_data::Unlink(L"\\\\?\\" + main, attributes);
+    // A process can disappear from the snapshot before Windows releases its image.
+    // Retry only this executable, keeping the normal blocked-file dialog as fallback.
+    for (unsigned attempt = 0; ; ++attempt) {
+        const DWORD attributes = GetFileAttributesW(extended.c_str());
+        if (attributes == INVALID_FILE_ATTRIBUTES) {
+            error = GetLastError();
+            if (error == ERROR_FILE_NOT_FOUND) error = ERROR_SUCCESS;
+            break;
+        }
+        if (attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) {
+            error = ERROR_ACCESS_DENIED;
+            break;
+        }
+        error = uninstall_data::Unlink(extended, attributes);
+#ifdef ROOST_DESKTOP_MANUAL_PRODUCT
+        if (attempt >= 20 || (error != ERROR_SHARING_VIOLATION && error != ERROR_LOCK_VIOLATION
+            && error != ERROR_ACCESS_DENIED)) break;
+        Sleep(100);
+#else
+        break;
+#endif
+    }
     if (error) { session.mainBlocked = true; Add(session, L"Remove main executable; remaining cleanup not executed", main.c_str(), error); return error; }
     WIN32_FIND_DATAW entry{};
     HANDLE search = FindFirstFileW((std::wstring(L"\\\\?\\") + directory + L"\\*").c_str(), &entry);

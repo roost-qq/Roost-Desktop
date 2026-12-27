@@ -301,10 +301,7 @@ export class DesktopHostProcess {
     child.stderr?.setEncoding('utf8')
     child.stderr?.on('data', (chunk: string) => { this.stderr = (this.stderr + chunk).slice(-MAX_HOST_DIAGNOSTIC_CHARS) })
     child.stdout?.pipe(process.stdout)
-    const receivers = channels.map(channel => channel.attach(child, {
-      fail: (error) => { this.fail(error) },
-      stopping: () => this.stopping,
-    }))
+    const receivers: ReturnType<DesktopHostChannel['attach']>[] = []
     child.on('message', (message: unknown) => {
       if (typeof message === 'object' && message !== null && 'type' in message && message.type === 'plugin-operation') {
         const record = 'record' in message ? parsePluginOperationRecord(message.record) : undefined
@@ -373,6 +370,16 @@ export class DesktopHostProcess {
         resolve()
       })
     })
+    // A channel may throw during setup. Own the child and its exit promise before calling it.
+    try {
+      for (const channel of channels) receivers.push(channel.attach(child, {
+        fail: (error) => { this.fail(error) },
+        stopping: () => this.stopping,
+      }))
+    } catch (error: unknown) {
+      this.fail(error instanceof Error ? error : new Error(String(error)))
+      child.kill('SIGTERM')
+    }
     return this.readyPromise
   }
 
@@ -465,6 +472,8 @@ export class DesktopHostProcess {
     if (!graceful) child.kill('SIGTERM')
     if (!await exitsWithin(exited, 5_000)) {
       child.kill('SIGKILL')
+      // Descendants in our Windows Job can keep the Host's stdio open. Still require close.
+      this.releaseHostJob()
       if (!await exitsWithin(exited, 5_000)) {
         throw new Error('dsh desktop host did not exit after SIGKILL')
       }

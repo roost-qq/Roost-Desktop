@@ -155,6 +155,8 @@ test('permission → persona → permission keeps B, shows current binding after
   assert.equal(route.scope.id, 'B')
   root.rerender(view())
   await flush()
+  assert.equal(document.querySelector('.rpp-persona-picker h2')?.textContent, '人设列表')
+  assert.equal(document.querySelector('.rpp-binding h2')?.textContent, '人设绑定')
   const doc = () => document.querySelector('.rpp-persona-text')
   assert.equal(doc().value, 'original a')
   fireEvent.change(doc(), { target: { value: 'keep my draft' } })
@@ -178,6 +180,7 @@ test('memory list drops delayed A → B → A responses and a failed B never exp
   } }
   const route = { section: 'persona-memory', page: 'memory', scope: { kind: 'group', id: 'A' } }
   render(h(PersonaMemoryPanel, { route, services }))
+  assert.equal(document.querySelector('.rpp-grid h2')?.textContent, '浏览结果')
   const choose = async id => {
     fireEvent.change(document.querySelector('select.rpp-select'), { target: { value: id } })
     await flush()
@@ -289,6 +292,14 @@ for (const [name, load] of [['source', () => createLegacyClient(() => React)], [
     }
     root.rerender(view('A'))
     await flush()
+    const numbers = [...document.querySelectorAll('.roost-g-row input[type="number"]')]
+    assert.ok(numbers.length > 0)
+    for (const row of new Set(numbers.map(input => input.closest('.roost-g-row')))) {
+      const labels = [...row.querySelectorAll('input[type="number"]')].map(input => input.getAttribute('aria-label'))
+      assert.ok(labels.every(label => label?.trim()))
+      assert.equal(new Set(labels).size, labels.length)
+      if (labels.length === 1) assert.equal(labels[0], row.querySelector('.roost-g-label b').textContent)
+    }
     change('4', '8')
     assert.equal(dirtyForms.list().length, 1)
     await click(button('放弃未保存的修改'))

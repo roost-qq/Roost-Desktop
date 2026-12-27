@@ -233,9 +233,19 @@ describe('Roost program path and display integration', () => {
     return product
   }
 
-  it('uses only the packaged QQ program directory', () => {
-    expect(resolveRoostProgramDirectory(roostProduct(false), {}, 'C:\\Program Files\\Roost Desktop\\resources'))
-      .toBe('C:\\Program Files\\Roost Desktop\\resources\\roost-qq')
+  it('uses only packaged QQ code even when the launcher supplies development and legacy overrides', () => {
+    const environment = {
+      DSH_DESKTOP_PRODUCT: 'roost',
+      ROOST_DESKTOP_DATA_ROOT: 'D:\\Test Profile',
+      ROOST_DESKTOP_SEED_DIR: 'D:\\Test QQ',
+      ROOST_DESKTOP_QQ_DIR: 'D:\\Legacy QQ',
+      ROOST_DESKTOP_KERNEL_ROOT: 'D:\\Legacy Kernel',
+    }
+    const resources = win32.join(INSTALLATION_DIRECTORY, 'resources')
+    expect(resolveRoostProgramDirectory(roostProduct(false), environment, resources))
+      .toBe(win32.join(resources, 'roost-qq'))
+    expect(resolveRoostProgramDirectory(roostProduct(true), environment, resources))
+      .toBe(environment.ROOST_DESKTOP_SEED_DIR)
   })
 
   it('requires an explicit development QQ program directory', () => {

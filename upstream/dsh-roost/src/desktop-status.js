@@ -182,7 +182,7 @@ export function shapeDesktopStatus({
     now,
     staleAfterMs,
     source: 'desktop+/setup',
-    available: Boolean(status && setup),
+    available: Boolean(status && setup && !status.stale && !setup.stale),
     value: {
       state: setup?.running ? 'ready' : setup?.installed ? 'stopped' : 'unavailable',
       installed: setup?.installed === true,
@@ -190,6 +190,7 @@ export function shapeDesktopStatus({
       listening: status?.listening === true,
       desktopManaged: setup?.desktopManaged === true,
       port: numberOr(status?.actualPort, setup?.port, 0),
+      roostPort: numberOr(setup?.port, 0),
       version: text(setup?.version),
       reason: text(status?.serverError),
     },
@@ -203,7 +204,7 @@ export function shapeDesktopStatus({
     now,
     staleAfterMs,
     source: '/status.roost',
-    available: Boolean(status?.roost),
+    available: Boolean(status?.roost && !status.stale && !status.roost.stale),
     value: {
       state: directLinkState(roostState),
       connected: roostState === 'online',
@@ -217,9 +218,9 @@ export function shapeDesktopStatus({
     },
   });
 
-  const qqAccount = accountState(setup, qqHealth);
-  const main = Array.isArray(setup?.bots) ? setup.bots.find(bot => bot?.id === 'main') : null;
-  const ownerCount = main?.ownerCount ?? setup?.ownerCount ?? (Array.isArray(setup?.owners) ? setup.owners.length : null);
+  const qqAccount = accountState(setup, qqHealth, status?.roost?.bot);
+  const selected = Array.isArray(setup?.bots) ? setup.bots.find(bot => bot?.id === (qqAccount.botId || 'main')) : null;
+  const ownerCount = selected?.ownerCount ?? setup?.ownerCount ?? (Array.isArray(setup?.owners) ? setup.owners.length : null);
   const qq = section(previous.qq, {
     checkedAt,
     now,
@@ -232,9 +233,12 @@ export function shapeDesktopStatus({
       online: qqAccount.online,
       bots: qqAccount.total,
       onlineBots: qqAccount.onlineCount,
+      botId: qqAccount.botId || '',
+      appIdSuffix: qqAccount.appIdSuffix || '',
       takenOver: qqAccount.takenOver === true,
       retrying: qqAccount.retrying === true,
       quotaWaiting: qqAccount.quotaWaiting === true,
+      nextRetryAt: qqAccount.nextRetryAt ?? null,
       owners: Number.isSafeInteger(ownerCount) && ownerCount >= 0 ? ownerCount : null,
     },
   });
@@ -301,6 +305,7 @@ export function shapeDesktopStatus({
     service,
     qq,
     directLink,
+    reception: receptionStatus({ service, qq, directLink }),
     model,
     response,
   });
@@ -327,23 +332,51 @@ function section(previousValue, { checkedAt, now, staleAfterMs, source, availabl
   });
 }
 
-export function accountState(setup, qqHealth) {
+// A connected QQ account alone does not prove that the desktop subscription
+// can receive messages. Reply policy and model availability are independent.
+export function receptionStatus({ service, qq, directLink } = {}) {
+  const state = service?.stale || qq?.stale || directLink?.stale ? 'stale'
+    : service?.state === 'unknown' ? 'unknown'
+    : qq?.configured === false ? 'unconfigured'
+    : service?.running === false ? 'stopped'
+    : !qq?.configured || qq.state === 'unknown' ? 'unknown'
+    : qq.takenOver ? 'takenOver'
+    : qq.quotaWaiting ? 'quotaWaiting'
+    : qq.retrying ? 'retrying'
+    : qq.state === 'checking' ? 'connecting'
+    : !qq.online ? 'offline'
+    : directLink?.state === 'unknown' || directLink?.subscribed === null ? 'subscriptionPending'
+    : !service?.running || !directLink?.connected ? 'disconnected'
+    : directLink.subscribed !== true ? 'subscriptionPending' : 'ready';
+  return Object.freeze({ state, ready: state === 'ready' });
+}
+
+export function accountState(setup, qqHealth, linkBot) {
   const bots = Array.isArray(qqHealth?.bots) ? qqHealth.bots : [];
-  const indicators = bots.map((bot) => {
+  const onlineOf = (bot) => {
     if (typeof bot?.online === 'boolean') return bot.online;
     if (bot?.state === 'online') return true;
     if (bot?.state === 'offline') return false;
     return undefined;
-  });
-  const knownIndicators = indicators.filter((value) => value !== undefined);
-  const known = qqHealth?.ok === true && knownIndicators.length === bots.length && bots.length > 0;
-  const onlineCount = knownIndicators.filter(Boolean).length;
+  };
+  const onlineCount = bots.filter(onlineOf).length;
   if (setup?.hasCreds === false) {
-    return { known: qqHealth?.ok === true, state: 'unconfigured', online: false, total: 0, onlineCount: 0 };
+    return { known: !setup.stale, state: 'unconfigured', online: false, total: 0, onlineCount: 0 };
   }
   if (setup?.installed === true && setup.running === false && setup.hasCreds === true) {
     return { known: true, state: 'offline', online: false, total: setup.bots?.length || 1, onlineCount: 0 };
   }
+  // The subscribed bot, not the count of online runtimes, determines readiness.
+  const configured = Array.isArray(setup?.bots) ? setup.bots : [];
+  const id = text(linkBot?.id || qqHealth?.current || (configured.length === 1 && configured[0]?.id) || '');
+  const matches = bots.filter(bot => (!id || bot?.id === id)
+    && (!linkBot?.appId || text(bot?.appId) === text(linkBot.appId)));
+  const bot = matches.length === 1 ? matches[0] : null;
+  const saved = configured.find(item => item?.id === bot?.id);
+  const appId = text(bot?.appId).trim();
+  const online = onlineOf(bot);
+  const known = qqHealth?.ok === true && !qqHealth.stale && !setup?.stale && online !== undefined
+    && (!configured.length || (saved && (saved.appId == null || (appId && text(saved.appId).trim() === appId))));
   if (!known) {
     return {
       known: false,
@@ -353,13 +386,19 @@ export function accountState(setup, qqHealth) {
       onlineCount,
     };
   }
+  const takenOver = !online && bot.takenOver === true;
+  const quotaWaiting = !online && !takenOver && bot.quotaWaiting === true;
+  const retrying = !online && !takenOver && (quotaWaiting || bot.retrying === true);
   return {
     known: true,
-    state: onlineCount > 0 ? 'online' : bots.some(bot => bot?.state === 'starting') ? 'checking' : 'offline',
-    takenOver: !onlineCount && bots.some(bot => bot?.takenOver === true),
-    retrying: !onlineCount && bots.some(bot => bot?.retrying === true),
-    quotaWaiting: !onlineCount && bots.some(bot => bot?.quotaWaiting === true),
-    online: onlineCount > 0,
+    state: online ? 'online' : !takenOver && (bot.state === 'starting' || retrying) ? 'checking' : 'offline',
+    botId: text(bot.id),
+    appIdSuffix: /^\d{5,}$/.test(appId) ? appId.slice(-4) : '',
+    takenOver,
+    retrying,
+    quotaWaiting,
+    nextRetryAt: retrying && Number.isSafeInteger(bot.nextRetryAt) && bot.nextRetryAt > 0 ? bot.nextRetryAt : null,
+    online,
     total: bots.length,
     onlineCount,
   };
@@ -405,7 +444,6 @@ function safeBot(bot) {
   return {
     id: text(bot.id),
     name: text(bot.name),
-    appId: text(bot.appId),
   };
 }
 

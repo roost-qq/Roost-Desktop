@@ -993,6 +993,7 @@ function createUi(React) {
         role: 'tab',
         tabIndex: item === selected ? 0 : -1,
         className: 'rpp-tab',
+        'data-testid': `roost-tab-${item.id}`,
         disabled: item.disabled === true,
         'aria-selected': item.id === value ? 'true' : 'false',
         onClick: () => onChange(item.id),
@@ -1035,6 +1036,7 @@ function createUi(React) {
         key: step.id,
         type: 'button',
         className: 'rpp-step',
+        'data-testid': `roost-step-${step.id}`,
         'data-verified': step.verified ? 'true' : undefined,
         disabled,
         title: [step.summary, step.status].filter(Boolean).join(' · '),
@@ -1048,7 +1050,8 @@ function createUi(React) {
   }
 
   function Meter({ current, total }) {
-    return h('div', { className: 'rpp-meter', 'aria-label': `向导进度 ${current + 1}/${total}` },
+    return h('div', { className: 'rpp-meter', role: 'progressbar', 'aria-label': '向导进度',
+      'aria-valuemin': 1, 'aria-valuenow': current + 1, 'aria-valuemax': total },
       Array.from({ length: total }, (_, index) => h('span', {
         key: index,
         'data-done': index <= current ? 'true' : 'false',

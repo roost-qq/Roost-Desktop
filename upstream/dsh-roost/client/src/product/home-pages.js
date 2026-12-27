@@ -3,8 +3,8 @@ import { glyph } from './artwork.js'
 import { inspectWizardStep } from './wizard-checks.js'
 import { createConnectionPanels, createQqService } from './connection-panels.js'
 import { createModelPanel } from './model-panel.js'
-import { shapeDesktopStatus } from '../../../src/desktop-status.js'
-import { createReconnectButton } from './qq-reconnect.js'
+import { receptionStatus, shapeDesktopStatus } from '../../../src/desktop-status.js'
+import { createReconnectButton, createRetryCountdown } from './qq-reconnect.js'
 import { ReleaseNoticeFactory } from './maintenance-panel.js'
 
 export const WIZARD_STEPS = Object.freeze([
@@ -419,6 +419,7 @@ export function createHomePages(React, uiDeps = {}) {
   } = ui
   const h = React.createElement
   const ReconnectButton = createReconnectButton(React, Button)
+  const RetryCountdown = createRetryCountdown(React)
   const ReleaseNotice = ReleaseNoticeFactory(React, ui)
   const connections = createConnectionPanels(React, ui)
   const models = createModelPanel(React, ui)
@@ -637,8 +638,8 @@ export function createHomePages(React, uiDeps = {}) {
           read('/status', 'direct', signal), read('/setup', 'setup', signal), read('/account/bots', 'qq', signal),
         ])
         if (closed || signal.aborted || seq !== generation.current) return
-        const { qq, directLink, service } = shapeDesktopStatus({ status, setup, qqHealth, previous })
-        const next = { ...previous, qq, directLink, service }
+        const { qq, directLink, service, reception } = shapeDesktopStatus({ status, setup, qqHealth, previous })
+        const next = { ...previous, qq, directLink, service, reception }
         setSnapshot(prev => prev.status === 'ready' ? { ...prev, value: next } : prev)
         if (foreground || Date.now() - lastChats >= 15000 || directLink.lastAt > (previous?.directLink?.lastAt || 0)) {
           lastChats = Date.now()
@@ -671,6 +672,16 @@ export function createHomePages(React, uiDeps = {}) {
       }
     }, [services, readStatus, readRecentChats, snapshot.status])
     const qq = value?.qq
+    const reception = snapshot.status === 'ready'
+      ? value?.reception ?? receptionStatus(value || {})
+      : { state: snapshot.status === 'stale' ? 'stale' : 'unknown', ready: false }
+    const receptionLabel = {
+      ready: '可以接收消息', stopped: '服务已停，点「重新连接」接收消息', unconfigured: '请先添加账号',
+      takenOver: '可在本机接回', connecting: '等待连接', offline: '等待连接',
+      retrying: '自动重连中', quotaWaiting: '等待额度恢复',
+      subscriptionPending: '订阅待确认', disconnected: '等待直连接通',
+    }[reception.state] || '待确认'
+    const botLabel = [qq?.botId, qq?.appIdSuffix && `尾号 ${qq.appIdSuffix}`].filter(Boolean).join(' · ')
     const reconnect = qq?.configured && !qq.quotaWaiting && (qq.stale || !qq.online)
       && (qq.state !== 'checking' || qq.retrying)
     const owners = value?.qq?.owners
@@ -717,7 +728,7 @@ export function createHomePages(React, uiDeps = {}) {
           h('span', null, row.reason),
           h(Button, { trailingIcon: 'next', onClick: () => go('home', 'wizard', { scope: { repair: row.id } }) },
             '检查' + row.label)))),
-      showOwnerTip && h('aside', { className: 'rpp-owner-reminder rpp-row-between', role: 'status' },
+      showOwnerTip && h('div', { className: 'rpp-owner-reminder rpp-row-between', role: 'status' },
         h('div', null, h('strong', null, '尚未绑定主人'), h('span', null, '稍后可在「连接 → 直连与主人」中设置。')),
         h('div', { className: 'rpp-actions' },
           h(Button, { variant: 'quiet', onClick: () => setShowOwnerTip(false) }, '知道了'),
@@ -726,7 +737,7 @@ export function createHomePages(React, uiDeps = {}) {
         ? h(Notice, { tone: snapshot.status === 'stale' ? 'warn' : 'bad', title: '部分状态未读取' },
             `${snapshot.error}。暂时无法更新的项目会标记“已过期”，并继续显示上次结果；不能据此判断成功或失败。`)
         : null,
-      h('div', { className: 'rpp-dashboard-layout' },
+      h('div', { className: 'rpp-dashboard-layout', 'data-testid': 'home-dashboard' },
       h(Section, {
         title: '运行状态',
         description: '连接状态自动刷新，不调用模型或发送消息。',
@@ -777,13 +788,13 @@ export function createHomePages(React, uiDeps = {}) {
           },
             h(KeyValue, {
               rows: [
-                ['机器人', qq?.bots == null ? '—' : `${qq.bots} 个`],
+                ['机器人', botLabel || (qq?.bots == null ? '—' : `${qq.bots} 个`)],
+                ...(value?.service?.roostPort ? [['服务端口', value.service.roostPort]] : []),
                 ['主人', qq?.owners == null ? '—' : qq.owners > 0 ? `${qq.owners} 人` : '未绑定'],
-                ['消息', !qq || qq.stale || qq.state === 'unknown' || value?.service?.stale || snapshot.status !== 'ready' ? '待确认'
-                  : qq.takenOver ? '可在本机接回' : !qq.configured ? '请先添加账号'
-                    : value?.service?.running === false ? '服务已停，点「重新连接」接收消息'
-                      : !qq.online ? '等待连接' : subscriptionUnknown ? '订阅待确认'
-                        : value?.service?.running && value?.directLink?.connected ? '可以接收消息' : '等待直连接通'],
+                ['消息', h('span', { 'data-testid': 'qq-reception', 'data-reception-state': reception.state,
+                  'data-reception-ready': String(reception.ready) }, receptionLabel)],
+                ...(['retrying', 'quotaWaiting'].includes(reception.state) && qq?.nextRetryAt
+                  ? [['下次重试', h(RetryCountdown, { nextRetryAt: qq.nextRetryAt })]] : []),
               ],
             })),
           h(StatusCard, {

@@ -10,7 +10,9 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { setTimeout as delay } from 'node:timers/promises'
 import { lanAdapters } from '../upstream/dsh-roost/src/memory-link.js'
+import { waitForRoostReady } from './roost-readiness.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const require = createRequire(new URL('../upstream/deepseek-harness/package.json', import.meta.url))
@@ -48,7 +50,8 @@ export async function checkLinkUI(companion) {
     const page = await desktop.firstWindow({ timeout: 60000 })
     page.setDefaultTimeout(15000)
     await page.waitForURL('dsh-app://app/**', { timeout: 60000 })
-    await page.waitForFunction(() => typeof window.__ROOST_PRODUCT_NAVIGATION_BRIDGE__?.requestRoute === 'function')
+    result.readiness = await waitForRoostReady(page)
+    assert.equal(result.readiness.receiveReady, false)
     assert.equal(await desktop.evaluate(({ app }) => app.getPath('userData')), join(data, 'shell'))
     assert.ok(await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().every(w => !w.isVisible())))
     const product = await page.evaluate(() => window.dshDesktop.productMetadata())
@@ -98,10 +101,18 @@ export async function checkLinkUI(companion) {
     return result
   } finally {
     if (desktop) {
+      const children = await desktop.evaluate(({ app }) => app.getAppMetrics()
+        .filter(m => m.type !== 'Browser').map(m => m.pid)).catch(() => [])
       await desktop.evaluate(({ BrowserWindow }) => {
         for (const window of BrowserWindow.getAllWindows()) window.emit('session-end', {})
       }).catch(() => {})
       await desktop.close()
+      const alive = pid => {
+        try { process.kill(pid, 0); return true } catch (error) { return error.code !== 'ESRCH' }
+      }
+      for (let i = 0; i < 50 && children.some(alive); i++) await delay(100)
+      assert.equal(children.filter(alive).length, 0, 'Electron child processes still running')
+      result.electronChildrenExited = children.length
     }
     assert.equal(dirname(profile), staging)
     await rm(profile, { recursive: true, force: true, maxRetries: 12, retryDelay: 120 })

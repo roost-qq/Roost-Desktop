@@ -228,8 +228,8 @@ test('candidate verifier maps the rebuilt client and key business sources', () =
     },
     {
       version: 2,
-      packagedSourceCount: 57,
-      clientSourceFileCount: 33,
+      packagedSourceCount: 58,
+      clientSourceFileCount: 34,
     },
   )
   assert.deepEqual(
@@ -243,6 +243,8 @@ test('candidate verifier maps the rebuilt client and key business sources', () =
     file.asar === 'dsh/node_modules/dsh-roost/client/src/product/memory-sync-panel.js'))
   assert.ok(packagedSourceFiles(projectRoot).some(file =>
     file.asar === 'dsh/node_modules/dsh-roost/client/src/product/qq-reconnect.js'))
+  assert.ok(packagedSourceFiles(projectRoot).some(file =>
+    file.asar === 'dsh/node_modules/dsh-roost/client/src/app/desktop-readiness.js'))
   assert.ok(packagedSourceFiles(projectRoot).some(file =>
     file.asar === 'dsh/node_modules/dsh-roost/src/desktop-reconnect.js'))
   assert.ok(packagedSourceFiles(projectRoot).some(file =>

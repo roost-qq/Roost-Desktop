@@ -610,6 +610,89 @@ test('all product navigation waits for the dirty barrier before route or panel c
   services.dispose()
 })
 
+test('saving a draft locks navigation and ignores double submission until it settles', async () => {
+  const save = Promise.withResolvers()
+  let saves = 0
+  const services = { dirtyForms: {
+    hasDirty: () => true,
+    requestLeave({ action }) {
+      if (action !== 'save') return { kind: 'ok', value: { dirty: true } }
+      saves++
+      return save.promise
+    },
+  } }
+  const { integration, ctx, selected, registrations } = fixture({
+    services, readSetup: async () => ({ desktopManaged: true }),
+  })
+  const handle = integration.apply(ctx)
+  await handle.pendingSetup
+  try {
+    await integration.navigate({ section: 'models' })
+    const prompt = dirtyPromptTree(registrations)
+    prompt.props.onKeyDown({ key: 'Escape', preventDefault() {}, stopPropagation() {} })
+    assert.equal(integration.navigation.getPending(), null)
+    await integration.navigate({ section: 'models' })
+    const saving = integration.navigation.approve('save')
+    const busy = dirtyPromptTree(registrations)
+    assert.equal(busy.props['aria-busy'], true)
+    assert.ok(collectElements(busy, n => n.type === 'button').every(b => b.props.disabled))
+    assert.equal((await integration.navigation.approve('save')).committed, false)
+    assert.equal((await integration.navigate({ section: 'settings' })).committed, false)
+    integration.navigation.cancel()
+    assert.equal(integration.navigation.getPending().busy, 'save')
+    assert.equal(saves, 1)
+    assert.deepEqual(selected, [])
+    save.resolve({ kind: 'ok', value: { dirty: false } })
+    assert.equal((await saving).committed, true)
+    assert.deepEqual(selected, [PANEL_BY_SECTION.models])
+  } finally {
+    handle.dispose()
+  }
+})
+
+test('managed readiness reports only fresh, confirmed reception and unhooks on disposal', async () => {
+  let snapshot, reads = 0, listener
+  const services = { desktopStatus: {
+    read() { reads++; if (!snapshot) throw new Error('private-data'); return snapshot },
+    subscribe(fn) { listener = fn; return () => { listener = null } },
+  } }
+  const { integration, ctx } = fixture({ services, readSetup: async () => ({ desktopManaged: true }) })
+  const handle = integration.apply(ctx)
+  await handle.pendingSetup
+  const bridge = globalThis.__ROOST_PRODUCT_NAVIGATION_BRIDGE__
+  try {
+    assert.equal(bridge.getReadiness().panelReady, true)
+    assert.equal(bridge.getReadiness().hostReady, false)
+    assert.equal(reads, 0)
+    snapshot = { checkedAt: Date.now(), service: { desktopManaged: true, state: 'ready' },
+      response: { enabled: false }, reception: { ready: false, state: 'subscriptionPending' },
+      errors: ['private-data'] }
+    const [first, second] = await Promise.all([bridge.refreshReadiness(), bridge.refreshReadiness()])
+    assert.equal(reads, 1)
+    assert.equal(first, second)
+    assert.equal(first.settingsReady, true)
+    assert.equal(first.reason, 'subscriptionPending')
+    assert.equal(first.firstReadyMs.receive, null)
+    snapshot.reception = { ready: true, state: 'ready' }
+    listener(snapshot)
+    const ready = bridge.getReadiness()
+    assert.equal(ready.receiveReady, true)
+    assert.ok(Number.isFinite(ready.firstReadyMs.receive))
+    assert.doesNotMatch(JSON.stringify(ready), /private-data/)
+    listener({ ...snapshot, response: { enabled: true, stale: true } })
+    assert.equal(bridge.getReadiness().settingsReady, false)
+    listener({ ...snapshot, checkedAt: Date.now() - 600_000 })
+    assert.equal(bridge.getReadiness().reason, 'stale')
+    snapshot = null
+    assert.equal((await bridge.refreshReadiness()).receiveReady, false)
+  } finally {
+    handle.dispose()
+  }
+  assert.equal(listener, null)
+  assert.equal((await bridge.refreshReadiness()).panelReady, false)
+  assert.equal(reads, 2)
+})
+
 test('sidebar bridge requests use the same dirty barrier and only commit after approval', async () => {
   const services = createClientServices({ fetch: async () => ({ status: 200, text: async () => '{}' }) })
   let dirty = true

@@ -561,7 +561,7 @@ describe('desktop main startup', () => {
     vi.spyOn(product, 'bootstrapDesktopProduct').mockImplementation(options => bootstrap({
       ...options, manifest: {
         dshDesktopAppId: 'com.roost.desktop',
-        roostDesktop: { productRelease: '0.4.0-beta.7', updateMode: 'manual' },
+        roostDesktop: { productRelease: '0.4.0-beta.8', updateMode: 'manual' },
       },
     }))
     return installation
@@ -590,11 +590,13 @@ describe('desktop main startup', () => {
     expect(primary!.isDestroyed()).toBe(false)
   })
 
-  it('routes an uninstall request for this tray process through the normal quit decision', async () => {
+  it('routes a matching uninstall request through normal quit and blocks duplicates until cleanup finishes', async () => {
     await configureRoost(['--roost-login'])
-    await readyForUpdate()
+    const host = await readyForUpdate()
     await invoke(DESKTOP_IPC.boot)
-    const hook = harness.windows[0]!.hookWindowMessage.mock.calls.find(([message]) => message === 0x852d)![1]
+    harness.closeWindowsOnQuit = true
+    const window = harness.windows[0]!
+    const hook = window.hookWindowMessage.mock.calls.find(([message]) => message === 0x852d)![1]
     const marker = Buffer.alloc(8)
     const pid = Buffer.alloc(8)
     marker.writeUInt32LE(0x524f5354)
@@ -603,8 +605,28 @@ describe('desktop main startup', () => {
     hook(Buffer.alloc(8), pid)
     hook(Buffer.alloc(1), Buffer.alloc(1))
     expect(harness.app.quit).not.toHaveBeenCalled()
-    hook(marker, pid)
-    expect(harness.app.quit).toHaveBeenCalledOnce()
+    const disposal = harness.deferPlatformDispose()
+    try {
+      hook(marker, pid)
+      expect(harness.app.quit).toHaveBeenCalledOnce()
+      await host.stopping.promise
+      expect(console.info).toHaveBeenCalledWith('roost desktop shutdown', { phase: 'cleanup-start' })
+      harness.app.quit()
+      expect(window.isDestroyed()).toBe(false)
+      host.exited.resolve()
+      await vi.advanceTimersByTimeAsync(125)
+      harness.app.quit()
+      expect(window.isDestroyed()).toBe(false)
+      expect(host.stop).toHaveBeenCalledOnce()
+      expect(harness.platformDispose).toHaveBeenCalledOnce()
+    } finally {
+      disposal.resolve()
+    }
+    await harness.quitCompleted.promise
+    expect(window.isDestroyed()).toBe(true)
+    expect(console.info).toHaveBeenCalledWith('roost desktop shutdown', {
+      phase: 'cleanup-finished', cleanupFailed: false, elapsedMs: 125,
+    })
   })
 
   it('runs the login launch in the tray and only activates on an explicit open', async () => {
@@ -2206,7 +2228,9 @@ describe('desktop main startup', () => {
   })
 
   it('reports a Platform cleanup failure without ending the Host shutdown early', async () => {
+    await configureRoost(['--roost-login'])
     const host = await readyForUpdate()
+    await invoke(DESKTOP_IPC.boot)
     const disposal = harness.deferPlatformDispose()
     const failure = new Error('platform storage cleanup failed')
     harness.app.quit()
@@ -2217,6 +2241,9 @@ describe('desktop main startup', () => {
     host.exited.resolve()
     await harness.quitCompleted.promise
     expect(harness.app.quit).toHaveBeenCalledTimes(2)
+    expect(console.info).toHaveBeenCalledWith('roost desktop shutdown', expect.objectContaining({
+      phase: 'cleanup-finished', cleanupFailed: true,
+    }))
   })
 
   it('reports file cleanup failure without ending Host shutdown early', async () => {

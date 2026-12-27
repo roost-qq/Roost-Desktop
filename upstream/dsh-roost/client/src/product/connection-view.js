@@ -1,6 +1,6 @@
 import { createUi, messageOf, outcomeOf, payloadOf } from './ui.js'
 import { createConnectionPanels, createQqService } from './connection-panels.js'
-import { createReconnectButton } from './qq-reconnect.js'
+import { createReconnectButton, createRetryCountdown } from './qq-reconnect.js'
 
 export const CONNECTION_PAGES = Object.freeze([
   Object.freeze({ id: 'overview', label: '连接概览' }),
@@ -24,6 +24,7 @@ export function createConnectionView(React, uiDeps = {}) {
   } = ui
   const h = React.createElement
   const ReconnectButton = createReconnectButton(React, Button)
+  const RetryCountdown = createRetryCountdown(React)
   const panels = createConnectionPanels(React, ui)
 
   function LifecycleControls({ services }) {
@@ -157,13 +158,13 @@ export function createConnectionView(React, uiDeps = {}) {
 
     // Open the page read-only. A default bot without an AppID ships with
     // Roost, so the mere presence of a 'main' entry does not imply setup.
-    const inspect = React.useCallback(async ({ savedId = '', start = false, restartMissing = false } = {}) => {
+    const inspect = React.useCallback(async ({ savedId = '', start = false, restartMissing = false, silent = false } = {}) => {
       const current = ++generation.current
       const cancelled = () => current !== generation.current
       const show = (phase, extra) => {
         if (!cancelled()) setView({ phase, savedId, ...extra })
       }
-      show(savedId ? 'checking' : 'reading')
+      if (!silent) show(savedId ? 'checking' : 'reading')
       let state = await service.read()
       if (cancelled()) return
       if (state.kind === 'stopped' && start) {
@@ -181,9 +182,9 @@ export function createConnectionView(React, uiDeps = {}) {
       if (stopped) return show(start ? 'startFailed' : 'stopped')
       // A still-running process may be serving the previous credentials.
       if (restartMissing) return show('restart')
-      show('checking')
+      if (!silent) show('checking')
       let result = 'unavailable'
-      const attempts = savedId || start ? 5 : 1
+      const attempts = !silent && (savedId || start) ? 5 : 1
       for (let attempt = 0; attempt < attempts; attempt++) {
         if (attempt) await new Promise(resolve => setTimeout(resolve, 1200))
         if (cancelled()) return
@@ -201,9 +202,12 @@ export function createConnectionView(React, uiDeps = {}) {
           result = 'mismatch'
           continue
         }
-        if (bot.online === true || (bot.online == null && bot.state === 'online')) return show('online')
-        result = bot.takenOver ? 'takenOver' : bot.quotaWaiting ? 'quotaWaiting' : 'offline'
-        if (result !== 'offline') break
+        const instance = { suffix: /^\d{5,}$/.test(expected) ? expected.slice(-4) : '', port: state.value.port }
+        if (bot.online === true || (bot.online == null && bot.state === 'online')) return show('online', instance)
+        if (bot.takenOver) return show('takenOver', instance)
+        if (bot.quotaWaiting || bot.retrying) return show(bot.quotaWaiting ? 'quotaWaiting' : 'retrying',
+          { ...instance, nextRetryAt: bot.nextRetryAt })
+        if (attempt === attempts - 1) return show(bot.state === 'starting' ? 'connecting' : 'offline', instance)
       }
       show(result)
     }, [api, service])
@@ -218,6 +222,23 @@ export function createConnectionView(React, uiDeps = {}) {
     }, [inspect, service, requestScope])
 
     const { phase, savedId } = view
+    React.useEffect(() => {
+      if (!['retrying', 'quotaWaiting', 'connecting'].includes(phase)) return
+      let timer
+      const schedule = () => {
+        window.clearTimeout(timer)
+        if (document.hidden) return
+        const left = Number.isSafeInteger(view.nextRetryAt) ? view.nextRetryAt - Date.now() : 0
+        const delay = left > 0 ? Math.min(left + 500, 30000) : 4000
+        timer = window.setTimeout(() => inspect({ savedId, silent: true }), delay)
+      }
+      schedule()
+      document.addEventListener('visibilitychange', schedule)
+      return () => {
+        window.clearTimeout(timer)
+        document.removeEventListener('visibilitychange', schedule)
+      }
+    }, [phase, view, savedId, inspect])
     if (phase === 'form') {
       return h(panels.RegistrationFlow, {
         api, requestScope, dirtyForms, service, onManage,
@@ -242,36 +263,44 @@ export function createConnectionView(React, uiDeps = {}) {
       restart: ['需要重启 Roost', '新凭证可能尚未生效。请前往服务管理，停止再启动 Roost 后返回这里。'],
       mismatch: ['服务尚未加载当前机器人', '请在服务管理中重启 Roost，再检查账号状态。'],
       offline: ['机器人暂未在线', '连接 QQ 可能需要一点时间。稍后重新检查，若仍离线，请核对网络和机器人凭证。'],
+      connecting: ['正在连接 QQ', '连接后会自动更新在线状态。'],
+      retrying: ['自动重连中', '网络恢复后会自动连接，也可立即重试。'],
       takenOver: ['其他设备已接管', '点击“重新连接”即可在本机接收消息，另一台设备会下线。'],
-      quotaWaiting: ['今日连接次数已用完', 'QQ 恢复连接额度后会自动重试。'],
+      quotaWaiting: ['连接次数已用完', 'QQ 恢复连接额度后会自动重试。'],
       online: ['QQ 机器人已在线', '可以继续配置直连，主人可稍后绑定。请在 QQ 里发送一条消息验证实际收发。'],
     }[phase]
     const pending = ['reading', 'starting', 'checking'].includes(phase)
     const online = phase === 'online'
-    const canChange = online || ['offline', 'takenOver', 'quotaWaiting', 'stopped', 'mismatch'].includes(phase)
+    const canChange = online || ['offline', 'retrying', 'takenOver', 'quotaWaiting', 'stopped', 'mismatch'].includes(phase)
     return h('div', { className: 'rpp-surface rpp-card rpp-stack' },
       h('div', { role: 'status', className: 'rpp-stack' },
         h('div', { className: 'rpp-card-title' },
           h('strong', null, pending && h('span', { className: 'rpp-spinner' }), title),
           (savedId || online || phase === 'offline') && h(Status, { tone: 'good' }, '凭证已保存')),
-        h('div', { className: 'rpp-registration-copy' }, detail)),
+        h('div', { className: 'rpp-registration-copy' }, detail),
+        view.suffix && h('span', { className: 'rpp-note', 'data-testid': 'qq-instance' },
+          `main · 尾号 ${view.suffix}`, view.port ? ` · 服务端口 ${view.port}` : '')),
+      Boolean(view.nextRetryAt) && h(RetryCountdown, { nextRetryAt: view.nextRetryAt }),
       !pending && h('div', { className: 'rpp-row' },
         online && h(Button, { variant: 'primary', trailingIcon: 'arrow', onClick: onPair }, '前往直连与主人'),
-        ['offline', 'takenOver'].includes(phase) && h(ReconnectButton, {
-          api, refresh: () => inspect({ savedId, start: true }),
+        ['offline', 'takenOver', 'retrying'].includes(phase) && h(ReconnectButton, {
+          api, retrying: phase === 'retrying', refresh: () => inspect({ savedId, start: true }),
         }),
         phase === 'stopped' && h(Button, {
           variant: 'primary', onClick: () => inspect({ savedId, start: true }),
         }, '启动并检查'),
         phase !== 'stopped' && phase !== 'restart' && h(Button, {
-          variant: online || ['uninstalled', 'offline', 'takenOver'].includes(phase) ? 'secondary' : 'primary',
+          variant: online || ['uninstalled', 'offline', 'takenOver', 'retrying'].includes(phase) ? 'secondary' : 'primary',
           icon: 'refresh', onClick: () => inspect({ savedId }),
         }, '重新检查'),
         !online && h(Button, {
           variant: ['restart', 'uninstalled'].includes(phase) ? 'primary' : 'secondary', onClick: onManage,
         }, '前往服务管理'),
         canChange && h(Button, {
-          variant: 'quiet', onClick: () => setView({ phase: 'form', stopped: phase === 'stopped', replacing: true }),
+          variant: 'quiet', onClick: () => {
+            generation.current++
+            setView({ phase: 'form', stopped: phase === 'stopped', replacing: true })
+          },
         }, '更换机器人凭证')))
   }
 

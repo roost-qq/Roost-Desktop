@@ -58,3 +58,64 @@ test('workbench distinguishes stopped, retrying, connected and displaced account
   assert.equal(accountState({ ...setup, running: false }, null).state, 'offline');
   assert.equal(accountState({ ...setup, hasCreds: false }, qqHealth).state, 'unconfigured');
 });
+
+test('reception follows the subscribed bot, not a different online bot or the reply switch', () => {
+  const selected = { id: 'main', appId: '123456789', online: false, takenOver: true };
+  const other = { id: 'second', appId: '987654321', online: true };
+  const setup = { hasCreds: true, installed: true, running: true, port: 5566,
+    bots: [selected, other].map(({ id, appId }) => ({ id, appId })) };
+  const status = { actualPort: 7788, listening: true, roost: { state: 'online', subscribed: true, bot: setup.bots[0] } };
+  const qqHealth = { ok: true, current: 'second', bots: [selected, other] };
+  const read = overrides => shapeDesktopStatus({ setup, status, qqHealth, config: { enabled: false }, ...overrides });
+  const first = read();
+  assert.deepEqual(first.reception, { ready: false, state: 'takenOver' });
+  assert.equal(first.qq.online, false);
+  assert.equal(first.qq.onlineBots, 1);
+  assert.equal(first.qq.botId, 'main');
+  assert.equal(first.qq.appIdSuffix, '6789');
+  assert.equal(first.service.roostPort, 5566);
+  assert.equal(first.service.port, 7788);
+  assert.doesNotMatch(JSON.stringify(first), /123456789|987654321/);
+  Object.assign(selected, { online: true, takenOver: false });
+  const ready = read();
+  assert.equal(ready.response.enabled, false);
+  assert.deepEqual(ready.reception, { ready: true, state: 'ready' });
+  assert.deepEqual(read({ previous: ready, qqHealth: null }).reception, { ready: false, state: 'stale' });
+  assert.equal(read({ previous: ready, status: null }).reception.ready, false);
+  assert.equal(read({ now: 100, checkedAt: 20, staleAfterMs: 50 }).reception.ready, false);
+  assert.equal(read({ setup: { ...setup, running: false } }).reception.state, 'stopped');
+  assert.equal(read({ setup: { ...setup, hasCreds: false } }).reception.state, 'unconfigured');
+  assert.equal(read({ qqHealth: { ...qqHealth, stale: true } }).reception.ready, false);
+  delete status.roost.subscribed;
+  assert.equal(read().reception.state, 'subscriptionPending');
+  status.roost.subscribed = false;
+  assert.equal(read().reception.ready, false);
+  status.roost.subscribed = true;
+  selected.appId = '999999999';
+  assert.equal(read().reception.ready, false);
+  delete status.roost.bot;
+  delete qqHealth.current;
+  assert.equal(read().reception.ready, false);
+});
+
+test('the workbench only advertises a retry deadline for an active, eligible attempt', () => {
+  const bot = { id: 'main', online: false, retrying: true, nextRetryAt: 123456 };
+  const read = () => shapeDesktopStatus({
+    setup: { installed: true, running: true, hasCreds: true },
+    status: { roost: { state: 'online', subscribed: true } }, qqHealth: { ok: true, bots: [bot] },
+  });
+  assert.equal(read().reception.state, 'retrying');
+  assert.equal(read().qq.nextRetryAt, bot.nextRetryAt);
+  bot.quotaWaiting = true;
+  assert.equal(read().reception.state, 'quotaWaiting');
+  assert.equal(read().qq.nextRetryAt, bot.nextRetryAt);
+  bot.takenOver = true;
+  assert.equal(read().reception.state, 'takenOver');
+  assert.equal(read().qq.nextRetryAt, null);
+  bot.takenOver = false;
+  bot.nextRetryAt = 'invalid';
+  assert.equal(read().qq.nextRetryAt, null);
+  bot.online = true;
+  bot.nextRetryAt = 123456;
+  assert.equal(read().qq.nextRetryAt, null);
+});

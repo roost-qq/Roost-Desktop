@@ -8,10 +8,13 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { checkLinkUI } from './memory-link-smoke.mjs'
+import { waitForRoostReady } from './roost-readiness.mjs'
 
 const output = process.argv[2] && resolve(process.argv[2])
 if (output) await mkdir(output)
 const result = await checkLinkUI(async ({ tap, page, panel, desktop, button }) => {
+  await assert.rejects(waitForRoostReady(page, { phase: 'receive', timeoutMs: 850 }),
+    /Roost readiness timed out: receive/)
   await tap('取消配对')
   await button('配对手机').waitFor()
   const cdp = await page.context().newCDPSession(page)
@@ -166,8 +169,29 @@ const result = await checkLinkUI(async ({ tap, page, panel, desktop, button }) =
     assert.match(title, /查看连接|查看模型/)
   }
   const home = await card.innerText()
+  assert.equal(await card.getByTestId('qq-reception').getAttribute('data-reception-ready'), 'false')
   assert.match(home, /重新连接/)
   assert.doesNotMatch(home, /需用真实账号验证|已配置但离线/)
+  await click(nav.locator('[data-product-panel="roost-product-diagnostics"]'))
+  await page.getByTestId('diagnostics-next-step').waitFor()
+  await page.waitForFunction(() => document.querySelector('[data-testid="diagnostics-copy-summary"]')?.disabled === false)
+  // Capture only in this disposable renderer. Never touch the system clipboard.
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+      async writeText(text) { window.summaryForTest = text },
+    } })
+  })
+  await click(page.getByTestId('diagnostics-copy-summary'))
+  await page.waitForFunction(() => !!window.summaryForTest)
+  await screenshot('diagnostics.png')
+  assert.ok(await page.getByTestId('diagnostics-export').isDisabled())
+  await click(page.getByTestId('diagnostics-preview'))
+  const diagnosticPreview = await page.locator('pre[aria-label="脱敏诊断导出预览"]').innerText()
+  assert.ok(JSON.parse(diagnosticPreview))
+  assert.ok(await page.getByTestId('diagnostics-export').isEnabled())
+  const summary = await page.evaluate(() => window.summaryForTest)
+  assert.doesNotMatch(summary + diagnosticPreview, /123456789|桌面测试事实|ROOST1:|link-view-|[A-Z]:[\\/]/i)
+  checks.push({ diagnostics: true, sanitizedSummary: true, previewBeforeExport: true })
   await click(nav.locator('[data-product-panel="roost-product-models"]'))
   const search = page.getByRole('searchbox', { name: '搜索模型' })
   const empty = page.getByText('模型目录为空', { exact: true })

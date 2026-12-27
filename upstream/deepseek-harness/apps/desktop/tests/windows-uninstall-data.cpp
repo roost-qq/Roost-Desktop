@@ -4,6 +4,7 @@
 #define UNICODE
 #include <windows.h>
 #include <cassert>
+#include <thread>
 #include "../installer/uninstall-data.h"
 
 extern "C" __declspec(dllimport) void* __cdecl UninstallBegin(LPCWSTR);
@@ -117,9 +118,18 @@ int wmain(int argc, wchar_t** argv) {
     assert(Exists(installation + L"\\uninstall.exe"));
     assert(Exists(installation + L"\\aux.log"));
     CloseHandle(mainFile);
+#ifdef ROOST_DESKTOP_MANUAL_PRODUCT
+    // A short-lived image lock after exit should not require another click.
+    mainFile = CreateFileW((installation + L"\\app.exe").c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    assert(mainFile != INVALID_HANDLE_VALUE);
+    std::thread release([mainFile] { Sleep(400); CloseHandle(mainFile); });
+#endif
     HANDLE auxiliary = CreateFileW((installation + L"\\aux.log").c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
     assert(auxiliary != INVALID_HANDLE_VALUE);
     assert(UninstallPayload(session, installation.c_str(), L"app.exe", L"uninstall.exe") == 0);
+#ifdef ROOST_DESKTOP_MANUAL_PRODUCT
+    release.join();
+#endif
     assert(!Exists(installation + L"\\app.exe"));
     assert(UninstallFinish(session, installation.c_str(), L"uninstall.exe") == 1);
     assert(!Exists(installation + L"\\uninstall.exe"));

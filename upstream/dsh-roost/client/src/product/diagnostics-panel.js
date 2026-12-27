@@ -1,4 +1,5 @@
-import { createUi, formatterDate, messageOf, outcomeOf, payloadOf } from './ui.js'
+import { createUi, formatterDate, outcomeOf, payloadOf } from './ui.js'
+import { createDiagnosticPreview, diagnosticErrorCode, safeDiagnosticVersion } from '../shared/diagnostics.js'
 
 export function redactDiagnosticText(value) {
   return String(value ?? '')
@@ -26,10 +27,8 @@ function safeVersionInfo(value) {
   if (!value || typeof value !== 'object') return {}
   const allowed = ['product', 'dsh', 'roost', 'qqBot', 'build']
   return Object.fromEntries(allowed.flatMap((key) => {
-    const item = value[key]
-    return ['string', 'number', 'boolean'].includes(typeof item)
-      ? [[key, typeof item === 'string' ? redactDiagnosticText(item) : item]]
-      : []
+    const item = safeDiagnosticVersion(value[key], key)
+    return item === undefined ? [] : [[key, item]]
   }))
 }
 
@@ -68,16 +67,21 @@ export function buildDiagnosticVersions(support, desktopMetadata) {
   })
 }
 
+function current(part) {
+  return !part || part.stale || part.state === 'stale' || part.state === 'unknown' ? {} : part
+}
+
 export function buildDiagnosticHealth(snapshot) {
-  const service = snapshot?.service || {}
-  const qq = snapshot?.qq || {}
-  const directLink = snapshot?.directLink || {}
+  const service = current(snapshot?.service)
+  const qq = current(snapshot?.qq)
+  const directLink = current(snapshot?.directLink)
   return safeHealthInfo({
     installed: service.installed,
     running: service.running,
     listening: service.listening,
     configured: qq.configured,
-    connected: directLink.stale || directLink.subscribed === null ? undefined : directLink.connected,
+    connected: directLink.subscribed === true ? directLink.connected
+      : directLink.connected === false || directLink.subscribed === false ? false : undefined,
     state: service.state,
     checkedAt: Number(snapshot?.checkedAt) || Number(service.checkedAt) || undefined,
   })
@@ -140,37 +144,34 @@ export function buildDiagnosticsInput({
   desktopMetadata,
   errors = [],
 } = {}) {
-  const service = snapshot?.service || {}
-  const qq = snapshot?.qq || {}
-  const directLink = snapshot?.directLink || {}
-  const model = snapshot?.model || {}
-  const response = snapshot?.response || {}
+  const service = current(snapshot?.service)
+  const qq = current(snapshot?.qq)
+  const directLink = current(snapshot?.directLink)
+  const model = current(snapshot?.model)
+  const response = current(snapshot?.response)
+  const issues = Object.freeze([...errors, service.reason, ...(Array.isArray(snapshot?.errors) ? snapshot.errors : [])]
+    .filter(Boolean).slice(0, 20).map(diagnosticErrorCode))
   return Object.freeze({
     versions: buildDiagnosticVersions(support, desktopMetadata),
     status: Object.freeze({
       listening: service.listening,
-      actualPort: service.port,
+      actualPort: service.listening === true ? service.port : undefined,
       roost: Object.freeze({
         state: directLink.state,
         transport: directLink.transport,
         transportPref: directLink.transportPreference,
         lastAt: directLink.lastAt,
-        lastError: redactDiagnosticText(directLink.lastError),
+        lastError: diagnosticErrorCode(directLink.lastError),
       }),
-      statusErrors: Object.freeze(
-        [...errors, ...(Array.isArray(snapshot?.errors) ? snapshot.errors : [])]
-          .filter(Boolean)
-          .slice(0, 20)
-          .map(redactDiagnosticText),
-      ),
+      statusErrors: issues,
     }),
     setup: Object.freeze({
       desktopManaged: service.desktopManaged,
       installed: service.installed,
       running: service.running,
       hasCreds: qq.configured,
-      ownersConfigured: Number(qq.owners) > 0,
-      ownerCount: Number(qq.owners) || 0,
+      ownersConfigured: Number.isSafeInteger(qq.owners) ? qq.owners > 0 : undefined,
+      ownerCount: qq.owners,
       verifyIdentity: undefined,
       version: service.version,
     }),
@@ -184,12 +185,17 @@ export function buildDiagnosticsInput({
       }),
     }),
     safeHealth: buildDiagnosticHealth(snapshot),
-    statusErrors: Object.freeze(
-      [...errors, ...(Array.isArray(snapshot?.errors) ? snapshot.errors : [])]
-        .filter(Boolean)
-        .slice(0, 20)
-        .map(redactDiagnosticText),
-    ),
+    flow: Object.freeze({
+      online: qq.online,
+      takenOver: qq.takenOver,
+      retrying: qq.retrying,
+      quotaWaiting: qq.quotaWaiting,
+      subscribed: directLink.subscribed,
+      enabled: response.enabled,
+      credentials: model.credentials,
+      tested: model.tested,
+    }),
+    statusErrors: issues,
   })
 }
 
@@ -210,29 +216,40 @@ export function diagnosticCards(snapshot, latestReview) {
   const { service, qq, directLink, model, response } = snapshot
   const cards = []
   const add = (title, part, route, action, describe) => {
-    const [tone, label, detail] = !part || part.stale || part.state === 'stale'
+    const [tone, label, detail] = !part || part.stale || part.state === 'stale' || part.state === 'unknown'
       ? ['stale', '待确认', '未读到最新状态，请稍后再诊断。'] : describe()
     cards.push({ title, status: { tone, label }, detail, checkedAt: part?.checkedAt, route, action })
   }
   add('桌面服务', service, { section: 'connections', page: 'overview' }, '管理服务', () => {
     if (service.installed === false) return ['bad', '未安装', '未找到内置服务，请检查桌面版安装。']
+    if (service.listening === false && diagnosticErrorCode(service.reason) === 'EADDRINUSE') {
+      return ['warn', '端口被占用', '检查是否重复启动了本地服务，确认端口可用后再启动。']
+    }
+    if (service.listening === false && diagnosticErrorCode(service.reason) === 'EACCES') {
+      return ['warn', '端口访问受限', '检查端口权限及安全软件拦截记录，再重启服务。']
+    }
     if (service.running === false) return ['warn', '已停止', '要在这台电脑收消息，请先启动服务。']
-    if (service.running) return ['good', '运行中', '接下来检查 QQ 账号和直连订阅。']
+    if (service.listening === false) return ['warn', '未监听', '本地端口尚未就绪，请稍后再诊断。仍无变化时，检查服务日志。']
+    if (service.running === true) return ['good', '运行中', '接下来检查 QQ 账号和直连订阅。']
     return ['unknown', '待确认', '请检查本机服务。']
   })
-  add('QQ 账号', qq, { section: 'connections', page: 'registration' }, '管理账号', () => {
+  const takeover = current(qq).takenOver === true
+  const accountRoute = takeover ? { section: 'settings', page: 'overview' } : { section: 'connections', page: 'registration' }
+  add('QQ 账号', qq, accountRoute, takeover ? '手机联动' : '管理账号', () => {
     if (qq.state === 'unconfigured') return ['warn', '未配置', '请扫码或填写机器人凭证。']
-    if (qq.takenOver) return ['warn', '其他设备已接管', '要在电脑上接收消息，请先确认手机已停止，再手动重连。']
+    if (qq.takenOver) return ['warn', '其他设备已接管', '需要切回电脑时，请在手机联动中发起接管。未配对时，先停止另一端再手动重连。']
     if (qq.quotaWaiting) return ['warn', '等待额度恢复', '暂时无法重新登录，请等待额度恢复。']
     if (qq.retrying || qq.state === 'checking') return ['info', '连接中', '正在连接 QQ，请稍后再诊断。']
-    if (qq.online) return ['good', '在线', 'QQ 连接正常，桌面端还需要订阅消息。']
+    if (qq.online === true) return ['good', '在线', 'QQ 已连接。能否收到消息还取决于本机订阅。']
     return qq.online === false ? ['warn', '离线', '请确认服务已启动，再检查机器人连接。']
       : ['unknown', '待确认', '请查看当前账号的连接状态。']
   })
   add('Roost 直连', directLink, { section: 'connections', page: 'pairing' }, '检查直连', () => {
     if (service?.running === false && !service.stale) return ['warn', '服务已停', '先启动服务，再检查订阅。']
-    if (directLink.subscribed === null) return ['unknown', '订阅待确认', '请在直连页检查本机订阅。']
-    if (directLink.connected) return ['good', '已订阅', '当前电脑已接通消息订阅。']
+    if (directLink.connected === true && directLink.subscribed === true) return ['good', '已订阅', '当前电脑已接通消息订阅。']
+    if (directLink.subscribed === null || (directLink.connected !== false && directLink.subscribed === undefined)) {
+      return ['unknown', '订阅待确认', '请在直连页检查本机订阅。']
+    }
     return ['warn', '未接通', 'QQ 在线时仍收不到消息，请检查配对和订阅状态。']
   })
   add('回复模型', model, { section: 'models', page: 'selection' }, '检查模型', () => {
@@ -243,7 +260,7 @@ export function diagnosticCards(snapshot, latestReview) {
     return ['warn', '未确认默认模型', '请选择默认模型，并检查会话单独使用的模型。']
   })
   add('自动回复', response, { section: 'permissions', page: 'response' }, '检查响应规则', () => {
-    if (response.enabled === false) return ['warn', '已暂停', '可以收消息，但不会自动回复。请按需开启响应。']
+    if (response.enabled === false) return ['warn', '已暂停', '收到消息后不会自动回复。请按需开启响应。']
     if (response.enabled === true) return ['good', '已开启', '只回复符合规则的消息。群聊可尝试 @ 机器人。']
     return ['unknown', '待确认', '请查看响应开关和权限规则。']
   })
@@ -258,6 +275,50 @@ export function diagnosticCards(snapshot, latestReview) {
     return ['info', label, last]
   })
   return cards
+}
+
+const issueLabels = {
+  EADDRINUSE: '本地端口已被占用',
+  EACCES: '访问权限不足',
+  TIMEOUT: '读取超时',
+  CONNECTION_FAILED: '连接失败',
+  MODEL_AUTH: '请检查模型凭据',
+}
+
+function issueLabel(code) {
+  return issueLabels[code] || '部分状态暂时无法读取'
+}
+
+function nextStep(cards) {
+  const [service, account, subscription, model, response] = cards
+  // Fix the receiving path first. An intentional pause takes precedence over testing a paid model.
+  const issue = [service, account, subscription, response, model].find(card => card && card.status.tone !== 'good')
+  if (issue) return issue
+  return {
+    title: cards.length ? '验证实际收发' : '暂未读到运行状态',
+    status: { tone: 'info' },
+    detail: cards.length ? '请在 QQ 私聊或群里 @ 机器人。若没有回复，请查看会话和发送前审核记录。' : '请稍后再点一次“一键诊断”。',
+  }
+}
+
+export function diagnosticSummary({ snapshot, support, desktopMetadata, errors } = {}) {
+  const safe = createDiagnosticPreview(buildDiagnosticsInput({ snapshot, support, desktopMetadata, errors }))
+  const { versions, setup, status, health } = safe
+  // Only local labels for the five checks. Never include review activity or free-form error details.
+  const cards = diagnosticCards(snapshot).slice(0, 5)
+  const next = nextStep(cards)
+  const process = setup.running === true ? '运行中' : setup.running === false ? '已停止' : '待确认'
+  const port = status.listening === false ? '未监听' : status.actualPort || '待确认'
+  const issues = [...new Set(safe.errors.map(issueLabel))]
+  return [
+    'Roost 桌面版诊断 · ' + (health.checkedAt ? formatterDate(health.checkedAt) : '检查时间待确认'),
+    '桌面版 ' + (versions.product || '未知') + ' · 会话引擎 ' + (versions.dsh || '未知'),
+    'Roost ' + (versions.roost || '未知') + ' · QQ 连接 ' + (versions.qqBot || '未知'),
+    'QQ 服务进程 ' + process + ' · 本地端口 ' + port,
+    ...cards.map(card => card.title + ' · ' + card.status.label),
+    ...(issues.length ? ['读取提醒 · ' + issues.join('、')] : []),
+    '下一步 · ' + next.detail,
+  ].join('\n')
 }
 
 const SOURCE_TOOL_TITLES = Object.freeze({
@@ -309,10 +370,17 @@ export function createDiagnosticsPanel(React, uiDeps = {}) {
     const [preview, setPreview] = React.useState('')
     const [previewRecord, setPreviewRecord] = React.useState(null)
     const [exportState, setExportState] = React.useState(null)
+    const [copyState, setCopyState] = React.useState(null)
+    const fallbackRef = React.useRef(null)
     const generation = React.useRef(0)
+    React.useEffect(() => {
+      if (copyState?.text) fallbackRef.current?.select()
+    }, [copyState])
 
     const readSources = React.useCallback(async () => {
       const current = ++generation.current
+      setCopyState(null)
+      setExportState(null)
       setLoadState((previous) => ({
         ...previous,
         status: previous.checkedAt ? 'stale-loading' : 'loading',
@@ -344,7 +412,7 @@ export function createDiagnosticsPanel(React, uiDeps = {}) {
           ? metadataRead.value
           : {
               kind: 'unavailable',
-              message: String(metadataRead.reason?.message || metadataRead.reason || '产品版本读取失败'),
+              message: '产品版本读取失败',
               retryable: true,
             }
         const supportValue = payloadOf(supportResult)
@@ -352,16 +420,10 @@ export function createDiagnosticsPanel(React, uiDeps = {}) {
         setSnapshot(statusResult)
         setLatestReview(reviewRead.status === 'fulfilled' ? reviewRead.value : null)
         setSupport(supportValue)
-        if (metadataValue) setDesktopMetadata(metadataValue)
-        const statusError = statusRead.status === 'rejected'
-          ? String(statusRead.reason?.message || statusRead.reason || '桌面状态读取失败')
-          : ''
-        const supportError = supportResult && outcomeOf(supportResult).kind !== 'ok'
-          ? messageOf(supportResult, '版本与健康摘要读取失败')
-          : ''
-        const metadataError = outcomeOf(metadataResult).kind !== 'ok'
-          ? messageOf(metadataResult, '版本信息暂未读取')
-          : ''
+        setDesktopMetadata(metadataValue || null)
+        const statusError = statusResult ? '' : '桌面状态读取失败'
+        const supportError = supportValue ? '' : '组件版本读取失败'
+        const metadataError = metadataValue ? '' : '桌面版本读取失败'
         setMetadataState((previous) => metadataValue
           ? { status: 'ready', error: '', checkedAt: Date.now() }
           : {
@@ -375,20 +437,14 @@ export function createDiagnosticsPanel(React, uiDeps = {}) {
           error: sourceErrors.join('；'),
           checkedAt: Number(statusResult?.checkedAt) || Date.now(),
         })
-      } catch (error) {
+      } catch {
         if (current !== generation.current) return
         setSnapshot(null)
         setLatestReview(null)
-        setLoadState((previous) => ({
-          status: previous.checkedAt ? 'stale' : 'error',
-          error: String(error?.message || error),
-          checkedAt: previous.checkedAt,
-        }))
-        setMetadataState((previous) => ({
-          status: previous.checkedAt ? 'stale' : 'unavailable',
-          error: String(error?.message || error),
-          checkedAt: previous.checkedAt,
-        }))
+        setSupport(null)
+        setDesktopMetadata(null)
+        setLoadState({ status: 'error', error: '桌面状态读取失败', checkedAt: 0 })
+        setMetadataState({ status: 'unavailable', error: '桌面版本读取失败', checkedAt: 0 })
       }
     }, [services])
 
@@ -401,15 +457,28 @@ export function createDiagnosticsPanel(React, uiDeps = {}) {
       }
     }, [page, readSources, services])
 
-    const input = buildDiagnosticsInput({
+    const sources = {
       snapshot,
       support,
       desktopMetadata,
-      errors: loadState.error ? [loadState.error] : [],
-    })
+      errors: [loadState.error, metadataState.error].filter(Boolean),
+    }
+    const loading = loadState.status === 'idle' || loadState.status.includes('loading')
+    const copySummary = async () => {
+      const current = generation.current
+      const text = diagnosticSummary(sources)
+      setCopyState({ busy: true })
+      try {
+        await globalThis.navigator.clipboard.writeText(text)
+        if (generation.current === current) setCopyState({ copied: true })
+      } catch {
+        if (generation.current === current) setCopyState({ text })
+      }
+    }
+    const input = buildDiagnosticsInput(sources)
     const versions = input.versions
     const inputSignature = diagnosticInputSignature(input)
-    const previewCurrent = isDiagnosticPreviewCurrent(previewRecord, inputSignature)
+    const previewCurrent = !loading && isDiagnosticPreviewCurrent(previewRecord, inputSignature)
     const createPreview = () => {
       if (typeof services?.diagnostics?.createPreview !== 'function') {
         setExportState({ tone: 'bad', label: '本机暂不支持诊断预览' })
@@ -449,6 +518,7 @@ export function createDiagnosticsPanel(React, uiDeps = {}) {
         setExportState({ tone: 'warn', label: '请先生成最新预览' })
         return
       }
+      const current = generation.current
       setExportState({ tone: 'info', label: '正在生成脱敏导出' })
       let downloaded = null
       try {
@@ -457,8 +527,9 @@ export function createDiagnosticsPanel(React, uiDeps = {}) {
             downloaded = payload
           },
         })
+        if (generation.current !== current) return
         if (outcomeOf(result).kind !== 'ok') {
-          setExportState({ tone: 'bad', label: '导出失败', message: messageOf(result, '导出失败') })
+          setExportState({ tone: 'bad', label: '导出失败，请复制下方预览。' })
           return
         }
         const value = payloadOf(result) || downloaded
@@ -472,8 +543,8 @@ export function createDiagnosticsPanel(React, uiDeps = {}) {
           label: saved ? '脱敏文件已保存' : '已生成预览，宿主未提供文件保存',
           message: saved ? value?.filename : '可从下方预览复制。',
         })
-      } catch (error) {
-        setExportState({ tone: 'bad', label: '导出失败', message: String(error?.message || error) })
+      } catch {
+        if (generation.current === current) setExportState({ tone: 'bad', label: '导出失败，请复制下方预览。' })
       }
     }
 
@@ -526,6 +597,9 @@ export function createDiagnosticsPanel(React, uiDeps = {}) {
     }
 
     const cards = diagnosticCards(snapshot, latestReview)
+    const next = nextStep(cards)
+    const issues = [...new Set((Array.isArray(snapshot?.errors) ? snapshot.errors : []).slice(0, 20)
+      .filter(Boolean).map(value => issueLabel(diagnosticErrorCode(value))))]
     const versionRows = [
       ['产品版本', versions.product || '暂未读取'],
       ['会话引擎', versions.dsh || '暂未读取'],
@@ -563,14 +637,15 @@ export function createDiagnosticsPanel(React, uiDeps = {}) {
       icon: 'diagnostics',
       description: '只读检查，不会重连 QQ、发送消息或调用模型。导出前可预览，报告不含聊天、审核、人设或记忆正文。',
       actions: h(React.Fragment, null,
-        h(Button, { busy: loadState.status.includes('loading'), onClick: readSources }, '一键诊断'),
-        h(Button, { onClick: createPreview }, '生成脱敏预览'),
-        h(Button, {
-          variant: 'primary',
-          disabled: !previewCurrent,
-          onClick: download,
-        }, previewCurrent ? '导出预览中的诊断文件' : '先预览再导出')),
+        h(Button, { 'data-testid': 'diagnostics-check', busy: loading, onClick: readSources }, '一键诊断'),
+        h(Button, { 'data-testid': 'diagnostics-copy-summary', variant: 'primary',
+          busy: copyState?.busy, disabled: loading, onClick: copySummary }, '复制脱敏摘要')),
     },
+      copyState?.copied ? h('div', { role: 'status', className: 'rpp-note' }, '已复制脱敏摘要，可粘贴到问题反馈中。') : null,
+      copyState?.text ? h('div', { className: 'rpp-stack' },
+        h('div', { role: 'status' }, '无法自动复制，已选中脱敏摘要。请按 Ctrl+C 复制。'),
+        h('textarea', { ref: fallbackRef, className: 'rpp-input', 'aria-label': '脱敏诊断摘要',
+          readOnly: true, rows: 10, value: copyState.text })) : null,
       loadState.error
         ? h(Notice, { tone: loadState.status === 'stale' ? 'warn' : 'bad', title: '部分诊断来源不可用' },
             loadState.error)
@@ -591,6 +666,12 @@ export function createDiagnosticsPanel(React, uiDeps = {}) {
           ? `上次检查 · ${formatDate(loadState.checkedAt)}。实际收发请在 QQ 私聊或群里 @ 机器人确认。`
           : '尚未完成只读检查。',
       },
+        !loading ? h(Notice, { tone: next.status.tone === 'info' ? 'info' : 'warn',
+          title: '下一步 · ' + next.title + (next.status.label ? '（' + next.status.label + '）' : '') },
+          h('div', { className: 'rpp-row-between', 'data-testid': 'diagnostics-next-step' },
+            h('span', null, next.detail),
+            next.route && navigate ? h(Button, { 'data-testid': 'diagnostics-next-action',
+              onClick: () => navigate(next.route) }, '前往' + next.action) : null)) : null,
         cards.length
           ? h('div', { className: 'rpp-grid' },
               cards.map((card) => h(StatusCard, {
@@ -601,20 +682,9 @@ export function createDiagnosticsPanel(React, uiDeps = {}) {
                 action: h(Button, { onClick: () => navigate?.(card.route) }, card.action),
               }, h('div', { className: 'rpp-note' }, card.detail))))
           : h(Empty, { title: loadState.status === 'loading' ? '正在检查收发状态' : '暂无可显示状态' })),
-      snapshot?.errors?.length
-        ? h(Section, {
-            index: '02',
-          title: '读取提醒',
-          description: '只展示本次只读检查返回的错误摘要，敏感值已经隐藏。',
-          },
-            h('div', { className: 'rpp-surface rpp-card rpp-stack' },
-              snapshot.errors.map((item, index) => h('div', {
-                className: 'rpp-error',
-                key: index,
-              }, redactDiagnosticText(item)))))
-        : null,
+      issues.length ? h(Notice, { title: '读取提醒', tone: 'warn' }, issues.join('、')) : null,
       h(Section, {
-        index: '03',
+        index: '02',
         title: '版本信息',
         description: '排查问题时，请一并提供桌面版本和以下运行信息。',
       },
@@ -627,9 +697,13 @@ export function createDiagnosticsPanel(React, uiDeps = {}) {
               : null,
           h(KeyValue, { rows: versionRows }))),
       h(Section, {
-        index: '04',
+        index: '03',
         title: '脱敏导出预览',
-        description: '白名单仅含版本、布尔/有限状态、时间与已脱敏错误。',
+        description: '需要提供更多排查信息时，可预览并导出 JSON 文件。',
+        actions: h(React.Fragment, null,
+          h(Button, { 'data-testid': 'diagnostics-preview', disabled: loading, onClick: createPreview }, '生成脱敏预览'),
+          h(Button, { 'data-testid': 'diagnostics-export', variant: 'primary', disabled: !previewCurrent,
+            onClick: download }, previewCurrent ? '导出预览中的诊断文件' : '先预览再导出')),
       },
         h('div', { className: 'rpp-stack' },
           h('div', { className: 'rpp-row' },

@@ -1506,6 +1506,7 @@ export function createModelPanel(React, uiDeps = {}) {
                 || !defaultDirty
                 || Boolean(rowDefaultBusyKey)
                 || Boolean(pendingDefaultRow),
+              'data-testid': 'roost-model-save',
               onClick: () => saveDefault(),
             }, defaultDirty ? '保存默认模型与思考强度' : '默认选择未修改') : null,
             !compact ? h(Button, {

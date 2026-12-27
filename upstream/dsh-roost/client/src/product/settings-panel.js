@@ -172,7 +172,7 @@ export function createSettingsPanel(React, uiDeps = {}) {
         h('div', { className: 'rpp-note', 'aria-live': 'polite' },
           error || details[state] || '登录 Windows 后在系统托盘运行，不弹出主窗口。')),
       (on || state === 'off') && h('button', {
-        type: 'button', role: 'switch', className: 'rpp-login-toggle',
+        type: 'button', role: 'switch', className: 'rpp-login-toggle', 'data-testid': 'roost-login-item',
         'aria-label': '开机自启动', 'aria-checked': on, 'aria-disabled': saving, 'aria-busy': saving,
         onClick: () => void sync(!on),
       }, saving ? '保存中' : on ? '已开启' : '已关闭', h('span', { 'aria-hidden': true })),

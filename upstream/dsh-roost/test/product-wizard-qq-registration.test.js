@@ -355,6 +355,29 @@ test('registration opens read-only and a configured main can proceed or cancel r
   assert.doesNotMatch(rig.container.textContent, /existing-id|\/setup|凭证未保存/)
 })
 
+test('registration shows the actual deadline and a masked instance without bypassing quota', async t => {
+  const appId = '123456789'
+  const setup = { ...mainConfigured(), port: 6655, bots: [{ id: 'main', appId }] }
+  const bot = { id: 'main', appId, online: false, retrying: true, nextRetryAt: Date.now() + 90000 }
+  const rig = openRegistration(t, {
+    setupReads: [setup, setup, setup],
+    accountReads: [bot, { ...bot, quotaWaiting: true }, { ...bot, online: true }].map(item => ({ ok: true, bots: [item] })),
+  })
+  await screen.findByText('自动重连中')
+  assert.equal(screen.getByTestId('qq-reconnect').textContent, '立即重连')
+  assert.match(screen.getByTestId('qq-retry-countdown').textContent, /1 分 .* 秒后自动重试/)
+  assert.match(screen.getByTestId('qq-instance').textContent, /main · 尾号 6789 · 服务端口 6655/)
+  assert.doesNotMatch(rig.container.innerHTML, /123456789/)
+  fireEvent.click(button('重新检查'))
+  await screen.findByText('连接次数已用完')
+  assert.equal(screen.queryByTestId('qq-reconnect'), null)
+  assert.ok(screen.getByTestId('qq-retry-countdown'))
+  fireEvent.click(button('重新检查'))
+  await screen.findByText('QQ 机器人已在线')
+  assert.equal(screen.queryByTestId('qq-retry-countdown'), null)
+  assert.deepEqual(rig.posts(), [])
+})
+
 test('an installed but stopped service is started once on demand and a QR confirmation saves and verifies automatically', async t => {
   const rig = openRegistration(t, {
     running: false, runningAfterStartValue: true, setupBotResponse: restarted(),
@@ -880,6 +903,7 @@ test('workbench refreshes subscriptions, service, chat list and link summary, pa
   const home = render(React.createElement(HomePanel, { services, navigate: target => nav.push(target) }))
   try {
     await screen.findByText('可以接收消息')
+    assert.equal(screen.getByTestId('qq-reception').dataset.receptionReady, 'true')
     await screen.findByText('旧消息')
     await screen.findByText('手机接收 QQ · 3 条待同步')
     assert.doesNotMatch(home.container.innerHTML, /private-pair-code|private-ip/)
@@ -888,6 +912,7 @@ test('workbench refreshes subscriptions, service, chat list and link summary, pa
     chat = '新消息'
     await act(async () => { await tick() })
     assert.ok(screen.getByText('等待直连接通'))
+    assert.equal(screen.getByTestId('qq-reception').dataset.receptionReady, 'false')
     assert.ok(screen.getByText('新消息'))
     assert.equal(screen.queryByText('可以接收消息'), null)
     hidden = true
@@ -902,6 +927,7 @@ test('workbench refreshes subscriptions, service, chat list and link summary, pa
     failStatus = true
     await act(async () => { await tick() })
     assert.equal(screen.queryByText('可以接收消息'), null)
+    assert.equal(screen.getByTestId('qq-reception').dataset.receptionState, 'stale')
     failStatus = false
     setup.running = false
     await act(async () => { await tick() })
@@ -932,8 +958,9 @@ test('an unread owner state defers the reminder and a bound owner suppresses it'
   for (const owners of [null, 1, 0]) {
     const home = mount(owners)
     await screen.findByText('在线')
+    // Rendering the online badge can precede the effect that consumes the reminder.
+    await waitFor(() => assert.equal(window.localStorage.getItem(preference), owners === null ? 'pending' : 'seen'))
     assert.equal(screen.queryByText('尚未绑定主人'), null)
-    assert.equal(window.localStorage.getItem(preference), owners === null ? 'pending' : 'seen')
     home.unmount()
   }
 })

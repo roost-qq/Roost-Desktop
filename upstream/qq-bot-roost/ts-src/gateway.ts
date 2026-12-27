@@ -73,6 +73,7 @@ export class Gateway {
     this.connectTimer = null;
     this.heartbeatTimer = null;
     this.reconnectTimer = null;
+    this.nextRetryAt = null;
     this.attempt = 0;
     this.stopped = false;
     this.ready = false;
@@ -161,6 +162,7 @@ export class Gateway {
     if (!this.reconnectTimer || this.quotaWaiting || this.stopped || this.fatal) return false;
     clearTimeout(this.reconnectTimer);
     this.reconnectTimer = null;
+    this.nextRetryAt = null;
     this.#connect().catch((e) => log.error('重连失败:', e.message));
     return true;
   }
@@ -187,6 +189,7 @@ export class Gateway {
     this.connectTimer = null;
     this.heartbeatTimer = null;
     this.reconnectTimer = null;
+    this.nextRetryAt = null;
   }
 
   /**
@@ -605,8 +608,10 @@ export class Gateway {
       delay = Math.round(base * (0.5 + Math.random() * 0.5));
       log.info(`${(delay / 1000).toFixed(0)}s 后重连（第 ${this.attempt} 次）`);
     }
+    this.nextRetryAt = Date.now() + Math.ceil(delay);
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
+      this.nextRetryAt = null;
       this.#connect().catch((e) => log.error('重连失败:', e.message));
     }, delay);
   }

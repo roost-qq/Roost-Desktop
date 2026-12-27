@@ -23,6 +23,8 @@ import { dirname, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 import { DesktopHostProcess } from '../upstream/deepseek-harness/apps/desktop/src/host-process.ts'
+import { createDesktopStatusReader } from '../upstream/dsh-roost/src/desktop-status.js'
+import { createDesktopReadiness } from '../upstream/dsh-roost/client/src/app/desktop-readiness.js'
 import { applyRoostProfileDefaults, createPluginProfile, installationWorkspaces } from '../upstream/deepseek-harness/apps/desktop/src/project-manager.ts'
 import { mockServer, textEvents } from '../upstream/deepseek-harness/packages/llm/llm-deepseek/tests/mock-server.ts'
 
@@ -269,6 +271,14 @@ async function exercise(transport, { buildMessage, HostBridge, createHostServer 
       await request(path, { action: 'clear', confirm: 'cache-only', path: workspace }, headers, 400)
       assert.equal((await request(path, { action: 'clear', confirm: 'cache-only' }, headers)).ok, true)
     }
+    // Exercise the same read-only readiness protocol against the packaged Host.
+    const read = path => async () => ({ kind: 'ok', value: await request(path) })
+    const reader = createDesktopStatusReader({ api: {
+      status: { read: read('/status') }, setup: { read: read('/setup') },
+      config: { read: read('/config') }, account: { bots: read('/account/bots') },
+    } })
+    const readiness = createDesktopReadiness(reader, 300_000)
+    const reception = []
     let explicitLogins = 0
     const startOwned = async () => {
       const displace = reconnect ? marker + '.displace-' + explicitLogins : null
@@ -295,6 +305,9 @@ async function exercise(transport, { buildMessage, HostBridge, createHostServer 
         const before = await account()
         assert.equal(before?.online, false)
         assert.equal(before?.takenOver, true)
+        const offline = await readiness.refreshReadiness()
+        assert.equal(offline.receiveReady, false)
+        assert.equal(offline.reason, 'takenOver')
         const path = '/desktop/qq-reconnect'
         assert.equal((await request(path, {}, {}, 403)).ok, false)
         assert.equal((await account()).takenOver, true)
@@ -306,6 +319,9 @@ async function exercise(transport, { buildMessage, HostBridge, createHostServer 
         assert.equal(after?.takenOver, false)
         assert.equal((await connect()).ok, true)
         assert.equal((await readFile(marker + '.logins', 'utf8')).length, ++explicitLogins, 'one login per takeover')
+        const online = await readiness.refreshReadiness()
+        assert.equal(online.receiveReady, true, 'readiness after reconnect: ' + online.reason)
+        reception.push([offline.reason, online.reason])
       }
     }
     if (drift) {
@@ -476,7 +492,7 @@ async function exercise(transport, { buildMessage, HostBridge, createHostServer 
       ...(skipFirst ? { skipFirstPassed: cases[0].startupPrompt && cases.every((item, i) =>
         item.replyMatchesSource && item.sent === (i === 1 ? 0 : 1)) && replies.length === 2 } : {}),
       ...(early ? { subscriptions, earlyDelivery: cases.every(row => row.inPanel && row.replyMatchesSource) } : {}),
-      ...(reconnect ? { explicitLogins, takeoverRecovered: true, duplicateLoginSuppressed: true } : {}),
+      ...(reconnect ? { explicitLogins, takeoverRecovered: true, duplicateLoginSuppressed: true, reception } : {}),
       ...(linked ? { memoryLink: await linked.finish() } : {}),
       portDrift: drift, staleConnections, authenticatedPanelReads: await panelReads(), pairingPreserved: true,
       replies: replies.length, replayDeduplicated: true, bridgeRestart: restart, cases }

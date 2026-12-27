@@ -1,4 +1,4 @@
-import { cleanMessage, ok, refused } from './outcome.js';
+import { ok, refused } from './outcome.js';
 
 const VERSION_KEYS = Object.freeze(['product', 'dsh', 'roost', 'qqBot', 'build']);
 const STATUS_KEYS = Object.freeze(['listening', 'fenceDegraded', 'wantPort', 'actualPort']);
@@ -25,6 +25,32 @@ const HEALTH_KEYS = Object.freeze([
   'checkedAt',
 ]);
 const ISSUED_PREVIEWS = new WeakSet();
+const STATES = new Set(['ready', 'stopped', 'unavailable', 'offline', 'online', 'unknown', 'checking',
+  'connecting', 'connected', 'disconnected', 'running', 'stale', 'error', 'disabled', 'unconfigured']);
+const TRANSPORTS = new Set(['ws', 'sse', 'auto', 'http', 'websocket']);
+const FLOW_KEYS = ['online', 'subscribed', 'takenOver', 'retrying', 'quotaWaiting', 'enabled', 'tested', 'credentials'];
+
+// Custom version metadata and errors can contain entire URLs, log lines or chat bodies.
+// Only version numbers and locally generated issue codes may cross the export boundary.
+export function safeDiagnosticVersion(value, key) {
+  if (key === 'build' && Number.isSafeInteger(value) && value >= 0 && value <= 999999) return value;
+  if (typeof value !== 'string') return undefined;
+  const version = value.trim();
+  return /^v?\d{1,6}(?:\.\d{1,6}){1,3}(?:-(?:alpha|beta|rc|dev|preview)(?:\.?\d{1,6})?)?$/i.test(version)
+    ? version : undefined;
+}
+
+export function diagnosticErrorCode(value) {
+  if (!value) return undefined;
+  const text = typeof value === 'string' ? value.slice(0, 4096) : '';
+  if (/\bEADDRINUSE\b|address already in use|端口.{0,8}占用/i.test(text)) return 'EADDRINUSE';
+  if (/\b(?:EACCES|EPERM)\b|permission denied/i.test(text)) return 'EACCES';
+  if (/\b(?:ETIMEDOUT|TIMEOUT)\b|timed? out|超时/i.test(text)) return 'TIMEOUT';
+  if (/\b(?:ECONNREFUSED|ECONNRESET|ENOTFOUND|CONNECTION_FAILED)\b/i.test(text)) return 'CONNECTION_FAILED';
+  if (/\b(?:MISSING_CREDENTIAL|MODEL_AUTH)\b/i.test(text)) return 'MODEL_AUTH';
+  if (/redacted-user|[\\/]Users[\\/]|[\\/]home[\\/]/i.test(text)) return '[redacted-user]';
+  return 'UNAVAILABLE';
+}
 
 /** Build a diagnostic preview from an explicit allowlist and no raw logs. */
 export function createDiagnosticPreview(input = {}, checkedAt = Date.now()) {
@@ -44,21 +70,21 @@ export function createDiagnosticPreview(input = {}, checkedAt = Date.now()) {
         chatCount: safeCount(status.chats),
         roost: {
           ...pickScalars(roost, ROOST_KEYS),
-          lastError: redactText(roost.lastError),
+          lastError: diagnosticErrorCode(roost.lastError),
         },
         statusErrors: sanitizeErrors(status.statusErrors),
       },
       setup: {
         ...pickScalars(setup, SETUP_KEYS),
         botCount: Array.isArray(setup.bots) ? setup.bots.length : undefined,
-        version: safeText(setup.version, 80),
+        version: safeDiagnosticVersion(setup.version),
       },
       model: {
-        provider: safeText(defaultModel.provider, 120),
-        model: safeText(defaultModel.model, 160),
-        effort: safeText(model.effort, 64),
+        selected: model.default === undefined ? undefined : Boolean(defaultModel.provider && defaultModel.model),
+        effort: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh'].includes(model.effort) ? model.effort : undefined,
       },
       health: pickScalars(input.safeHealth, HEALTH_KEYS),
+      flow: pickScalars(input.flow, FLOW_KEYS),
       errors: sanitizeErrors(input.statusErrors),
   });
   ISSUED_PREVIEWS.add(value);
@@ -144,7 +170,7 @@ function sanitizeErrors(values) {
   if (!Array.isArray(values)) return [];
   return values
     .slice(0, 20)
-    .map((value) => redactText(value))
+    .map(diagnosticErrorCode)
     .filter(Boolean);
 }
 
@@ -152,30 +178,36 @@ function pickScalars(source, keys) {
   if (!source || typeof source !== 'object') return {};
   return Object.fromEntries(keys.flatMap((key) => {
     const value = source[key];
-    if (!['string', 'number', 'boolean'].includes(typeof value)) return [];
-    return [[key, typeof value === 'string' ? redactText(value, 300) : value]];
+    const safe = allowedValue(key, value);
+    return safe === undefined ? [] : [[key, safe]];
   }));
 }
 
-function redactText(value, maxLength = 600) {
-  return cleanMessage(value, maxLength)
-    .replace(/\b(?:sk|rk|pk)-[A-Za-z0-9_-]{8,}\b/g, '[redacted-key]')
-    .replace(/\b[0-9a-f]{16,64}\b/gi, '[redacted-id]')
-    .replace(/\b[A-Za-z0-9+/=_-]{48,}\b/g, '[redacted-value]');
-}
-
-function safeText(value, maxLength) {
-  return redactText(value, maxLength);
+function allowedValue(key, value) {
+  if (VERSION_KEYS.includes(key)) return safeDiagnosticVersion(value, key);
+  switch (key) {
+    case 'actualPort':
+    case 'wantPort': return Number.isInteger(value) && value > 0 && value <= 65535 ? value : undefined;
+    case 'checkedAt':
+    case 'lastAt': return Number.isSafeInteger(value) && value > 0 && value <= 8640000000000000 ? value : undefined;
+    case 'ownerCount': return Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+    case 'state': return STATES.has(value) ? value : undefined;
+    case 'code': return diagnosticErrorCode(value);
+    case 'transport':
+    case 'transportPref': return TRANSPORTS.has(value) ? value : undefined;
+    case 'tested': return ['passed', 'failed', 'untested'].includes(value) ? value : undefined;
+    case 'credentials': return ['configured', 'missing', 'unknown'].includes(value) ? value : undefined;
+    default: return typeof value === 'boolean' ? value : undefined;
+  }
 }
 
 function safeCount(value) {
-  const number = Number(value);
-  return Number.isFinite(number) && number >= 0 ? Math.floor(number) : 0;
+  return Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 }
 
 function safeTime(value) {
   const number = Number(value);
-  return Number.isSafeInteger(number) && number >= 0 ? number : 0;
+  return Number.isSafeInteger(number) && number >= 0 && number <= 8640000000000000 ? number : 0;
 }
 
 function fileTime(value) {

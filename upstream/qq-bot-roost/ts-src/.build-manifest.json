@@ -22,7 +22,7 @@
     "faces/table.ts": "8a3edba01c06f1b1e8c0a5af7aed4eabc1b5fc96e1205e7a6865f883f7ab2479",
     "fsutil.ts": "e56b62571a39e9ac64dadb4f29917d02160a56cf9497b106b50ed2637dd5f8cf",
     "gate.ts": "df7b0b307ecb98b31b3ca86792a3d309bdc6151b5aa4aa58e7a616e1ec517aa6",
-    "gateway.ts": "10c76769d67bca29d297d112929cf7ff3e0a5a1f900bef31aec8f98c9637937d",
+    "gateway.ts": "94b731fa71d6921e25db8913d048eeb9a8107112f5bff39ea6c36098075f5961",
     "gitee.ts": "e06c63eac6c511ae91a8ec4646f95ccdb1fb354f314e487302de4495dc61719a",
     "groups.ts": "a2c52ca247150ca154c1f47b1c8de832a27fe55b683d9bf33d0d02449fc2a8fe",
     "hashdir.ts": "ce30a4734dbd561e803547ebde673d5262f951511c0fbb1ef170db1808c739cc",
@@ -130,7 +130,7 @@
     "web/media.ts": "5cbcdb71b51bea3e7c82c5de887701693d8701ba44efd854525c7abdbee73e9e",
     "web/page-theme.ts": "acb691888406289f69c845c889f218dfc38d167fbd0eac0d0d788de1f43b3873",
     "web/qq-call.ts": "7508c5da807ffbf733f666d12c3807f1efd836df82a4cc68265b7e4dff5269e7",
-    "web/server.ts": "ade41ecc4af7bb6ea952c0caeb7b231ea70754e486bfe771663a87833cbe814f",
+    "web/server.ts": "c6d4ff89cae65a3cf04c981e9b3569a1c7c27dbd83239137111b9359b3689eef",
     "webhook.ts": "acde2b8de8a236564de3663e7523f1e7d2105f69ad37724ea12e307d1a53141f"
   }
 }

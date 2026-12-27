@@ -16541,14 +16541,16 @@ export function createLegacyClient(require) {
         h('div', { className: 'roost-g-label' },
           h('b', null, label),
           hint ? h('small', null, hint) : null),
-        h('div', { className: 'roost-g-ctl' }, children))
+        // Single numeric fields use the visible row name. Paired fields supply distinct names.
+        h('div', { className: 'roost-g-ctl' }, children?.type === GNum
+          ? h(GNum, { label, ...children.props }) : children))
     }
 
     /** 失焦 / 回车才写盘：每敲一个字符都保存，会把配置写成半截数字 */
-    function GNum({ value, onSave, min = 0, max = 99999, step = 1, unit, disabled }) {
+    function GNum({ label, value, onSave, min = 0, max = 99999, step = 1, unit, disabled }) {
       return h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 6 } },
         h('input', {
-          type: 'number', className: 'roost-g-num',
+          type: 'number', className: 'roost-g-num', 'aria-label': label,
           min: String(min), max: String(max), step: String(step),
           /** 后端回读后同步显示；否则保存成功界面还停在上一个值 */
           key: 'v:' + String(value),
@@ -16671,10 +16673,10 @@ export function createLegacyClient(require) {
      * 覆写专用数值框：和 GNum 的差别是**允许留空**。
      * 空 = 这一项不覆写、跟全局；GNum 会把空串压成 min，那样永远删不掉覆写。
      */
-    function GOvNum({ value, onSave, min = 0, max = 99999, unit, disabled }) {
+    function GOvNum({ label, value, onSave, min = 0, max = 99999, unit, disabled }) {
       return h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 6 } },
         h('input', {
-          type: 'number', className: 'roost-g-num',
+          type: 'number', className: 'roost-g-num', 'aria-label': label,
           min: String(min), max: String(max), step: '1',
           key: 'ov:' + String(value ?? ''),
           defaultValue: value === undefined || value === null ? '' : String(value),
@@ -16731,13 +16733,13 @@ export function createLegacyClient(require) {
       }
       return f.kind === 'num'
         ? h(GOvNum, {
-            value, min: f.min, max: f.max, unit: f.unit, disabled,
+            label: f.label, value, min: f.min, max: f.max, unit: f.unit, disabled,
             onSave,
           })
         : f.kind === 'pct'
           /** 面板用百分数、配置存 0–1；换算只在这一处做，别散到各处 */
           ? h(GOvNum, {
-              value: pctShow(value),
+              label: f.label, value: pctShow(value),
               min: f.min, max: f.max, unit: '%', disabled,
               onSave: (v) => onSave(v === undefined ? undefined : Math.round(v) / 100),
             })
@@ -17637,11 +17639,13 @@ export function createLegacyClient(require) {
             h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
               h('span', { className: 'roost-g-unit' }, '最近'),
               h(GNum, {
+                label: '判断群冷清的时间范围（秒）',
                 value: groupCfg.activeWindowSec ?? 300, min: 30, max: 3600, unit: '秒', disabled: busy,
                 onSave: (v) => setGroup('activeWindowSec', v),
               }),
               h('span', { className: 'roost-g-unit' }, '少于'),
               h(GNum, {
+                label: '判断群冷清的最少消息数',
                 value: groupCfg.minRecentMessages ?? 0, min: 0, max: 50, unit: '条', disabled: busy,
                 onSave: (v) => setGroup('minRecentMessages', v),
               }),
@@ -17657,10 +17661,10 @@ export function createLegacyClient(require) {
             + '「对外静默」是这段内**连别人 @ 她也不起轮次**，只有主人叫得醒。忽略词是别的插件靠前缀干活的，别抢。',
         },
           h(GRow, { label: '她别插话', hint: '这段内不主动接话，但被 @ / 被叫到还是会回；起止相同 = 不设' },
-            h(GNum, { value: decide.quietStartHour ?? 0, min: 0, max: 23, unit: '点', disabled: busy,
+            h(GNum, { label: '安静开始时间（小时）', value: decide.quietStartHour ?? 0, min: 0, max: 23, unit: '点', disabled: busy,
               onSave: (v) => setDecide('quietStartHour', v) }),
             h('span', { className: 'roost-g-unit' }, '到'),
-            h(GNum, { value: decide.quietEndHour ?? 0, min: 0, max: 23, unit: '点', disabled: busy,
+            h(GNum, { label: '安静结束时间（小时）', value: decide.quietEndHour ?? 0, min: 0, max: 23, unit: '点', disabled: busy,
               onSave: (v) => setDecide('quietEndHour', v) })),
           /**
            * 对外静默（2026-11-19）：与上面那条正交。
@@ -17723,10 +17727,10 @@ export function createLegacyClient(require) {
               onSave: (v) => setDecide('maxPerHour', v) })),
           h(GRow, { label: '突发上限', hint: '这段时间内最多接几次；次数填 0 = 不限（默认）' },
             h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
-              h(GNum, { value: decide.burstWindowSec ?? 120, min: 30, max: 600, unit: '秒', disabled: busy,
+              h(GNum, { label: '突发时间窗口（秒）', value: decide.burstWindowSec ?? 120, min: 30, max: 600, unit: '秒', disabled: busy,
                 onSave: (v) => setDecide('burstWindowSec', v) }),
               h('span', { className: 'roost-g-unit' }, '内最多'),
-              h(GNum, { value: decide.burstMax ?? 0, min: 0, max: 50, unit: '次', disabled: busy,
+              h(GNum, { label: '突发窗口内最多接几次', value: decide.burstMax ?? 0, min: 0, max: 50, unit: '次', disabled: busy,
                 onSave: (v) => setDecide('burstMax', v) }))),
           h(GRow, { label: '短问必答', hint: '「在吗」「人呢」这类短问，刹车也不拦' },
             h(Switch, {

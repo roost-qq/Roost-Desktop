@@ -84,7 +84,7 @@ function installOfflineServices() {
     }
     if (path === '/setup') return ok({
       installed: true, running: true, version: '1.2.8', desktopManaged: true,
-      ownersApi: true, owners: [], ownerCount: 0, bots: [main],
+      hasCreds: true, ownersApi: true, owners: [], ownerCount: 0, bots: [main],
     })
     if (path === '/quick') {
       if (body.op === 'model.get') return ok({
@@ -121,7 +121,9 @@ function installOfflineServices() {
     }
     if (path === '/config') return ok({ config: { enabled: true, permissions: window.permissions } })
     if (path === '/chats') return ok({ chats: [] })
-    if (path === '/status') return ok({ listening: true })
+    if (path === '/status') return ok({ listening: true, roost: {
+      state: 'online', subscribed: true, bot: { id: main.id, appId: main.appId },
+    } })
     if (method !== 'GET') window.unexpected.push(method + ' ' + path)
     return Response.json({ ok: false }, { status: 404 })
   }
@@ -267,7 +269,7 @@ try {
     await page.waitForFunction(start => {
       const reads = window.reads.slice(start)
       return ['/desktop/onboarding', 'model.get', '/config'].every(name => reads.includes(name))
-        && document.querySelector('.rpp-home .rpp-description')?.textContent.includes('上次检查')
+        && document.querySelector('[data-testid="qq-reception"]')?.dataset.receptionReady === 'true'
     }, from)
     // Allow the asynchronous fingerprints and React update to settle before
     // asserting absence of a warning on the unchanged route.

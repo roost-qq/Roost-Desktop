@@ -60,7 +60,7 @@ export function ReleaseNoticeFactory(React, ui = {}) {
       full && h('div', { className: 'rpp-note' }, (info?.local ? '已安装 ' + info.local + ' · ' : '') +
         '从 GitHub 检查完整安装包，不会自动安装。'),
       full && h('div', { className: 'rpp-row' },
-        h(Button, { disabled: busy, onClick: () => run('check') }, '检查新版'),
+        h(Button, { 'data-testid': 'roost-check-update', disabled: busy, onClick: () => run('check') }, '检查新版'),
         info && h('label', null, h('input', { type: 'checkbox', checked: info.automatic, disabled: busy,
           onChange: e => run('automatic', e.target.checked) }), ' 每天自动检查')))
   }

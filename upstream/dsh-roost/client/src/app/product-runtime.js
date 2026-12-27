@@ -9,6 +9,7 @@ import {
   isProductPanelId,
 } from './product-routes.js'
 import { installProductPanels } from './desktop-navigation.js'
+import { createDesktopReadiness } from './desktop-readiness.js'
 
 const appliedContexts = new WeakMap()
 const navigationBridgeKey = '__ROOST_PRODUCT_NAVIGATION_BRIDGE__'
@@ -355,6 +356,7 @@ export function createProductIntegration({
   let navigationIntentGeneration = 0
   let pendingNavigation = null
   let installedBridge = null
+  let readiness = null
   let previousBridge
   let bridgeInstalled = false
   let bridgeOwner = null
@@ -383,11 +385,15 @@ export function createProductIntegration({
     if (!hasDirty || typeof dirtyForms?.requestLeave !== 'function') {
       return Object.freeze({ kind: 'ok', value: Object.freeze({ dirty: false }) })
     }
-    return dirtyForms.requestLeave({
-      action,
-      target: next,
-      timeoutMs: options.timeoutMs,
-    })
+    try {
+      return await dirtyForms.requestLeave({
+        action,
+        target: next,
+        timeoutMs: options.timeoutMs,
+      })
+    } catch {
+      return Object.freeze({ kind: 'unavailable', message: '操作未完成，请检查连接后重试。' })
+    }
   }
 
   const leaveIsBlocked = (leaveOutcome) => (
@@ -400,8 +406,11 @@ export function createProductIntegration({
     route,
     panelId = null,
     updateRoute = true,
-  }, options = {}) => {
-    navigationIntentGeneration += 1
+  }, options = {}, approval = null) => {
+    if (pendingNavigation?.busy && pendingNavigation !== approval) {
+      return Object.freeze({ committed: false, route: routes.get() })
+    }
+    const generation = ++navigationIntentGeneration
     if (pendingNavigation?.exitRequestId) {
       const exitRequestId = pendingNavigation.exitRequestId
       pendingNavigation = null
@@ -409,6 +418,9 @@ export function createProductIntegration({
     }
     const next = normalizeProductRoute(route)
     const leaveOutcome = await requestDirtyLeave(next, options)
+    if (generation !== navigationIntentGeneration) {
+      return Object.freeze({ committed: false, route: routes.get() })
+    }
     if (leaveIsBlocked(leaveOutcome)) {
       pendingNavigation = Object.freeze({
         route: next,
@@ -449,8 +461,13 @@ export function createProductIntegration({
       return false
     }
 
+    const generation = ++navigationIntentGeneration
     const target = Object.freeze({ reason: 'quit' })
     const leaveOutcome = await requestDirtyLeave(target)
+    if (generation !== navigationIntentGeneration) {
+      await respondExit(requestId, false)
+      return false
+    }
     if (leaveIsBlocked(leaveOutcome)) {
       pendingNavigation = Object.freeze({
         route: routes.get(),
@@ -481,7 +498,12 @@ export function createProductIntegration({
     },
     async approve(action, options = {}) {
       const pending = pendingNavigation
-      if (!pending) return Object.freeze({ committed: false, route: routes.get() })
+      if (!pending || pending.busy) return Object.freeze({ committed: false, route: routes.get() })
+      if (['save', 'discard'].includes(action)) {
+        navigationIntentGeneration++
+        pendingNavigation = Object.freeze({ ...pending, busy: action })
+        notifyNavigation()
+      }
       if (pending.exitRequestId) {
         if (!['save', 'discard'].includes(action)) {
           pendingNavigation = null
@@ -509,6 +531,7 @@ export function createProductIntegration({
             ...pending,
             exitRequestId: null,
             exitIntent: true,
+            requestedAction: action,
             outcome: leaveOutcome,
           })
         }
@@ -532,10 +555,12 @@ export function createProductIntegration({
       }, {
         ...options,
         leaveAction: action,
-      })
+      }, pendingNavigation)
     },
     cancel() {
       const pending = pendingNavigation
+      if (pending?.busy) return routes.get()
+      navigationIntentGeneration++
       pendingNavigation = null
       notifyNavigation()
       if (pending?.exitRequestId) void respondExit(pending.exitRequestId, false)
@@ -558,19 +583,28 @@ export function createProductIntegration({
 
   function DirtyNavigationPrompt() {
     const [pending, setPending] = React.useState(() => navigation.getPending())
+    const dialog = React.useRef(null)
     React.useEffect(() => navigation.subscribe(setPending), [])
+    React.useEffect(() => {
+      if (!pending) return
+      const previous = globalThis.document?.activeElement
+      dialog.current?.focus()
+      return () => { if (previous?.isConnected) previous.focus?.() }
+    }, [Boolean(pending)])
     if (!pending) return null
+    const busy = Boolean(pending.busy)
     const saveFailed = ['conflict', 'unavailable', 'cancelled', 'refused']
       .includes(pending.outcome?.kind)
     const message = pending.outcome?.message
       || '当前表单有未保存修改。保存或放弃后再切换页面。'
     const exitAction = pending.exitRequestId ? '退出' : '切换'
-    const title = saveFailed
-      ? '保存失败，修改仍保留'
+    const title = busy ? (pending.busy === 'save' ? '正在保存…' : '正在放弃修改…')
+      : saveFailed
+      ? (pending.requestedAction === 'discard' ? '未能放弃修改' : '保存失败，修改仍保留')
       : pending.exitRequestId ? '有未保存的修改，确定退出？' : '有未保存的修改'
-    const detail = saveFailed
-      ? '当前草稿和失败信息仍保留。可以重试保存、放弃修改，或继续编辑。'
-      : '请先保存或放弃当前修改。也可以继续编辑，草稿会留在当前页面。'
+    const detail = busy ? '完成后将自动' + exitAction + '。'
+      : saveFailed ? '可以重试、放弃修改或继续编辑。'
+      : '按 Esc 继续编辑，草稿会留在当前页面。'
     const actionStyle = {
       boxSizing: 'border-box',
       flex: '1 1 144px',
@@ -580,6 +614,16 @@ export function createProductIntegration({
     }
     return h('div', {
       role: 'alertdialog',
+      ref: dialog,
+      tabIndex: -1,
+      'data-testid': 'roost-unsaved',
+      'aria-busy': busy,
+      onKeyDown: event => {
+        if (event.key !== 'Escape') return
+        event.preventDefault()
+        event.stopPropagation()
+        navigation.cancel()
+      },
       'aria-labelledby': 'roost-product-dirty-title',
       'aria-describedby': 'roost-product-dirty-message roost-product-dirty-detail',
       'aria-live': 'assertive',
@@ -637,7 +681,7 @@ export function createProductIntegration({
           h('p', {
             id: 'roost-product-dirty-message',
             style: { margin: '5px 0 0', fontSize: 13, lineHeight: 1.45 },
-          }, message),
+          }, busy ? '' : message),
           h('p', {
             id: 'roost-product-dirty-detail',
             style: {
@@ -662,12 +706,16 @@ export function createProductIntegration({
         h('button', {
           type: 'button',
           className: 'roost-primary roost-product-dirty-save',
+          'data-testid': 'roost-unsaved-save',
+          disabled: busy,
           style: actionStyle,
           onClick: () => navigation.approve('save'),
         }, saveFailed ? '重试保存' : `保存并${exitAction}`),
         h('button', {
           type: 'button',
           className: 'roost-btn roost-danger roost-product-dirty-discard',
+          'data-testid': 'roost-unsaved-discard',
+          disabled: busy,
           style: {
             ...actionStyle,
             borderColor: 'var(--dsw-alias-state-error-primary, #d14b45)',
@@ -679,6 +727,8 @@ export function createProductIntegration({
         h('button', {
           type: 'button',
           className: 'roost-btn roost-product-dirty-continue',
+          'data-testid': 'roost-unsaved-continue',
+          disabled: busy,
           style: {
             ...actionStyle,
             borderColor: 'var(--dsw-alias-border-l3, currentColor)',
@@ -740,7 +790,10 @@ export function createProductIntegration({
     if (bridgeInstalled || typeof globalThis !== 'object') return
     bridgeInstalled = true
     previousBridge = globalThis[navigationBridgeKey]
+    readiness = createDesktopReadiness(services?.desktopStatus, FOOTER_STATUS_STALE_AFTER_MS)
     installedBridge = Object.freeze({
+      getReadiness: readiness.getReadiness,
+      refreshReadiness: readiness.refreshReadiness,
       requestPanel: (panelId) => navigation.requestPanel(panelId),
       requestRoute: (route, options) => navigation.request(route, options),
       getPending: () => navigation.getPending(),
@@ -757,6 +810,8 @@ export function createProductIntegration({
       if (previousBridge === undefined) delete globalThis[navigationBridgeKey]
       else globalThis[navigationBridgeKey] = previousBridge
     }
+    readiness?.dispose()
+    readiness = null
     bridgeOwner = null
     installedBridge = null
     previousBridge = undefined

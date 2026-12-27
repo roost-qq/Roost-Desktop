@@ -84,7 +84,7 @@ test('one QQ socket per bot: network retries, takeover releases the lock, explic
 
 test('stalled login retries after open, old events cannot cancel the new timeout, READY and RESUMED disarm it', async t => {
   const { Gateway } = await import('../src/gateway.js');
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
   const sockets = [];
   const original = globalThis.WebSocket;
   globalThis.WebSocket = class extends EventTarget {
@@ -104,7 +104,9 @@ test('stalled login retries after open, old events cannot cancel the new timeout
   t.mock.timers.tick(20_000);
   assert.equal(sockets[0].readyState, 3);
   assert.equal(gateway.connectTimer, null);
+  assert.ok(gateway.nextRetryAt >= Date.now() + 500 && gateway.nextRetryAt <= Date.now() + 1000);
   assert.equal(gateway.retryNow(), true);
+  assert.equal(gateway.nextRetryAt, null);
   await next();
   assert.equal(sockets.length, 2);
   sockets[1].emit('open');
@@ -119,7 +121,8 @@ test('stalled login retries after open, old events cannot cancel the new timeout
     if (i === 1) {
       await starting;
       sockets[i].emit('close', { code: 4000 });
-      assert.equal(gateway.retryNow(), true);
+      t.mock.timers.tick(gateway.nextRetryAt - Date.now());
+      assert.equal(gateway.nextRetryAt, null);
       await next();
       sockets[2].emit('open');
       assert.ok(gateway.connectTimer);
