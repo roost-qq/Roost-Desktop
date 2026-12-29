@@ -17243,7 +17243,7 @@ export function createLegacyClient(require) {
       const setChat = (k, v) => put({ chat: { [k]: v } })
       const setLongTask = (k, v) => put({ chat: { longTask: { ...(chat.longTask || {}), [k]: v } } })
       /** 174 B3b 卡 10b：后台任务执行细节，深合并写回 chat.subagent 的单个键 */
-      const setSubagent = (k, v) => put({ chat: { subagent: { ...(chat.subagent || {}), [k]: v } } })
+      const setSubagent = (k, v) => put({ chat: { subagent: { ...(chat.subagent || {}), ...(k === 'forceDelegate' ? { _schema: 2 } : {}), [k]: v } } })
       const setGroup = (k, v) => put({ group: { [k]: v } })
 
       /**
@@ -18078,9 +18078,9 @@ export function createLegacyClient(require) {
          */
         h(GCard, {
           n: '12', title: '后台任务',
-          desc: '把多步/本机任务交给后台子会话执行：主会话只聊天、派活与验收，宿主不支持时自动降级并提示一次。总开关（后台任务委派）在能力页；这里调的是它打开后的执行细节。',
+          desc: '默认在当前会话按权限使用工具，耗时任务可交给后台。后台任务总开关在能力页。',
         },
-          h(GRow, { label: '强制委派（主会话不用本机工具）', hint: '打开后，委派可用时主会话只留 QQ / 记忆 / 任务工具，本机工具交给后台子会话；关掉则主会话保留本机工具但仍可派活' },
+          h(GRow, { label: '强制委派（高级）', hint: '默认关闭。开启后，支持委派的主会话会停用本机、联网和 MCP 工具。后台默认不接入 MCP。' },
             h(Switch, {
               on: chat.subagent?.forceDelegate === true, label: '强制委派', disabled: busy,
               onToggle: (v) => setSubagent('forceDelegate', v),

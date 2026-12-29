@@ -30,7 +30,7 @@ import { normalizeOverrides } from './command-overrides.js';
  * F1 批 1：子智能体委派配置的归一化规则唯一出口在 `subagent-bridge.js`
  * （纯逻辑，不依赖本文件，不会成环）。这里 import 并转出，配置/测试共用同一份。
  */
-import { normalizeChatSubagent } from './subagent-bridge.js';
+import { DEFAULT_SUBAGENT_CFG, normalizeChatSubagent } from './subagent-bridge.js';
 export { normalizeChatSubagent };
 /** F2 B0：后台任务 kind 白名单的唯一来源（bg-tasks.ts 不依赖 config，不成环） */
 import { BG_DEFAULT_KINDS, BG_KINDS } from './bg-tasks.js';
@@ -491,38 +491,8 @@ export const DEFAULTS = {
             enabled: true,
             hard: true,
         },
-        /**
-         * 166 B1 / 174 B3b：统一异步任务与子智能体委派（16 键，B3b 默认翻常开）。
-         *
-         * `enabled` 总开关（`features.chatSubagent` 同源，B3b 起默认 true）；
-         * `forceDelegate` 强制主会话只用任务工具（B3b 起默认 true）。
-         * **显式 false 保持**：盘上写死的 `false`/`'false'` 由 `normalizeChatSubagent()`
-         * 原样保留，只有缺失键才取新默认——老用户不会因升级被偷偷打开。
-         * `agentPreset`/`workspacePreset` 只接受安全 id；
-         * `taskTimeoutMin` 1..180、`maxActive` 1..12、`maxActivePerUser` 1..4、
-         * `reviewTimeoutSec` 10..600（旧 `timeoutSec` 别名迁移，新键优先）、
-         * `dedupeWindowSec` 0..600、`noticeRetries` 0..10、`sentContextWindowSec` 0..600。
-         * 旧 `maxPerTurn` 读入忽略、不再输出。手改配置由 `normalizeChatSubagent()`
-         * 在 load/save 两处归一。
-         */
-        subagent: {
-            enabled: true,
-            forceDelegate: true,
-            agentPreset: 'roost-subagent',
-            workspacePreset: 'roost-subagent-workspace',
-            taskTimeoutMin: 30,
-            maxActive: 6,
-            maxActivePerUser: 2,
-            resultMaxChars: 4000,
-            maxTaskChars: 8000,
-            reviewTimeoutSec: 120,
-            allowInGroup: false,
-            allowAdmin: false,
-            dedupeWindowSec: 60,
-            noticeRetries: 3,
-            keepReadOnly: false,
-            sentContextWindowSec: 180,
-        },
+        // 统一使用按需委派默认值。normalizeSubagentBeforeMerge 在补齐默认键前迁移旧配置。
+        subagent: { ...DEFAULT_SUBAGENT_CFG },
         /**
          * 167 工具定义折叠 B1（默认关）：开启后只常驻 always 8 个（7 核心 + `roost_task`）
          * + `load_tools`，其余宿主工具按组暂存、由 `load_tools({groups})` 按需注册；`maxGroups` 一次

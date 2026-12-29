@@ -23,6 +23,7 @@ const SECTION_LABELS = Object.freeze({
   sessions: '会话',
   connections: '连接',
   models: '模型',
+  plugins: '插件管理',
   'persona-memory': '人设与记忆',
   permissions: '响应与权限',
   settings: '设置',
@@ -78,6 +79,7 @@ const LEGACY_ENTRY_LABELS = Object.freeze({
   sim: '模拟测试',
   logs: '排障',
   context: '上下文',
+  mcp: 'MCP 服务',
 })
 
 function legacyEntryLabel(entry) {
@@ -182,9 +184,35 @@ export function createSettingsPanel(React, uiDeps = {}) {
 
   function LegacyCapabilityIndex({ navigate }) {
     const [filter, setFilter] = React.useState('')
+    const [expanded, setExpanded] = React.useState(false)
+    const inputRef = React.useRef(null)
+    React.useEffect(() => {
+      const input = inputRef.current
+      if (!input) return
+      const doc = input.ownerDocument
+      const focusSearch = event => {
+        if (event.defaultPrevented || event.isComposing || event.repeat || !event.ctrlKey
+          || event.altKey || event.shiftKey || event.metaKey || event.key?.toLowerCase() !== 'k') return
+        if (input.checkVisibility?.() === false || input.closest('[hidden], [inert], [aria-hidden="true"]')
+          || doc.querySelector('dialog[open], [role="dialog"][aria-modal="true"], .roost-scroll-body.is-locked')) return
+        if (event.target !== input && (event.target?.isContentEditable
+          || event.target?.closest?.('input, textarea, select, [role="textbox"]'))) return
+        event.preventDefault()
+        input.scrollIntoView?.({ block: 'nearest' })
+        input.focus({ preventScroll: true })
+        input.select()
+      }
+      doc.addEventListener('keydown', focusSearch)
+      return () => doc.removeEventListener('keydown', focusSearch)
+    }, [])
+    const changeFilter = value => {
+      setFilter(value)
+      setExpanded(false)
+    }
     const terms = filter.trim().toLowerCase().split(/\s+/).filter(Boolean)
     let count = 0
-    const groups = Object.entries(PRODUCT_LEGACY_TAB_MAP).reduce((result, [id, target]) => {
+    const targets = { ...PRODUCT_LEGACY_TAB_MAP, mcp: { section: 'plugins', page: 'mcp' } }
+    const groups = Object.entries(targets).reduce((result, [id, target]) => {
       const section = target.section || 'settings'
       const entry = { id, ...target }
       const label = [SECTION_LABELS[section], PAGE_LABELS[entry.page], legacyEntryLabel(entry), id].join(' ').toLowerCase()
@@ -213,14 +241,21 @@ export function createSettingsPanel(React, uiDeps = {}) {
           h(Status, { tone: 'info' }, `${entries.length} 个入口`)),
         h('div', { className: 'rpp-row' }, buttons))
     })
-    return h('div', { className: 'rpp-settings-lookup' },
-      h(Search, { label: '搜索功能入口', placeholder: '查找功能，例如审核、备份、个性化', value: filter, onChange: setFilter, count }),
-      terms.length
-        ? count ? h('div', { className: 'rpp-grid' }, cards)
-          : h(Empty, { title: '没有匹配的入口' }, h(Button, { onClick: () => setFilter('') }, '清空搜索'))
-        : h('details', { className: 'rpp-settings-index' },
-            h('summary', null, '全部功能入口'),
-            h('div', { className: 'rpp-grid' }, cards)))
+    const searching = terms.length > 0
+    return h('div', { className: 'rpp-settings-lookup', role: 'search', 'aria-label': '设置与功能' },
+      h('div', { className: 'rpp-settings-searchbar' },
+        h(Search, {
+          label: '搜索功能入口', placeholder: '搜索设置与功能，例如审核、备份、MCP',
+          inputRef, shortcut: 'Control+k', value: filter, onChange: changeFilter, count,
+        }),
+        !searching && h(Button, { icon: 'home', 'aria-expanded': expanded, onClick: () => setExpanded(!expanded) },
+          expanded ? '收起入口' : '全部功能入口')),
+      h('div', { hidden: !searching && !expanded },
+        count ? h('div', { className: 'rpp-grid' }, cards)
+          : h(Empty, { title: '没有匹配的入口' }, h(Button, { onClick: () => {
+            changeFilter('')
+            inputRef.current?.focus()
+          } }, '清空搜索'))))
   }
 
   function SettingsPanel({ panelId, section, route, navigate, services, legacy }) {
@@ -340,6 +375,8 @@ export function createSettingsPanel(React, uiDeps = {}) {
           }),
         }, '高级机器人管理')),
     },
+      h(LegacyCapabilityIndex, { navigate: target => target.page === 'appearance'
+        ? revealAppearance() : navigate?.(target) }),
       problem,
       h(Tabs, {
         items: SETTINGS_PAGES,
@@ -361,8 +398,6 @@ export function createSettingsPanel(React, uiDeps = {}) {
         h(MemorySyncPanel, { api: services?.api }),
         h(LoginItem, { bridge: services?.desktopLoginItem }),
         h(Maintenance, { api: services?.api })),
-      h(LegacyCapabilityIndex, { navigate: target => target.page === 'appearance'
-        ? revealAppearance() : navigate?.(target) }),
       h(Section, {
         title: '按类别浏览',
       },

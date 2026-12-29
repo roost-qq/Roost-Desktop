@@ -176,6 +176,8 @@ test('candidate verifier maps the rebuilt client and key business sources', () =
   assert.equal(discovered.some(file => /desktop-kernel|component-updates/.test(file.source)), false)
   for (const role of [
     'desktop-module:desktop-managed.js',
+    'desktop-module:desktop-mcp.js',
+    'client-source:product/mcp-panel.js',
     'client-source:product/artwork.js',
     'client-source:product/wizard-checks.js',
   ]) assert.ok(discovered.some(file => file.role === role), role)
@@ -228,8 +230,8 @@ test('candidate verifier maps the rebuilt client and key business sources', () =
     },
     {
       version: 2,
-      packagedSourceCount: 58,
-      clientSourceFileCount: 34,
+      packagedSourceCount: 60,
+      clientSourceFileCount: 35,
     },
   )
   assert.deepEqual(

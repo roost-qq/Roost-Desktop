@@ -72,16 +72,17 @@ export const SUBAGENT_ERROR_CODES = Object.freeze({
  * 批 2 用 `planDenyTools` 过滤后再并进 deny；名字不存在时被过滤掉。
  */
 export const RAW_SUBAGENT_DENY = Object.freeze(['subagent', 'subagent_fork']);
+export const SUBAGENT_CFG_SCHEMA = 2;
 /**
  * `chat.subagent` 的默认块（与 `DEFAULTS.chat.subagent` 同源同值）。
  *
- * 166 B1 / 174 B3b：扩为 16 键（统一异步任务配置；B3b 起 enabled/forceDelegate 默认 true）。
- * 显式 false 保持：normalizeChatSubagent 只让「缺失键」取这里的默认，写死的 false 原样保留。
+ * 保留后台任务，按需委派。旧的强制默认值在合并 DEFAULTS 前迁移。
  * 旧 `timeoutSec` → `reviewTimeoutSec` 别名迁移；`maxPerTurn` 读入忽略、不输出。
  */
 export const DEFAULT_SUBAGENT_CFG = Object.freeze({
     enabled: true,
-    forceDelegate: true,
+    forceDelegate: false,
+    _schema: SUBAGENT_CFG_SCHEMA,
     agentPreset: 'roost-subagent',
     workspacePreset: 'roost-subagent-workspace',
     taskTimeoutMin: 30,
@@ -152,8 +153,7 @@ const DEFAULT_PRESET = DEFAULT_SUBAGENT_CFG.agentPreset;
  * - 数值越界夹紧，非数字/空串/NaN 回落默认并取整；
  * - `agentPreset`/`workspacePreset` 只接受安全 id 语义，空/非法回落默认；
  * - 旧键迁移：`timeoutSec` → `reviewTimeoutSec`（新键优先）；`maxPerTurn` 读入忽略、不输出；
- * - B3b 默认值：`enabled:true`、`forceDelegate:true`（缺省取新默认）；
- *   **显式 false 保持**（写死的 false 原样保留，尊重老用户）；`allowInGroup:false` 仍 fail-closed。
+ * - 无有效版本标记的旧配置只迁移一次。迁移之后，用户可再次手动启用强制委派。
  */
 export function normalizeChatSubagent(raw) {
     const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
@@ -168,7 +168,9 @@ export function normalizeChatSubagent(raw) {
         : src.timeoutSec;
     return {
         enabled: boolOf(src.enabled, D.enabled),
-        forceDelegate: boolOf(src.forceDelegate, D.forceDelegate),
+        _schema: SUBAGENT_CFG_SCHEMA,
+        forceDelegate: Number.isFinite(src._schema) && src._schema >= SUBAGENT_CFG_SCHEMA
+            ? boolOf(src.forceDelegate, D.forceDelegate) : false,
         agentPreset: presetOf(src.agentPreset, D.agentPreset),
         workspacePreset: presetOf(src.workspacePreset, D.workspacePreset),
         taskTimeoutMin: intOf(src.taskTimeoutMin, D.taskTimeoutMin, 1, 180),

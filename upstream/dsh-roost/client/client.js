@@ -7,7 +7,7 @@ function createMemoryReader(get, publish) {
       generation++;
     },
     async load(chatId = "") {
-      const request2 = ++generation;
+      const request3 = ++generation;
       target = String(chatId || "");
       const selected = target;
       const query = selected ? "?chatId=" + encodeURIComponent(selected) : "";
@@ -23,7 +23,7 @@ function createMemoryReader(get, publish) {
         read("/graph" + query),
         read("/closing")
       ]);
-      if (request2 !== generation || selected !== target) return;
+      if (request3 !== generation || selected !== target) return;
       const matches = (result) => result && result.ok !== false && (!result.chatId || String(result.chatId) === String(selected || memory?.chatId || ""));
       if (!matches(memory) || selected && memory.chatId !== selected) {
         publish(null, selected);
@@ -40,8 +40,8 @@ function createMemoryReader(get, publish) {
     }
   };
 }
-async function saveGroupMode(request2, { chatId, mode, revision }, readOnly = false) {
-  const read = () => request2("/group/response-mode?chatId=" + encodeURIComponent(chatId), {
+async function saveGroupMode(request3, { chatId, mode, revision }, readOnly = false) {
+  const read = () => request3("/group/response-mode?chatId=" + encodeURIComponent(chatId), {
     signal: AbortSignal.timeout(5e3)
   });
   const valid = (r) => r?.chatId === chatId && r.revision && ["chat", "observe", "off"].includes(r.mode);
@@ -49,7 +49,7 @@ async function saveGroupMode(request2, { chatId, mode, revision }, readOnly = fa
   let result;
   if (!readOnly) {
     try {
-      result = await request2("/group/response-mode", {
+      result = await request3("/group/response-mode", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body),
@@ -16795,13 +16795,13 @@ tags:
             )
           ),
           filtered.length ? (riskGroups || []).map(([title, pick]) => {
-            const names = filtered.filter(pick);
-            if (!names.length) return null;
+            const names2 = filtered.filter(pick);
+            if (!names2.length) return null;
             return h(
               "div",
               { key: title, style: { marginTop: "10px" } },
-              h("div", { className: "cap-group-t" }, `${title} \xB7 ${names.length}`),
-              names.map((n) => {
+              h("div", { className: "cap-group-t" }, `${title} \xB7 ${names2.length}`),
+              names2.map((n) => {
                 const locked = isLocked(n);
                 return h(
                   "div",
@@ -17643,7 +17643,7 @@ tags:
       const pool2 = quota && quota.pool || [];
       const isBuiltin = (f) => kind === "builtin" ? builtin.includes(f) : !builtin.includes(f);
       const configured = rows.filter((r) => isBuiltin(r.feature));
-      const names = kind === "builtin" ? configured.map((r) => r.feature) : [.../* @__PURE__ */ new Set([...configured.map((r) => r.feature), ...addingTools])];
+      const names2 = kind === "builtin" ? configured.map((r) => r.feature) : [.../* @__PURE__ */ new Set([...configured.map((r) => r.feature), ...addingTools])];
       const addPick = kind === "tool" && pool2.length ? h(
         "div",
         { key: "__add", style: { display: "flex", alignItems: "center", gap: "8px", marginTop: "4px" } },
@@ -17662,21 +17662,21 @@ tags:
             }
           },
           h("option", { value: "" }, `\uFF0B \u7ED9\u67D0\u4E2A\u5DE5\u5177\u52A0\u6B21\u6570\u9650\u5236${pool2.length ? `\uFF08\u6C60\u91CC ${pool2.filter((n) => !builtin.includes(n)).length} \u4E2A\uFF09` : ""}`),
-          pool2.filter((n) => !builtin.includes(n) && !names.includes(n)).map((n) => h(
+          pool2.filter((n) => !builtin.includes(n) && !names2.includes(n)).map((n) => h(
             "option",
             { key: n, value: n },
             n + (toolNote(n) ? " " + toolNote(n) : "")
           ))
         )
       ) : null;
-      if (!names.length) {
+      if (!names2.length) {
         return [h(
           "div",
           { key: "empty", className: "roost-note", style: { margin: 0 } },
           kind === "tool" ? "\u8FD8\u6CA1\u6709\u9650\u8FC7\u4EFB\u4F55\u5DE5\u5177\u7684\u6B21\u6570\u3002\u4E0B\u9762\u6311\u4E00\u4E2A\u5C31\u884C\u3002" : "\u8FD9\u4E00\u7EC4\u8FD8\u6CA1\u6709\u53EF\u914D\u7684\u4E1C\u897F\u3002"
         ), addPick].filter(Boolean);
       }
-      return names.map((name) => {
+      return names2.map((name) => {
         const r = configured.find((x) => x.feature === name);
         const perLabel = !r ? "\u6BCF\u4EBA" : r.per === "person" ? "\u6BCF\u4EBA" : r.per === "chat" ? "\u6BCF\u4E2A\u7FA4" : "\u5168\u5C40";
         const winLabel = !r ? "\u6BCF\u5929" : r.window === "day" ? "\u6BCF\u5929" : r.window === "hour" ? "\u6BCF\u5C0F\u65F6" : r.window === "minute" ? "\u6BCF\u5206\u949F" : r.window === "turn" ? "\u6BCF\u8F6E" : "\u6BCF\u6761";
@@ -17772,7 +17772,7 @@ tags:
       groups[g].push(n);
     }
     const withNote = (n) => n + (toolNote(n) ? " " + toolNote(n) : "");
-    const listOf = (names, max = 5) => names.slice(0, max).map(withNote).join("\u3001") + (names.length > max ? ` \u2026+${names.length - max}` : "");
+    const listOf = (names2, max = 5) => names2.slice(0, max).map(withNote).join("\u3001") + (names2.length > max ? ` \u2026+${names2.length - max}` : "");
     const PINNED = ["qq_send", "qq_close"];
     const SUGGESTED = ["memory_search", "memory_note", "sticker_pick"];
     const danger = preview && preview.danger || {};
@@ -19128,13 +19128,13 @@ tags:
       updateEdit({ ovDraft: null });
     }, [ovGid]);
     const loadQuiet = useCallback(async (chatId) => {
-      const request2 = ++quietRequest.current;
+      const request3 = ++quietRequest.current;
       if (!chatId) {
         setQuietResult(null);
         return;
       }
       const r = await get("/gate?chatId=" + encodeURIComponent(chatId));
-      if (request2 === quietRequest.current && active.current) {
+      if (request3 === quietRequest.current && active.current) {
         setQuietResult({ chatId, value: r?.ok === false ? { error: r.message || "\u8BFB\u4E0D\u5230\u6682\u505C\u95F8" } : r });
       }
     }, []);
@@ -19147,10 +19147,10 @@ tags:
     const setQuietFor = async (minutes) => {
       if (!active.current || !pickOv || liveEdit.current.quietBusy) return;
       updateEdit({ quietBusy: true });
-      const request2 = quietRequest.current;
+      const request3 = quietRequest.current;
       try {
         const r = await post("/gate/silence", { chatId: pickOv, minutes });
-        if (!active.current || request2 !== quietRequest.current) return;
+        if (!active.current || request3 !== quietRequest.current) return;
         if (r?.ok === false) toast(r.message || "\u6CA1\u8BBE\u4E0A");
         else toast(minutes > 0 ? `\u5DF2\u8BA9\u8FD9\u4E2A\u7FA4\u5B89\u9759 ${minutes} \u5206\u949F` : "\u5DF2\u7ECF\u89E3\u9664\u5B89\u9759");
         notifySaved(r);
@@ -19181,7 +19181,7 @@ tags:
     const setMerge = (k, v) => put({ roostHost: { merge: { [k]: v } } });
     const setChat = (k, v) => put({ chat: { [k]: v } });
     const setLongTask = (k, v) => put({ chat: { longTask: { ...chat.longTask || {}, [k]: v } } });
-    const setSubagent = (k, v) => put({ chat: { subagent: { ...chat.subagent || {}, [k]: v } } });
+    const setSubagent = (k, v) => put({ chat: { subagent: { ...chat.subagent || {}, ...k === "forceDelegate" ? { _schema: 2 } : {}, [k]: v } } });
     const setGroup = (k, v) => put({ group: { [k]: v } });
     const ov = ovDraft !== null ? ovDraft : { ...overrides[pickOv] || {} };
     const quietLeftMin = quietActive ? Math.ceil((Number(quiet.mine) - Date.now()) / 6e4) : 0;
@@ -20396,11 +20396,11 @@ ${effect}`
         {
           n: "12",
           title: "\u540E\u53F0\u4EFB\u52A1",
-          desc: "\u628A\u591A\u6B65/\u672C\u673A\u4EFB\u52A1\u4EA4\u7ED9\u540E\u53F0\u5B50\u4F1A\u8BDD\u6267\u884C\uFF1A\u4E3B\u4F1A\u8BDD\u53EA\u804A\u5929\u3001\u6D3E\u6D3B\u4E0E\u9A8C\u6536\uFF0C\u5BBF\u4E3B\u4E0D\u652F\u6301\u65F6\u81EA\u52A8\u964D\u7EA7\u5E76\u63D0\u793A\u4E00\u6B21\u3002\u603B\u5F00\u5173\uFF08\u540E\u53F0\u4EFB\u52A1\u59D4\u6D3E\uFF09\u5728\u80FD\u529B\u9875\uFF1B\u8FD9\u91CC\u8C03\u7684\u662F\u5B83\u6253\u5F00\u540E\u7684\u6267\u884C\u7EC6\u8282\u3002"
+          desc: "\u9ED8\u8BA4\u5728\u5F53\u524D\u4F1A\u8BDD\u6309\u6743\u9650\u4F7F\u7528\u5DE5\u5177\uFF0C\u8017\u65F6\u4EFB\u52A1\u53EF\u4EA4\u7ED9\u540E\u53F0\u3002\u540E\u53F0\u4EFB\u52A1\u603B\u5F00\u5173\u5728\u80FD\u529B\u9875\u3002"
         },
         h(
           GRow,
-          { label: "\u5F3A\u5236\u59D4\u6D3E\uFF08\u4E3B\u4F1A\u8BDD\u4E0D\u7528\u672C\u673A\u5DE5\u5177\uFF09", hint: "\u6253\u5F00\u540E\uFF0C\u59D4\u6D3E\u53EF\u7528\u65F6\u4E3B\u4F1A\u8BDD\u53EA\u7559 QQ / \u8BB0\u5FC6 / \u4EFB\u52A1\u5DE5\u5177\uFF0C\u672C\u673A\u5DE5\u5177\u4EA4\u7ED9\u540E\u53F0\u5B50\u4F1A\u8BDD\uFF1B\u5173\u6389\u5219\u4E3B\u4F1A\u8BDD\u4FDD\u7559\u672C\u673A\u5DE5\u5177\u4F46\u4ECD\u53EF\u6D3E\u6D3B" },
+          { label: "\u5F3A\u5236\u59D4\u6D3E\uFF08\u9AD8\u7EA7\uFF09", hint: "\u9ED8\u8BA4\u5173\u95ED\u3002\u5F00\u542F\u540E\uFF0C\u652F\u6301\u59D4\u6D3E\u7684\u4E3B\u4F1A\u8BDD\u4F1A\u505C\u7528\u672C\u673A\u3001\u8054\u7F51\u548C MCP \u5DE5\u5177\u3002\u540E\u53F0\u9ED8\u8BA4\u4E0D\u63A5\u5165 MCP\u3002" },
           h(Switch, {
             on: chat.subagent?.forceDelegate === true,
             label: "\u5F3A\u5236\u59D4\u6D3E",
@@ -21947,8 +21947,8 @@ ${pendingGroupChange.message}`,
     useEffect(() => {
       load();
     }, [load]);
-    const names = Object.keys(idx);
-    const cur = names.includes(sel) ? sel : names[0] || "";
+    const names2 = Object.keys(idx);
+    const cur = names2.includes(sel) ? sel : names2[0] || "";
     const meta = cur ? idx[cur] : null;
     const pick = (name) => {
       setSel(name);
@@ -22026,7 +22026,7 @@ ${pendingGroupChange.message}`,
             "\u6635\u79F0 / \u5934\u50CF / \u7B80\u4ECB / \u83DC\u5355\u6587\u6848\u7684\u73B0\u72B6\u3001\u6388\u6743\u4E0E\u9010\u6761\u9000\u56DE\u5728\u300C\u4EBA\u8BBE \u2192 \u8D44\u6599\u300D\uFF1B\u56DE\u8C03\u5730\u5740\u4E0E IP \u767D\u540D\u5355\u8981\u53BB\u5F00\u53D1\u8005\u540E\u53F0\uFF1BAppSecret \u5728\u300C\u63A5\u5165\u300D\u9875\u3002"
           ),
           notice ? h("p", { className: "roost-note" }, notice) : null,
-          names.length ? h(
+          names2.length ? h(
             "div",
             { style: { display: "flex", gap: 8, flexWrap: "wrap", margin: "10px 0 2px" } },
             QUICK.map(([name, label, hint]) => idx[name] ? h("button", {
@@ -22042,7 +22042,7 @@ ${pendingGroupChange.message}`,
            * 高级台默认收起：能调任意方法，但参数是位置数组，只有开发者用得上。
            * 常驻渲染（`details` 只折叠不卸载），切来切去不会丢掉手写的参数。
            */
-          names.length ? h(
+          names2.length ? h(
             "details",
             { style: { marginTop: 10 } },
             h(
@@ -22061,7 +22061,7 @@ ${pendingGroupChange.message}`,
                   disabled: busy,
                   onChange: (e) => pick(e.target.value)
                 },
-                names.map((k) => h(
+                names2.map((k) => h(
                   "option",
                   { key: k, value: k },
                   `${k}\uFF08${idx[k]?.group || "\u2014"} / ${idx[k]?.risk || "\u2014"}\uFF09`
@@ -34864,7 +34864,7 @@ ${scopesText(scopeAsk.scopes)}`) + (scopeAsk.scopes?.length ? `
       return tail || key;
     };
     const summary = board?.summary || {};
-    const sources = Array.isArray(board?.sources) ? board.sources : [];
+    const sources2 = Array.isArray(board?.sources) ? board.sources : [];
     const featureCard = (f, fi) => {
       const mode = f?.mode === "one" ? "one" : "all";
       const list = Array.isArray(f?.targets) ? f.targets : [];
@@ -34951,7 +34951,7 @@ ${scopesText(scopeAsk.scopes)}`) + (scopeAsk.scopes?.length ? `
               "\u6700\u8FD1\u64AD\u62A5 " + (summary.lastReportAt ? ago(summary.lastReportAt) : "\u2014")
             )
           ),
-          sources.length ? h("div", { className: "roost-list" }, sources.map(sourceCard)) : h("div", { className: "roost-empty" }, "\u8FD8\u6CA1\u6709\u6765\u6E90\u63A5\u5165")
+          sources2.length ? h("div", { className: "roost-list" }, sources2.map(sourceCard)) : h("div", { className: "roost-empty" }, "\u8FD8\u6CA1\u6709\u6765\u6E90\u63A5\u5165")
         )
       )
     );
@@ -35109,9 +35109,9 @@ ${scopesText(scopeAsk.scopes)}`) + (scopeAsk.scopes?.length ? `
 \u7528\u5230\u5B83\u7684\u529F\u80FD\u4F1A\u9000\u56DE\u7B80\u7248\uFF08\u56FE\u5E93\u4E0D\u53BB\u91CD\u3001\u7F29\u7565\u56FE\u76F4\u51FA\u539F\u56FE\u4E4B\u7C7B\uFF09\uFF0C\u6570\u636E\u672C\u8EAB\u4E0D\u4F1A\u4E22\u3002`)) return;
       call("sharedDeps.remove", { name }, `\u5DF2\u5378\u8F7D ${name}`);
     };
-    const installGroup = (names) => {
-      if (!names.length) return;
-      call("sharedDeps.install", { names }, `\u5F00\u59CB\u5B89\u88C5 ${names.length} \u4E2A\u5305\uFF0C\u88C5\u5B8C\u4F1A\u81EA\u52A8\u5237\u65B0`);
+    const installGroup = (names2) => {
+      if (!names2.length) return;
+      call("sharedDeps.install", { names: names2 }, `\u5F00\u59CB\u5B89\u88C5 ${names2.length} \u4E2A\u5305\uFF0C\u88C5\u5B8C\u4F1A\u81EA\u52A8\u5237\u65B0`);
     };
     const onnxRow = (key, label, hint, spec, ops) => {
       const install2 = spec?.install || {};
@@ -38662,7 +38662,7 @@ ${scopesText(scopeAsk.scopes)}`) + (scopeAsk.scopes?.length ? `
     const decisionRequest = useRef(0);
     const decisionTarget = groupScope?.chatId ?? null;
     const loadDecisions = useCallback(async () => {
-      const request2 = ++decisionRequest.current;
+      const request3 = ++decisionRequest.current;
       setDecisions(null);
       if (decisionTarget === "") {
         setDecisions([]);
@@ -38670,11 +38670,11 @@ ${scopesText(scopeAsk.scopes)}`) + (scopeAsk.scopes?.length ? `
       }
       try {
         const r = await get(decisionTarget == null ? "/group/decisions?limit=20" : "/group/decisions?chatId=" + encodeURIComponent(decisionTarget) + "&limit=5");
-        if (request2 !== decisionRequest.current) return;
+        if (request3 !== decisionRequest.current) return;
         const items = Array.isArray(r?.items) ? r.items : [];
         setDecisions(decisionTarget == null ? items : r.chatId === decisionTarget ? items.map(({ at, go, observe, reason }) => ({ at, go, observe, reason, chatId: decisionTarget })) : []);
       } catch {
-        if (request2 === decisionRequest.current) setDecisions([]);
+        if (request3 === decisionRequest.current) setDecisions([]);
       }
     }, [decisionTarget]);
     const loadReview = useCallback(async () => {
@@ -39600,7 +39600,7 @@ ${scopesText(scopeAsk.scopes)}`) + (scopeAsk.scopes?.length ? `
               },
               NAV_GROUPS.filter((g) => tabsOfGroup(g).length > 0).map((g) => {
                 const on = curGroup && curGroup.id === g.id;
-                const names = tabsOfGroup(g).map(([, label]) => label).join(" \xB7 ");
+                const names2 = tabsOfGroup(g).map(([, label]) => label).join(" \xB7 ");
                 return h("button", {
                   key: g.id,
                   type: "button",
@@ -39608,7 +39608,7 @@ ${scopesText(scopeAsk.scopes)}`) + (scopeAsk.scopes?.length ? `
                   role: "tab",
                   "aria-selected": on ? "true" : "false",
                   "data-on": on ? "1" : "0",
-                  title: names,
+                  title: names2,
                   onClick: () => openGroup(g),
                   /** U65 B3：一级分组右键 / 键盘菜单（管理本组 / 重置顺序 / 隐藏本组） */
                   onContextMenu: (e) => onGroupCtxMenu(e, g.id),
@@ -40914,7 +40914,7 @@ var PRODUCT_PAGES = Object.freeze({
   sessions: Object.freeze(["conversation"]),
   connections: Object.freeze(["overview", "registration", "pairing", "management"]),
   models: Object.freeze(["selection"]),
-  plugins: Object.freeze(["management"]),
+  plugins: Object.freeze(["management", "mcp"]),
   "persona-memory": Object.freeze(["persona", "memory"]),
   permissions: Object.freeze(["response", "group", "tools"]),
   settings: Object.freeze([
@@ -41760,9 +41760,9 @@ function createProductIntegration({
       return false;
     }
   };
-  const requestExit = async (request2 = {}) => {
-    const requestId = String(request2.requestId || "");
-    if (!requestId || request2.reason !== "quit") return false;
+  const requestExit = async (request3 = {}) => {
+    const requestId = String(request3.requestId || "");
+    if (!requestId || request3.reason !== "quit") return false;
     if (pendingNavigation) {
       await respondExit(requestId, false);
       return false;
@@ -42207,8 +42207,8 @@ function createProductIntegration({
     appliedContexts.set(ctx, handle);
     const rendererLeave = globalThis.dshDesktop?.rendererLeave;
     if (typeof rendererLeave?.onRequest === "function") {
-      disposeRendererLeave = rendererLeave.onRequest((request2) => {
-        void requestExit(request2);
+      disposeRendererLeave = rendererLeave.onRequest((request3) => {
+        void requestExit(request3);
       });
     }
     if (typeof ctx.effect === "function") {
@@ -42825,6 +42825,11 @@ details.rpp-status-meta > span { display: block; padding-top: 4px; }
 .rpp-main:has([data-roost-native-frame]) { padding: 0; scrollbar-gutter: auto; }
 .rpp-content:has(> [data-roost-native-frame]) { height: 100%; width: 100%; }
 .rpp-content > [data-roost-native-frame] { position: relative; height: 100%; min-height: 350px; min-width: 0; background: var(--rpp-surface); }
+.rpp-mcp-secret { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto; align-items: center; gap: 8px; }
+@container roost (max-width: 520px) {
+  .rpp-mcp-secret { grid-template-columns: minmax(0, 1fr) auto; }
+  .rpp-mcp-secret > input[type=password] { grid-row: 2; grid-column: 1 / -1; }
+}
 .rpp-plugin-tools { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .rpp-plugin-tools + .rpp-plugin-tools { border-inline-start: 1px solid var(--rpp-line); padding-inline-start: 10px; }
 .rpp-session-frame .roost-root { min-height: min(380px, 55vh); }
@@ -42834,15 +42839,35 @@ details.rpp-status-meta > span { display: block; padding-top: 4px; }
 .rpp-settings-quick > :is(.rpp-memory-link, :only-child) { grid-column: 1 / -1; }
 .rpp-settings-quick > .rpp-memory-link { grid-row: 1; }
 .rpp-settings-quick > .rpp-surface:last-child:nth-child(even) { grid-column: 1 / -1; }
-.rpp-settings-lookup { display: grid; gap: 14px; margin: 18px 0; }
-.rpp-settings-lookup .rpp-search { width: 100%; max-width: 540px; }
+.rpp-settings-lookup { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; margin-bottom: 16px; }
+.rpp-settings-searchbar { display: flex; align-items: center; gap: 12px; }
+.rpp-settings-searchbar .rpp-search { flex: 1; position: relative; }
+.rpp-settings-searchbar .rpp-glyph { color: var(--rpp-accent); }
+.rpp-settings-searchbar .rpp-search > .rpp-glyph { position: absolute; left: 15px; pointer-events: none; }
+.rpp-settings-searchbar .rpp-input {
+  min-height: 44px; padding-inline: 43px 14px; border-radius: 11px;
+  border-color: color-mix(in srgb, var(--rpp-accent) 45%, var(--rpp-line));
+  background: var(--rpp-surface); box-shadow: var(--rpp-shadow); font-size: 15px;
+}
+.rpp-settings-searchbar .rpp-input:focus { border-color: var(--rpp-accent); }
+.rpp-settings-searchbar .rpp-input:placeholder-shown { padding-right: 84px; }
+.rpp-settings-searchbar .rpp-note:empty { position: absolute; }
+.rpp-settings-searchbar kbd {
+  position: absolute; right: 12px; pointer-events: none; border-radius: 5px; border: 1px solid var(--rpp-line);
+  padding: 1px 7px; background: var(--rpp-surface-muted); color: var(--rpp-text-muted); font: 12px/1.6 "Segoe UI", sans-serif;
+}
 .rpp-settings-lookup .rpp-row { gap: 7px; }
 .rpp-settings-lookup .rpp-button { min-height: 34px; }
 .rpp-settings-lookup .rpp-card { box-shadow: none; }
-.rpp-settings-index > summary { list-style: none; display: flex; gap: 10px; align-items: center; color: var(--rpp-accent); cursor: pointer; padding-block: 10px; }
-.rpp-settings-index > summary::before { content: "+"; font-size: 19px; }
-.rpp-settings-index[open] > summary::before { content: "\u2212"; }
-.rpp-settings-index > summary:hover { text-decoration: underline; text-underline-offset: 3px; }
+.rpp-settings-searchbar > .rpp-button { min-height: 44px; flex: none; border-radius: 11px; }
+@container roost (max-width: 640px) {
+  .rpp-settings-searchbar kbd { display: none; }
+  .rpp-settings-searchbar .rpp-input:placeholder-shown { padding-right: 12px; }
+}
+@container roost (max-width: 480px) {
+  .rpp-settings-searchbar { flex-direction: column; align-items: stretch; gap: 6px; }
+  .rpp-settings-searchbar > .rpp-button { align-self: flex-start; min-height: 34px; }
+}
 .rpp-catalog .rpp-card { position: relative; }
 .rpp-catalog .rpp-card:hover { border-color: var(--rpp-accent); }
 .rpp-catalog .rpp-card > .rpp-button::after { content: ""; position: absolute; inset: 0; border-radius: 13px; }
@@ -43199,7 +43224,7 @@ function createUi(React) {
       hint ? h("span", { className: "rpp-note" }, hint) : null
     );
   }
-  function Search({ label, placeholder, value, onChange, count }) {
+  function Search({ label, placeholder, value, onChange, count, inputRef, shortcut }) {
     return h(
       "div",
       { className: "rpp-search" },
@@ -43209,6 +43234,8 @@ function createUi(React) {
         className: "rpp-input",
         "aria-label": label,
         placeholder,
+        ref: inputRef,
+        "aria-keyshortcuts": shortcut,
         value,
         autoComplete: "off",
         maxLength: 120,
@@ -43220,6 +43247,7 @@ function createUi(React) {
           onChange("");
         }
       }),
+      shortcut && !value && h("kbd", { "aria-hidden": true }, "Ctrl + K"),
       h("span", { className: "rpp-note", role: "status" }, value.trim() ? count + " \u9879\u5339\u914D" : "")
     );
   }
@@ -43851,14 +43879,14 @@ async function testDirectLink(api, options) {
   }
   return { passed: true };
 }
-async function inspectWizardStep(api, step, { verify = false, signal, sources } = {}) {
+async function inspectWizardStep(api, step, { verify = false, signal, sources: sources2 } = {}) {
   const options = (name) => ({
     key: "wizard:" + (verify ? "verify:" : "inspect:") + name,
     timeoutMs: 12e3,
     signal
   });
   const read = async (route) => {
-    const value = payloadOf(sources && Object.hasOwn(sources, route) ? sources[route] : await api.get(route, options(route)));
+    const value = payloadOf(sources2 && Object.hasOwn(sources2, route) ? sources2[route] : await api.get(route, options(route)));
     if (!value || value.ok === false || value.stale) throw new Error("unavailable");
     return value;
   };
@@ -43873,7 +43901,7 @@ async function inspectWizardStep(api, step, { verify = false, signal, sources } 
       };
     }
     case "model": {
-      const value = payloadOf(sources ? sources.model : await api.models.get({}, options("model")));
+      const value = payloadOf(sources2 ? sources2.model : await api.models.get({}, options("model")));
       if (!value || value.ok === false || value.stale) throw new Error("unavailable");
       const selection = value.effective || value.defaultSel || value.global;
       const target = {
@@ -43895,7 +43923,7 @@ async function inspectWizardStep(api, step, { verify = false, signal, sources } 
       };
     }
     case "qq": {
-      const setup = sources && payloadOf(sources["/setup"]);
+      const setup = sources2 && payloadOf(sources2["/setup"]);
       const disk = setup?.bots?.find?.((item) => item?.id === "main" && item.appId);
       const { bots, current: current2 } = setup?.hasCreds === false ? { bots: [] } : disk && setup.running === false ? { bots: [disk] } : await read("/account/bots");
       if (!Array.isArray(bots)) throw new Error("unavailable");
@@ -47362,9 +47390,9 @@ function createHomePages(React, uiDeps = {}) {
         if (typeof services?.desktopStatus?.read !== "function") {
           throw new Error("\u6682\u65F6\u65E0\u6CD5\u8BFB\u53D6\u684C\u9762\u72B6\u6001");
         }
-        let sources;
+        let sources2;
         const value2 = await services.desktopStatus.read({ key: "home:desktop-status", signal: controller.signal }, (input) => {
-          sources = input;
+          sources2 = input;
         });
         if (current2 !== generation.current) return;
         setSnapshot({
@@ -47381,7 +47409,7 @@ function createHomePages(React, uiDeps = {}) {
             const raw = saved?.progress || saved?.onboarding;
             if (!raw?.steps) throw new Error("unavailable");
             const progress = normalizeWizardProgress(raw);
-            const live2 = await inspectSavedSteps(services.api, progress, { signal, sources });
+            const live2 = await inspectSavedSteps(services.api, progress, { signal, sources: sources2 });
             if (signal.aborted) return;
             const rows = wizardRows(progress, live2).filter((row) => row.reason);
             if (value2?.model?.tested === "failed" && !rows.some((row) => row.id === "model")) {
@@ -48973,12 +49001,582 @@ function createConnectionView(React, uiDeps = {}) {
   };
 }
 
+// client/src/shared/outcome.js
+function ok(value, checkedAt = Date.now()) {
+  return withStatus({ kind: "ok", value, checkedAt }, value);
+}
+function conflict(message, details = {}) {
+  return withStatus({
+    kind: "conflict",
+    message: cleanMessage(message),
+    currentRevision: details.currentRevision,
+    current: details.current,
+    httpStatus: details.httpStatus ?? 409
+  }, details.value);
+}
+function unavailable(message, details = {}) {
+  return withStatus({
+    kind: "unavailable",
+    message: cleanMessage(message),
+    retryable: details.retryable !== false,
+    mayHaveCommitted: details.mayHaveCommitted === true,
+    code: details.code,
+    httpStatus: details.httpStatus,
+    value: details.value
+  }, details.value);
+}
+function refused(message, details = {}) {
+  return withStatus({
+    kind: "refused",
+    message: cleanMessage(message),
+    field: details.field,
+    code: details.code,
+    httpStatus: details.httpStatus,
+    value: details.value
+  }, details.value);
+}
+function businessStatus(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return void 0;
+  return value.status;
+}
+function cleanMessage(value, maxLength = 600) {
+  let text2 = String(value ?? "").replace(/<[^>]*>/g, " ").replace(
+    /(?<![\\"])\b(authorization)\b(\s*[:=]\s*)(?:(?:bearer|basic|digest)\s+)?(?:"[^"]*"|'[^']*'|[^&#\s,;}]+)/gi,
+    "$1$2[redacted]"
+  ).replace(
+    /((?:\\?["'])?(?:access[_-]?key|login[_-]?password|x-roost-desktop-auth|dsh-desktop-session|roost_sid|api[_-]?key|app[_-]?secret|access[_-]?token|refresh[_-]?token|client[_-]?secret|token|secret|password|passphrase|authorization|cookie|private[_-]?key|key)(?:\\?["'])?\s*:\s*)(?:\\?["'](?:\\.|[^"'\\])*\\?["']|[^,\s}\]]+)/gi,
+    '$1"[redacted]"'
+  ).replace(
+    /\b(access[_-]?key|login[_-]?password|x-roost-desktop-auth|dsh-desktop-session|roost_sid|api[_-]?key|app[_-]?secret|access[_-]?token|refresh[_-]?token|client[_-]?secret|token|secret|password|passphrase|authorization|cookie|private[_-]?key|key)=([^&#\s,;}]+)/gi,
+    "$1=[redacted]"
+  ).replace(
+    /(?<![\\"])\b(access[_-]?key|login[_-]?password|x-roost-desktop-auth|dsh-desktop-session|roost_sid|api[_-]?key|app[_-]?secret|access[_-]?token|refresh[_-]?token|client[_-]?secret|token|secret|password|passphrase|authorization|cookie|private[_-]?key|key)\b\s*:\s*(?:"[^"]*"|'[^']*'|[^\s,;}]+)/gi,
+    "$1: [redacted]"
+  ).replace(/(https?:\/\/)[^/\s:@]+(?::[^/\s@]*)?@/gi, "$1<redacted>@").replace(/\b(bearer\s+)[^\s,;]+/gi, "$1[redacted]").replace(/-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?-----END [^-]*PRIVATE KEY-----/gi, "[redacted-private-key]").replace(/([A-Za-z]:[\\/]+Users[\\/]+)[^\\/\s"'<>]+/gi, "$1<redacted-user>").replace(
+    /\b(user|username|account|owner)(\s*[:=]\s*|\s+)(?!(?:is|was|not|id|name)\b)[A-Za-z0-9._-]{2,64}\b/gi,
+    "$1$2<redacted-user>"
+  ).replace(/\s+/g, " ").trim();
+  text2 = text2.slice(0, maxLength);
+  return text2;
+}
+function withStatus(outcome, value) {
+  const status = businessStatus(value);
+  if (status !== void 0) outcome.status = status;
+  return outcome;
+}
+
+// client/src/product/mcp-panel.js
+var states = {
+  connected: ["\u5DF2\u8FDE\u63A5", "good"],
+  connecting: ["\u8FDE\u63A5\u4E2D", "info"],
+  failed: ["\u8FDE\u63A5\u5931\u8D25", "bad"],
+  disabled: ["\u5DF2\u505C\u7528", "unknown"],
+  disconnected: ["\u5DF2\u65AD\u5F00", "warn"],
+  unknown: ["\u5F85\u786E\u8BA4", "unknown"]
+};
+var sources = { user: "\u81EA\u5B9A\u4E49", inherited: "\u9884\u8BBE", plugin: "\u63D2\u4EF6", extension: "\u6269\u5C55" };
+var names = { stdio: "\u672C\u673A\u7A0B\u5E8F", "streamable-http": "\u8FDC\u7A0B\u670D\u52A1" };
+var fail = (message) => ({ kind: "refused", message });
+async function request2(api, body) {
+  try {
+    const reply = await api.post("/desktop/mcp", body, {
+      key: "desktop:mcp:" + body.action,
+      headers: { "x-roost-mcp": "1" },
+      // Allow a full startup or probe plus transport cleanup before timing out.
+      ...body.action === "list" ? { write: false } : { write: true, timeoutMs: 45e3 }
+    });
+    if (reply?.kind === "ok" && reply.value?.ok) return reply.value;
+    const message = cleanMessage(reply?.message || reply?.value?.message);
+    if (message) return fail(message);
+    if (reply?.kind === "conflict") return fail("\u914D\u7F6E\u5DF2\u66F4\u65B0\uFF0C\u8BF7\u5237\u65B0\u5217\u8868\u540E\u518D\u64CD\u4F5C\u3002");
+  } catch {
+  }
+  return fail("\u672A\u80FD\u786E\u8BA4\u64CD\u4F5C\u7ED3\u679C\uFF0C\u8BF7\u5237\u65B0\u5217\u8868\u68C0\u67E5\u670D\u52A1\u72B6\u6001\u3002");
+}
+function newDraft(server) {
+  const config = server?.config;
+  return {
+    name: server?.name || "",
+    create: !server,
+    active: !!server?.enabled,
+    transport: config?.transport || "streamable-http",
+    command: config?.command || "",
+    args: config?.args?.join("\n") || "",
+    cwd: config?.cwd || "",
+    url: config?.url || "",
+    secrets: (config?.secretKeys || []).map((key, id) => ({ id, key, value: "", saved: true })),
+    generation: 0
+  };
+}
+function buildSave(form, revision, enabled) {
+  const name = form.name.trim();
+  if (!/^[A-Za-z][A-Za-z0-9_-]{0,31}$/.test(name) || name.includes("__")) {
+    return fail("\u8BF7\u4EE5\u82F1\u6587\u5B57\u6BCD\u5F00\u5934\uFF0C\u4F7F\u7528 1 \u81F3 32 \u4E2A\u5B57\u6BCD\u3001\u6570\u5B57\u3001\u77ED\u6A2A\u7EBF\u6216\u4E0B\u5212\u7EBF\uFF0C\u4E0D\u53EF\u8FDE\u7EED\u4F7F\u7528\u4E24\u4E2A\u4E0B\u5212\u7EBF\u3002");
+  }
+  const local = form.transport === "stdio";
+  if (local && !form.command.trim()) return fail("\u8BF7\u586B\u5199\u8981\u8FD0\u884C\u7684\u672C\u673A\u7A0B\u5E8F\u3002");
+  const url = form.url.trim();
+  if (!local) {
+    let parsed;
+    try {
+      parsed = new URL(url);
+    } catch {
+      return fail("\u8BF7\u586B\u5199\u5B8C\u6574\u7684 MCP \u670D\u52A1\u5730\u5740\u3002");
+    }
+    const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname);
+    if (parsed.protocol !== "https:" && !(loopback && parsed.protocol === "http:")) {
+      return fail("\u8BF7\u4F7F\u7528 HTTPS \u5730\u5740\uFF0C\u672C\u673A\u56DE\u73AF\u5730\u5740\u4E5F\u53EF\u4EE5\u4F7F\u7528 HTTP\u3002");
+    }
+    if (parsed.username || parsed.password || /[?#]/.test(url)) return fail("\u8BF7\u79FB\u9664\u5730\u5740\u4E2D\u7684\u8D26\u53F7\u3001\u5BC6\u7801\u3001\u67E5\u8BE2\u53C2\u6570\u548C\u7247\u6BB5\u3002");
+  }
+  const secrets = /* @__PURE__ */ Object.create(null);
+  const used = /* @__PURE__ */ new Set();
+  for (const row of form.secrets) {
+    const key = row.key.trim();
+    if (!key) return fail("\u8BF7\u586B\u5199\u540D\u79F0\uFF0C\u6216\u79FB\u9664\u7A7A\u884C\u3002");
+    if (used.has(key.toLowerCase())) return fail("\u540D\u79F0\u4E0D\u80FD\u91CD\u590D\uFF0C\u8BF7\u68C0\u67E5\u540E\u91CD\u8BD5\u3002");
+    if (!row.saved && !row.value.trim()) return fail("\u8BF7\u586B\u5199\u51ED\u636E\u503C\uFF0C\u6216\u79FB\u9664\u4E0D\u9700\u8981\u7684\u884C\u3002");
+    used.add(key.toLowerCase());
+    secrets[key] = row.value || null;
+  }
+  return {
+    action: "save",
+    name,
+    revision,
+    create: form.create,
+    enabled,
+    secrets,
+    config: local ? { transport: "stdio", command: form.command.trim(), args: form.args ? form.args.split(/\r?\n/) : [], cwd: form.cwd.trim() } : { transport: "streamable-http", url }
+  };
+}
+function createMcpPanel(React, ui = createUi(React)) {
+  const h = React.createElement;
+  const { Page, Section, Button, Notice, Status, Field, Empty } = ui;
+  function Editor({ form, update, cancel, save, pending, dirty, error }) {
+    const local = form.transport === "stdio";
+    const secretLabel = local ? "\u73AF\u5883\u53D8\u91CF" : "\u8BF7\u6C42\u5934";
+    const sequence = React.useRef(form.secrets.length);
+    const change = (key, value) => {
+      if (key === "name") return update({ ...form, name: value });
+      update({
+        ...form,
+        [key]: value,
+        generation: form.generation + 1,
+        secrets: form.secrets.map((row) => ({ ...row, saved: false, value: "" }))
+      });
+    };
+    const field = (key, label, placeholder, hint = "") => h(
+      Field,
+      { label, hint },
+      h(key === "args" ? "textarea" : "input", {
+        "data-testid": "mcp-" + key,
+        className: key === "args" ? "rpp-textarea" : "rpp-input",
+        "aria-label": label,
+        autoComplete: "off",
+        spellCheck: false,
+        disabled: !!pending,
+        placeholder,
+        readOnly: key === "name" && !form.create,
+        autoFocus: form.create ? key === "name" : key === (local ? "command" : "url"),
+        value: form[key],
+        onChange: (e) => change(key, e.target.value)
+      })
+    );
+    const modifySecret = (item, patch) => update({ ...form, secrets: form.secrets.map((row) => row === item ? { ...row, ...patch } : row) });
+    return h(
+      Section,
+      {
+        title: form.create ? "\u6DFB\u52A0\u670D\u52A1" : "\u7F16\u8F91\u670D\u52A1",
+        actions: dirty && h(Status, { tone: "warn" }, "\u672A\u4FDD\u5B58")
+      },
+      h(
+        "form",
+        {
+          className: "rpp-card rpp-surface rpp-stack",
+          autoComplete: "off",
+          onSubmit: (e) => {
+            e.preventDefault();
+            void save(false);
+          }
+        },
+        h(
+          "div",
+          { className: "rpp-grid" },
+          field("name", "\u670D\u52A1\u540D\u79F0", "\u4F8B\u5982 notes", form.create ? "\u4EE5\u82F1\u6587\u5B57\u6BCD\u5F00\u5934\uFF0C\u4FDD\u5B58\u540E\u4E0D\u53EF\u6539\u540D\u3002" : ""),
+          h(
+            Field,
+            { label: "\u8FDE\u63A5\u65B9\u5F0F" },
+            h(
+              "select",
+              {
+                className: "rpp-select",
+                "data-testid": "mcp-transport",
+                value: form.transport,
+                disabled: !!pending,
+                onChange: (e) => change("transport", e.target.value)
+              },
+              h("option", { value: "streamable-http" }, "\u8FDC\u7A0B\u670D\u52A1 \xB7 Streamable HTTP"),
+              h("option", { value: "stdio" }, "\u672C\u673A\u7A0B\u5E8F \xB7 stdio")
+            )
+          )
+        ),
+        local ? h(
+          React.Fragment,
+          null,
+          h(
+            "div",
+            { className: "rpp-grid" },
+            field("command", "\u7A0B\u5E8F\u8DEF\u5F84\u6216\u547D\u4EE4", "\u4F8B\u5982 node"),
+            field("cwd", "\u5DE5\u4F5C\u76EE\u5F55\uFF08\u9009\u586B\uFF09", "\u4F8B\u5982 C:\\tools\\notes")
+          ),
+          field(
+            "args",
+            "\u542F\u52A8\u53C2\u6570\uFF08\u6BCF\u884C\u4E00\u4E2A\uFF09",
+            "\u4F8B\u5982 C:\\tools\\notes\\server.js",
+            "\u4E0D\u8981\u628A\u5BC6\u94A5\u5199\u5165\u547D\u4EE4\u6216\u53C2\u6570\uFF0C\u8BF7\u5728\u4E0B\u65B9\u6DFB\u52A0\u73AF\u5883\u53D8\u91CF\u3002"
+          )
+        ) : field("url", "\u670D\u52A1\u5730\u5740", "https://example.com/mcp", "\u4E0D\u8981\u628A\u5BC6\u94A5\u5199\u5165\u5730\u5740\uFF0C\u8BF7\u5728\u4E0B\u65B9\u6DFB\u52A0\u8BF7\u6C42\u5934\u3002"),
+        h(
+          "div",
+          { className: "rpp-row-between" },
+          h("strong", null, secretLabel + "\uFF08\u9009\u586B\uFF09"),
+          h(
+            Button,
+            {
+              "data-testid": "mcp-add-secret",
+              disabled: !!pending,
+              onClick: () => update({ ...form, secrets: [...form.secrets, { id: sequence.current++, key: "", value: "" }] })
+            },
+            "\u6DFB\u52A0" + secretLabel
+          )
+        ),
+        form.secrets.length > 0 && h(
+          "div",
+          { className: "rpp-note" },
+          "\u503C\u4FDD\u5B58\u5728\u672C\u673A\u51ED\u636E\u670D\u52A1\uFF0C\u4E0D\u56DE\u663E\u3002\u6539\u53D8\u8FDE\u63A5\u76EE\u6807\u6216\u542F\u52A8\u53C2\u6570\u540E\u9700\u91CD\u65B0\u586B\u5199\u3002",
+          !local && "\u8BF7\u586B\u5199\u5B8C\u6574\u8BF7\u6C42\u5934\u503C\uFF0C\u4F8B\u5982 Bearer \u52A0\u7A7A\u683C\u548C\u4EE4\u724C\u3002"
+        ),
+        form.secrets.map((row, index) => h(
+          "div",
+          { className: "rpp-mcp-secret", key: row.id },
+          h("input", {
+            className: "rpp-input",
+            "aria-label": secretLabel + "\u540D\u79F0 " + (index + 1),
+            "data-testid": "mcp-secret-key-" + index,
+            value: row.key,
+            disabled: !!pending,
+            readOnly: row.saved,
+            placeholder: local ? "API_KEY" : "Authorization",
+            autoComplete: "off",
+            spellCheck: false,
+            onChange: (e) => modifySecret(row, { key: e.target.value })
+          }),
+          h("input", {
+            type: "password",
+            key: form.generation,
+            className: "rpp-input",
+            "aria-label": secretLabel + "\u503C " + (index + 1),
+            "data-testid": "mcp-secret-value-" + index,
+            disabled: !!pending,
+            autoComplete: "new-password",
+            placeholder: row.saved ? "\u5DF2\u4FDD\u5B58\uFF0C\u7559\u7A7A\u4FDD\u6301\u4E0D\u53D8" : "\u586B\u5199\u5B8C\u6574\u503C",
+            onChange: (e) => modifySecret(row, { value: e.target.value })
+          }),
+          h(Button, {
+            variant: "quiet",
+            disabled: !!pending,
+            "aria-label": "\u79FB\u9664" + secretLabel + " " + (index + 1),
+            onClick: () => update({ ...form, secrets: form.secrets.filter((item) => item !== row) })
+          }, "\u79FB\u9664")
+        )),
+        h("div", { className: "rpp-note" }, local ? "\u542F\u7528\u6216\u6D4B\u8BD5\u4F1A\u5728\u7535\u8111\u4E0A\u8FD0\u884C\u6B64\u7A0B\u5E8F\uFF0C\u8BF7\u786E\u8BA4\u6765\u6E90\u53EF\u4FE1\u3002" : "\u542F\u7528\u6216\u6D4B\u8BD5\u4F1A\u8FDE\u63A5\u8BE5\u5730\u5740\u5E76\u53D1\u9001\u5DF2\u586B\u5199\u7684\u8BF7\u6C42\u5934\uFF0C\u8BF7\u786E\u8BA4\u670D\u52A1\u53EF\u4FE1\u3002"),
+        form.active && h("div", { className: "rpp-note" }, "\u79BB\u5F00\u9875\u9762\u65F6\u9009\u62E9\u4FDD\u5B58\u4F1A\u505C\u7528\u6B64\u670D\u52A1\u3002\u5E0C\u671B\u7EE7\u7EED\u8FD0\u884C\uFF0C\u8BF7\u9009\u300C\u4FDD\u5B58\u5E76\u542F\u7528\u300D\u3002"),
+        error && h(Notice, { tone: "bad" }, error),
+        h(
+          "div",
+          { className: "rpp-actions" },
+          h(Button, { "data-testid": "mcp-cancel", disabled: !!pending, onClick: cancel }, "\u53D6\u6D88"),
+          h(
+            Button,
+            { "data-testid": "mcp-save", type: "submit", disabled: !!pending, busy: pending === "save" },
+            form.active ? "\u4FDD\u5B58\u5E76\u505C\u7528" : "\u4EC5\u4FDD\u5B58"
+          ),
+          h(Button, {
+            "data-testid": "mcp-save-enable",
+            variant: "primary",
+            disabled: !!pending,
+            busy: pending === "enable",
+            onClick: () => void save(true)
+          }, "\u4FDD\u5B58\u5E76\u542F\u7528")
+        )
+      )
+    );
+  }
+  function Server({ server, pending, edit, run, confirm, setConfirm }) {
+    const { name } = server;
+    const [label, tone] = states[server.state] || states.unknown;
+    const action = (id, text2, onClick, variant) => h(Button, {
+      "data-testid": "mcp-" + id + "-" + name,
+      variant,
+      disabled: !!pending,
+      onClick,
+      busy: pending === id + ":" + name
+    }, text2);
+    const editable = server.source === "user" && server.editable;
+    return h(
+      "article",
+      {
+        className: "rpp-surface rpp-card rpp-stack",
+        "data-testid": "mcp-service-" + name,
+        "aria-label": name,
+        "data-state": server.state
+      },
+      h(
+        "div",
+        { className: "rpp-row-between" },
+        h("h3", null, name),
+        h(Status, { tone }, label)
+      ),
+      h(
+        "div",
+        { className: "rpp-note" },
+        [sources[server.source], names[server.transport], !editable && "\u53EA\u8BFB"].filter(Boolean).join(" \xB7 ")
+      ),
+      server.message && ![label, "\u670D\u52A1\u5DF2\u8FDE\u63A5"].includes(server.message) && h("div", null, server.message),
+      server.tools?.length ? h(
+        "details",
+        null,
+        h("summary", null, "\u67E5\u770B\u5DE5\u5177\uFF08" + server.toolCount + "\uFF09"),
+        h("ul", { className: "rpp-code" }, server.tools.map((tool) => h("li", { key: tool }, tool)))
+      ) : server.state === "connected" && h("span", { className: "rpp-note" }, server.toolCount + " \u4E2A\u5DE5\u5177"),
+      editable && (confirm ? h(
+        "div",
+        { className: "rpp-row-between", role: "group", "aria-label": "\u786E\u8BA4\u5220\u9664\u670D\u52A1" },
+        h("strong", null, "\u5220\u9664\u300C" + name + "\u300D\u53CA\u5176\u914D\u7F6E\uFF1F"),
+        h(
+          "div",
+          { className: "rpp-actions" },
+          action("cancel-remove", "\u53D6\u6D88", () => setConfirm(null)),
+          action("confirm-remove", "\u786E\u8BA4\u5220\u9664", () => run("remove", server), "danger")
+        )
+      ) : h(
+        "div",
+        { className: "rpp-row-between" },
+        h(
+          "div",
+          { className: "rpp-row" },
+          action("toggle", server.enabled ? "\u505C\u7528" : "\u542F\u7528", () => run("toggle", server), server.enabled ? "secondary" : "primary"),
+          action("probe", "\u6D4B\u8BD5\u8FDE\u63A5", () => run("probe", server)),
+          server.enabled && action("restart", "\u91CD\u65B0\u8FDE\u63A5", () => run("restart", server))
+        ),
+        h(
+          "div",
+          { className: "rpp-actions" },
+          action("edit", "\u7F16\u8F91", () => edit(server), "quiet"),
+          action("remove", "\u5220\u9664", () => setConfirm(name), "danger")
+        )
+      ))
+    );
+  }
+  return function McpPanel({ services, navigate }) {
+    const [data, setData] = React.useState(null);
+    const [pending, setPending] = React.useState(null);
+    const [notice, setNotice] = React.useState(null);
+    const [form, setForm] = React.useState(null);
+    const [confirm, setConfirm] = React.useState(null);
+    const current2 = React.useRef(null);
+    const initial = React.useRef(null);
+    const dirty = React.useRef(false);
+    const handlers = React.useRef({});
+    const registry = React.useRef(null);
+    const api = services?.api;
+    const start = (key) => {
+      const ticket = {};
+      current2.current = ticket;
+      setPending(key);
+      setNotice(null);
+      return ticket;
+    };
+    const done = (ticket, notice2) => {
+      if (current2.current !== ticket) return;
+      current2.current = null;
+      setNotice(notice2);
+      setPending(null);
+    };
+    const update = (next) => {
+      setForm(next);
+      dirty.current = !!next && JSON.stringify({ ...next, generation: 0 }) !== JSON.stringify(initial.current);
+      registry.current?.notify();
+    };
+    const close = () => {
+      initial.current = null;
+      update(null);
+      setNotice(null);
+    };
+    const edit = (server) => {
+      initial.current = newDraft(server);
+      setConfirm(null);
+      update(initial.current);
+      setNotice(null);
+    };
+    async function refresh(ticket, notice2) {
+      const list = await request2(api, { action: "list" });
+      if (current2.current !== ticket) return;
+      if (!list.ok) {
+        setData(null);
+        done(ticket, { tone: "bad", message: [notice2?.message, list.message].filter(Boolean).join(" ") });
+        return;
+      }
+      setData(list);
+      done(ticket, notice2);
+    }
+    const reload = () => {
+      if (!current2.current && !form) {
+        setConfirm(null);
+        void refresh(start("list"));
+      }
+    };
+    React.useEffect(() => {
+      void refresh(start("list"));
+      return () => {
+        current2.current = null;
+      };
+    }, [api]);
+    React.useEffect(() => {
+      if (form || confirm || pending || !data?.servers.some((s) => s.state === "connecting" || s.enabled && s.editable && ["unknown", "disabled"].includes(s.state))) return;
+      const doc = globalThis.document;
+      const poll = () => {
+        if (!current2.current && !doc?.hidden) void refresh(start("poll"), notice);
+      };
+      const timer = doc?.hidden ? null : setTimeout(poll, 2500);
+      doc?.addEventListener("visibilitychange", poll);
+      return () => {
+        clearTimeout(timer);
+        doc?.removeEventListener("visibilitychange", poll);
+      };
+    }, [data, form, confirm, pending, notice]);
+    async function run(action, server) {
+      if (current2.current) return;
+      const name = server.name;
+      const ticket = start((action === "remove" ? "confirm-remove" : action) + ":" + name);
+      const result = await request2(api, {
+        action,
+        name,
+        revision: data.revision,
+        ...action === "toggle" ? { enabled: !server.enabled } : {}
+      });
+      if (current2.current !== ticket) return;
+      setConfirm(null);
+      if (!result.ok) return done(ticket, { tone: "bad", message: result.message });
+      if (action === "probe") return done(ticket, {
+        tone: "good",
+        message: name + " \xB7 " + (result.message || "\u6D4B\u8BD5\u901A\u8FC7") + " \xB7 " + result.toolCount + " \u4E2A\u5DE5\u5177",
+        tools: result.tools
+      });
+      await refresh(ticket, { tone: "good", message: result.message || "\u64CD\u4F5C\u5B8C\u6210" });
+    }
+    async function save(enabled) {
+      if (current2.current) return fail("\u6B63\u5728\u4FDD\u5B58\uFF0C\u8BF7\u7A0D\u540E\u518D\u8BD5\u3002");
+      const body = buildSave(form, data.revision, enabled);
+      if (body.kind) {
+        setNotice({ tone: "bad", message: body.message });
+        return body;
+      }
+      const ticket = start(enabled ? "enable" : "save");
+      const result = await request2(api, body);
+      if (current2.current !== ticket) return fail("\u670D\u52A1\u9875\u9762\u5DF2\u5173\u95ED\u3002");
+      if (!result.ok) {
+        done(ticket, { tone: "bad", message: result.message });
+        return result;
+      }
+      close();
+      void refresh(ticket, { tone: "good", message: result.message || "\u5DF2\u4FDD\u5B58" });
+      return { kind: "ok" };
+    }
+    handlers.current = { save, close };
+    React.useEffect(() => {
+      const entry = services?.dirtyForms?.register?.({
+        id: "roost-mcp-editor",
+        label: "MCP \u670D\u52A1",
+        isDirty: () => dirty.current,
+        save: () => handlers.current.save(false),
+        discard: () => {
+          if (!current2.current) handlers.current.close();
+        }
+      });
+      registry.current = entry;
+      return () => {
+        registry.current = null;
+        entry?.dispose();
+      };
+    }, [services?.dirtyForms]);
+    const permissions = () => navigate?.({ section: "permissions", page: "tools", tab: "caps" });
+    const back = () => navigate?.({ section: "plugins", page: "management", tab: "plugins" });
+    return h(
+      Page,
+      {
+        title: "MCP \u670D\u52A1",
+        icon: "plugins",
+        description: "\u63A5\u5165\u5916\u90E8\u5DE5\u5177\uFF0CQQ \u4F1A\u8BDD\u6309\u5DE5\u5177\u6743\u9650\u4F7F\u7528\u3002",
+        actions: h(
+          React.Fragment,
+          null,
+          h(Button, { icon: "back", "data-testid": "mcp-back", onClick: back }, "\u63D2\u4EF6\u7BA1\u7406"),
+          !form && h(Button, {
+            "data-testid": "mcp-refresh",
+            icon: "refresh",
+            disabled: !!pending,
+            busy: pending === "list",
+            onClick: reload
+          }, "\u5237\u65B0"),
+          !form && h(Button, {
+            "data-testid": "mcp-add",
+            variant: "primary",
+            disabled: !!pending || !data,
+            onClick: () => edit(null)
+          }, "\u6DFB\u52A0\u670D\u52A1")
+        )
+      },
+      form ? h(Editor, { form, update, cancel: close, save, pending, dirty: dirty.current, error: notice?.message }) : h(
+        "div",
+        { className: "rpp-stack" },
+        notice && h(
+          Notice,
+          { tone: notice.tone },
+          notice.message,
+          notice.tools?.length > 0 && h("div", { className: "rpp-code" }, notice.tools.join("\u3001"))
+        ),
+        !data && !notice && h("div", { role: "status" }, "\u6B63\u5728\u8BFB\u53D6\u670D\u52A1\u2026"),
+        data && h(
+          React.Fragment,
+          null,
+          data.forced && h(Notice, { tone: "warn" }, "\u5F3A\u5236\u59D4\u6D3E\u5DF2\u5F00\u542F\uFF0CQQ \u4E3B\u4F1A\u8BDD\u65E0\u6CD5\u76F4\u63A5\u8C03\u7528 MCP \u5DE5\u5177\u3002\u8BF7\u5148\u5728\u540E\u53F0\u4EFB\u52A1\u8BBE\u7F6E\u4E2D\u5173\u95ED\u5F3A\u5236\u59D4\u6D3E\u3002"),
+          h(
+            Section,
+            {
+              title: "\u670D\u52A1\u5217\u8868",
+              description: "\u6D4B\u8BD5\u4F1A\u542F\u52A8\u672C\u673A\u7A0B\u5E8F\u6216\u8FDE\u63A5\u8FDC\u7A0B\u670D\u52A1\u3002\u8BF7\u53EA\u542F\u7528\u6216\u6D4B\u8BD5\u4F60\u4FE1\u4EFB\u7684\u670D\u52A1\u3002",
+              actions: h(Button, { "data-testid": "mcp-permissions", onClick: permissions }, "\u5DE5\u5177\u6743\u9650")
+            },
+            data.servers.length ? h(
+              "div",
+              { className: "rpp-stack" },
+              data.servers.map((server) => h(Server, { key: server.name, server, pending, edit, run, setConfirm, confirm: confirm === server.name }))
+            ) : h(Empty, { title: "\u5C1A\u672A\u6DFB\u52A0 MCP \u670D\u52A1", icon: "plugins" }, "\u70B9\u51FB\u300C\u6DFB\u52A0\u670D\u52A1\u300D\u8FDE\u63A5\u8FDC\u7A0B\u670D\u52A1\u6216\u672C\u673A\u7A0B\u5E8F\u3002")
+          )
+        )
+      )
+    );
+  };
+}
+
 // client/src/product/core-views.js
 function createCoreViews(React, uiDeps = {}) {
   const ui = uiDeps.Page ? uiDeps : createUi(React);
   const { Page, Button, Notice, Empty } = ui;
   const h = React.createElement;
   const model = createModelPanel(React, ui);
+  const McpPanel = createMcpPanel(React, ui);
   function ModelsPanel({ panelId, section: section2, services, route }) {
     const [openState, setOpenState] = React.useState(null);
     const openDshSettings = async () => {
@@ -49132,7 +49730,8 @@ function createCoreViews(React, uiDeps = {}) {
       )
     );
   }
-  function PluginsPanel({ legacy, navigate } = {}) {
+  function PluginsPanel({ legacy, navigate, services, route } = {}) {
+    if (route?.page === "mcp") return h(McpPanel, { services, navigate });
     const DesktopRoostPanel = legacy?.DesktopRoostPanel;
     const renderPluginPage = (body, { authRequired, refresh, openExternal } = {}) => h(
       Page,
@@ -49148,6 +49747,7 @@ function createCoreViews(React, uiDeps = {}) {
             { className: "rpp-plugin-tools", role: "group", "aria-label": "\u7BA1\u7406\u63D2\u4EF6" },
             h(Button, { variant: "quiet", onClick: () => navigate?.({ section: "settings", page: "automation", tab: "plugin-filters" }) }, "\u63D2\u4EF6\u8FC7\u6EE4"),
             h(Button, { variant: "quiet", onClick: () => navigate?.({ section: "settings", page: "automation", tab: "commands" }) }, "\u6307\u4EE4\u7BA1\u7406"),
+            h(Button, { "data-testid": "mcp-open", onClick: () => navigate?.({ section: "plugins", page: "mcp" }) }, "MCP \u670D\u52A1"),
             h(Button, { variant: "primary", onClick: () => navigate?.({ section: "settings", page: "advanced", tab: "ext-market" }) }, "\u6269\u5C55\u5E02\u573A")
           ),
           (refresh || openExternal) && h(
@@ -53663,6 +54263,7 @@ var SECTION_LABELS = Object.freeze({
   sessions: "\u4F1A\u8BDD",
   connections: "\u8FDE\u63A5",
   models: "\u6A21\u578B",
+  plugins: "\u63D2\u4EF6\u7BA1\u7406",
   "persona-memory": "\u4EBA\u8BBE\u4E0E\u8BB0\u5FC6",
   permissions: "\u54CD\u5E94\u4E0E\u6743\u9650",
   settings: "\u8BBE\u7F6E",
@@ -53716,7 +54317,8 @@ var LEGACY_ENTRY_LABELS = Object.freeze({
   chats: "\u4F1A\u8BDD",
   sim: "\u6A21\u62DF\u6D4B\u8BD5",
   logs: "\u6392\u969C",
-  context: "\u4E0A\u4E0B\u6587"
+  context: "\u4E0A\u4E0B\u6587",
+  mcp: "MCP \u670D\u52A1"
 });
 function legacyEntryLabel(entry) {
   return LEGACY_ENTRY_LABELS[entry.id] || PAGE_LABELS[entry.page] || entry.page;
@@ -53749,11 +54351,11 @@ function createSettingsPanel(React, uiDeps = {}) {
     const [state, setState] = React.useState(bridge ? "loading" : "unsupported");
     const [saving, setSaving] = React.useState(false);
     const [error, setError] = React.useState("");
-    const request2 = React.useRef(0);
+    const request3 = React.useRef(0);
     const writing = React.useRef(false);
     const sync = React.useCallback(async (enabled) => {
       if (writing.current) return;
-      const id = ++request2.current;
+      const id = ++request3.current;
       const write = typeof enabled === "boolean";
       writing.current = write;
       if (write) setSaving(true);
@@ -53763,18 +54365,18 @@ function createSettingsPanel(React, uiDeps = {}) {
           return;
         }
         const next = write ? await bridge.set(enabled) : await bridge.get();
-        if (id !== request2.current) return;
+        if (id !== request3.current) return;
         if (!["on", "off", "blocked", "conflict", "unsupported"].includes(next)) {
           throw new Error("Unknown login item state");
         }
         setState(next);
         setError(write && next !== (enabled ? "on" : "off") && (next === "on" || next === "off") ? "\u66F4\u6539\u672A\u751F\u6548\uFF0C\u5DF2\u663E\u793A Windows \u4E2D\u7684\u5B9E\u9645\u72B6\u6001\u3002\u8BF7\u68C0\u67E5\u7CFB\u7EDF\u6743\u9650\u540E\u91CD\u8BD5\u3002" : "");
       } catch {
-        if (id !== request2.current) return;
+        if (id !== request3.current) return;
         setState("unknown");
         setError(write ? "\u65E0\u6CD5\u786E\u8BA4\u66F4\u6539\u662F\u5426\u751F\u6548\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6\u542F\u52A8\u72B6\u6001\u3002" : "\u65E0\u6CD5\u8BFB\u53D6 Windows \u542F\u52A8\u72B6\u6001\uFF0C\u8BF7\u91CD\u8BD5\u3002");
       } finally {
-        if (id === request2.current) {
+        if (id === request3.current) {
           writing.current = false;
           setSaving(false);
         }
@@ -53785,7 +54387,7 @@ function createSettingsPanel(React, uiDeps = {}) {
       refresh();
       if (bridge) window.addEventListener("focus", refresh);
       return () => {
-        request2.current++;
+        request3.current++;
         writing.current = false;
         if (bridge) window.removeEventListener("focus", refresh);
       };
@@ -53827,9 +54429,32 @@ function createSettingsPanel(React, uiDeps = {}) {
   }
   function LegacyCapabilityIndex({ navigate }) {
     const [filter, setFilter] = React.useState("");
+    const [expanded, setExpanded] = React.useState(false);
+    const inputRef = React.useRef(null);
+    React.useEffect(() => {
+      const input = inputRef.current;
+      if (!input) return;
+      const doc = input.ownerDocument;
+      const focusSearch = (event) => {
+        if (event.defaultPrevented || event.isComposing || event.repeat || !event.ctrlKey || event.altKey || event.shiftKey || event.metaKey || event.key?.toLowerCase() !== "k") return;
+        if (input.checkVisibility?.() === false || input.closest('[hidden], [inert], [aria-hidden="true"]') || doc.querySelector('dialog[open], [role="dialog"][aria-modal="true"], .roost-scroll-body.is-locked')) return;
+        if (event.target !== input && (event.target?.isContentEditable || event.target?.closest?.('input, textarea, select, [role="textbox"]'))) return;
+        event.preventDefault();
+        input.scrollIntoView?.({ block: "nearest" });
+        input.focus({ preventScroll: true });
+        input.select();
+      };
+      doc.addEventListener("keydown", focusSearch);
+      return () => doc.removeEventListener("keydown", focusSearch);
+    }, []);
+    const changeFilter = (value) => {
+      setFilter(value);
+      setExpanded(false);
+    };
     const terms = filter.trim().toLowerCase().split(/\s+/).filter(Boolean);
     let count = 0;
-    const groups = Object.entries(PRODUCT_LEGACY_TAB_MAP).reduce((result, [id, target]) => {
+    const targets = { ...PRODUCT_LEGACY_TAB_MAP, mcp: { section: "plugins", page: "mcp" } };
+    const groups = Object.entries(targets).reduce((result, [id, target]) => {
       const section2 = target.section || "settings";
       const entry = { id, ...target };
       const label = [SECTION_LABELS[section2], PAGE_LABELS[entry.page], legacyEntryLabel(entry), id].join(" ").toLowerCase();
@@ -53864,15 +54489,35 @@ function createSettingsPanel(React, uiDeps = {}) {
         h("div", { className: "rpp-row" }, buttons)
       );
     });
+    const searching = terms.length > 0;
     return h(
       "div",
-      { className: "rpp-settings-lookup" },
-      h(Search, { label: "\u641C\u7D22\u529F\u80FD\u5165\u53E3", placeholder: "\u67E5\u627E\u529F\u80FD\uFF0C\u4F8B\u5982\u5BA1\u6838\u3001\u5907\u4EFD\u3001\u4E2A\u6027\u5316", value: filter, onChange: setFilter, count }),
-      terms.length ? count ? h("div", { className: "rpp-grid" }, cards) : h(Empty, { title: "\u6CA1\u6709\u5339\u914D\u7684\u5165\u53E3" }, h(Button, { onClick: () => setFilter("") }, "\u6E05\u7A7A\u641C\u7D22")) : h(
-        "details",
-        { className: "rpp-settings-index" },
-        h("summary", null, "\u5168\u90E8\u529F\u80FD\u5165\u53E3"),
-        h("div", { className: "rpp-grid" }, cards)
+      { className: "rpp-settings-lookup", role: "search", "aria-label": "\u8BBE\u7F6E\u4E0E\u529F\u80FD" },
+      h(
+        "div",
+        { className: "rpp-settings-searchbar" },
+        h(Search, {
+          label: "\u641C\u7D22\u529F\u80FD\u5165\u53E3",
+          placeholder: "\u641C\u7D22\u8BBE\u7F6E\u4E0E\u529F\u80FD\uFF0C\u4F8B\u5982\u5BA1\u6838\u3001\u5907\u4EFD\u3001MCP",
+          inputRef,
+          shortcut: "Control+k",
+          value: filter,
+          onChange: changeFilter,
+          count
+        }),
+        !searching && h(
+          Button,
+          { icon: "home", "aria-expanded": expanded, onClick: () => setExpanded(!expanded) },
+          expanded ? "\u6536\u8D77\u5165\u53E3" : "\u5168\u90E8\u529F\u80FD\u5165\u53E3"
+        )
+      ),
+      h(
+        "div",
+        { hidden: !searching && !expanded },
+        count ? h("div", { className: "rpp-grid" }, cards) : h(Empty, { title: "\u6CA1\u6709\u5339\u914D\u7684\u5165\u53E3" }, h(Button, { onClick: () => {
+          changeFilter("");
+          inputRef.current?.focus();
+        } }, "\u6E05\u7A7A\u641C\u7D22"))
       )
     );
   }
@@ -54017,6 +54662,7 @@ function createSettingsPanel(React, uiDeps = {}) {
           }, "\u9AD8\u7EA7\u673A\u5668\u4EBA\u7BA1\u7406")
         )
       },
+      h(LegacyCapabilityIndex, { navigate: (target) => target.page === "appearance" ? revealAppearance() : navigate?.(target) }),
       problem,
       h(Tabs, {
         items: SETTINGS_PAGES,
@@ -54048,7 +54694,6 @@ function createSettingsPanel(React, uiDeps = {}) {
         h(LoginItem, { bridge: services?.desktopLoginItem }),
         h(Maintenance, { api: services?.api })
       ),
-      h(LegacyCapabilityIndex, { navigate: (target) => target.page === "appearance" ? revealAppearance() : navigate?.(target) }),
       h(
         Section,
         {
@@ -54093,70 +54738,6 @@ function createSettingsPanel(React, uiDeps = {}) {
     SettingsPanel,
     LegacyCapabilityIndex
   };
-}
-
-// client/src/shared/outcome.js
-function ok(value, checkedAt = Date.now()) {
-  return withStatus({ kind: "ok", value, checkedAt }, value);
-}
-function conflict(message, details = {}) {
-  return withStatus({
-    kind: "conflict",
-    message: cleanMessage(message),
-    currentRevision: details.currentRevision,
-    current: details.current,
-    httpStatus: details.httpStatus ?? 409
-  }, details.value);
-}
-function unavailable(message, details = {}) {
-  return withStatus({
-    kind: "unavailable",
-    message: cleanMessage(message),
-    retryable: details.retryable !== false,
-    mayHaveCommitted: details.mayHaveCommitted === true,
-    code: details.code,
-    httpStatus: details.httpStatus,
-    value: details.value
-  }, details.value);
-}
-function refused(message, details = {}) {
-  return withStatus({
-    kind: "refused",
-    message: cleanMessage(message),
-    field: details.field,
-    code: details.code,
-    httpStatus: details.httpStatus,
-    value: details.value
-  }, details.value);
-}
-function businessStatus(value) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return void 0;
-  return value.status;
-}
-function cleanMessage(value, maxLength = 600) {
-  let text2 = String(value ?? "").replace(/<[^>]*>/g, " ").replace(
-    /(?<![\\"])\b(authorization)\b(\s*[:=]\s*)(?:(?:bearer|basic|digest)\s+)?(?:"[^"]*"|'[^']*'|[^&#\s,;}]+)/gi,
-    "$1$2[redacted]"
-  ).replace(
-    /((?:\\?["'])?(?:access[_-]?key|login[_-]?password|x-roost-desktop-auth|dsh-desktop-session|roost_sid|api[_-]?key|app[_-]?secret|access[_-]?token|refresh[_-]?token|client[_-]?secret|token|secret|password|passphrase|authorization|cookie|private[_-]?key|key)(?:\\?["'])?\s*:\s*)(?:\\?["'](?:\\.|[^"'\\])*\\?["']|[^,\s}\]]+)/gi,
-    '$1"[redacted]"'
-  ).replace(
-    /\b(access[_-]?key|login[_-]?password|x-roost-desktop-auth|dsh-desktop-session|roost_sid|api[_-]?key|app[_-]?secret|access[_-]?token|refresh[_-]?token|client[_-]?secret|token|secret|password|passphrase|authorization|cookie|private[_-]?key|key)=([^&#\s,;}]+)/gi,
-    "$1=[redacted]"
-  ).replace(
-    /(?<![\\"])\b(access[_-]?key|login[_-]?password|x-roost-desktop-auth|dsh-desktop-session|roost_sid|api[_-]?key|app[_-]?secret|access[_-]?token|refresh[_-]?token|client[_-]?secret|token|secret|password|passphrase|authorization|cookie|private[_-]?key|key)\b\s*:\s*(?:"[^"]*"|'[^']*'|[^\s,;}]+)/gi,
-    "$1: [redacted]"
-  ).replace(/(https?:\/\/)[^/\s:@]+(?::[^/\s@]*)?@/gi, "$1<redacted>@").replace(/\b(bearer\s+)[^\s,;]+/gi, "$1[redacted]").replace(/-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?-----END [^-]*PRIVATE KEY-----/gi, "[redacted-private-key]").replace(/([A-Za-z]:[\\/]+Users[\\/]+)[^\\/\s"'<>]+/gi, "$1<redacted-user>").replace(
-    /\b(user|username|account|owner)(\s*[:=]\s*|\s+)(?!(?:is|was|not|id|name)\b)[A-Za-z0-9._-]{2,64}\b/gi,
-    "$1$2<redacted-user>"
-  ).replace(/\s+/g, " ").trim();
-  text2 = text2.slice(0, maxLength);
-  return text2;
-}
-function withStatus(outcome, value) {
-  const status = businessStatus(value);
-  if (status !== void 0) outcome.status = status;
-  return outcome;
 }
 
 // client/src/shared/diagnostics.js
@@ -54766,7 +55347,7 @@ function createDiagnosticsPanel(React, uiDeps = {}) {
         services?.requestScope?.cancel?.("diagnostics:review");
       };
     }, [page, readSources, services]);
-    const sources = {
+    const sources2 = {
       snapshot,
       support,
       desktopMetadata,
@@ -54775,7 +55356,7 @@ function createDiagnosticsPanel(React, uiDeps = {}) {
     const loading = loadState.status === "idle" || loadState.status.includes("loading");
     const copySummary = async () => {
       const current2 = generation.current;
-      const text2 = diagnosticSummary(sources);
+      const text2 = diagnosticSummary(sources2);
       setCopyState({ busy: true });
       try {
         await globalThis.navigator.clipboard.writeText(text2);
@@ -54784,7 +55365,7 @@ function createDiagnosticsPanel(React, uiDeps = {}) {
         if (generation.current === current2) setCopyState({ text: text2 });
       }
     };
-    const input = buildDiagnosticsInput(sources);
+    const input = buildDiagnosticsInput(sources2);
     const versions = input.versions;
     const inputSignature = diagnosticInputSignature(input);
     const previewCurrent = !loading && isDiagnosticPreviewCurrent(previewRecord, inputSignature);
@@ -55477,7 +56058,7 @@ function createApi({
   basePath = API_BASE
 } = {}) {
   if (!requestScope) throw new TypeError("createApi requires requestScope");
-  async function request2(path, options = {}) {
+  async function request3(path, options = {}) {
     const method = String(options.method ?? "GET").toUpperCase();
     const relativePath = normalizeApiPath(path);
     const write = options.write ?? method !== "GET";
@@ -55512,8 +56093,8 @@ function createApi({
       onTimeout: options.onTimeout
     });
   }
-  const get = (path, options = {}) => request2(path, { ...options, method: "GET" });
-  const post = (path, body, options = {}) => request2(path, {
+  const get = (path, options = {}) => request3(path, { ...options, method: "GET" });
+  const post = (path, body, options = {}) => request3(path, {
     ...options,
     method: "POST",
     body: body ?? {},
@@ -55537,7 +56118,7 @@ function createApi({
     __revision: String(revision ?? "")
   });
   const methods = {
-    request: request2,
+    request: request3,
     get,
     post,
     quick,
@@ -55976,18 +56557,18 @@ function createDirtyForms({ now = Date.now } = {}) {
     listeners.add(listener);
     return () => listeners.delete(listener);
   }
-  async function requestLeave(request2 = {}) {
+  async function requestLeave(request3 = {}) {
     const dirty = [...forms.values()].filter((entry) => safeDirty(entry));
-    const action = String(request2.action || "continue");
+    const action = String(request3.action || "continue");
     if (!dirty.length) {
-      return ok(Object.freeze({ action: "none", dirty: false, target: request2.target }), now());
+      return ok(Object.freeze({ action: "none", dirty: false, target: request3.target }), now());
     }
     if (action === "continue") {
       return ok(Object.freeze({
         action: "continue",
         dirty: true,
         forms: list(),
-        target: request2.target
+        target: request3.target
       }), now());
     }
     if (!["save", "discard"].includes(action)) {
@@ -55998,7 +56579,7 @@ function createDirtyForms({ now = Date.now } = {}) {
         if (action === "save") {
           const value = await withTimeout(
             () => form.save?.(),
-            normalizeTimeout2(request2.timeoutMs ?? form.timeoutMs)
+            normalizeTimeout2(request3.timeoutMs ?? form.timeoutMs)
           );
           if (isFailedOutcome(value)) {
             if (value.kind === "cancelled") {
@@ -56046,7 +56627,7 @@ function createDirtyForms({ now = Date.now } = {}) {
       action,
       dirty: list().length > 0,
       forms: list(),
-      target: request2.target
+      target: request3.target
     }), now());
   }
   function dispose() {

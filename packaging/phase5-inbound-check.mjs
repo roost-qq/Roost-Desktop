@@ -12,6 +12,7 @@
  * --skip-first returns two model silences followed by an ordinary reply in one chat.
  * --review verifies that the reviewed text is sent in place of the draft.
  * --delegate runs one text-only subtask per permission scope with a synthetic owner.
+ * --mcp calls an isolated stdio echo tool in an owner DM and checks guest isolation in a group.
  */
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
@@ -40,7 +41,9 @@ const memoryLink = process.argv.includes('--memory-link')
 const reconnect = process.argv.includes('--reconnect')
 const review = process.argv.includes('--review')
 const delegate = process.argv.includes('--delegate')
+const mcp = process.argv.includes('--mcp')
 const skipFirst = process.argv.includes('--skip-first')
+if (mcp && (skipFirst || delegate || review || memoryLink || reconnect || restart)) throw new Error('Run --mcp separately')
 if (skipFirst && (review || memoryLink || reconnect || restart || delegate)) throw new Error('Run --skip-first separately')
 if (delegate && (review || memoryLink || reconnect || restart)) throw new Error('Run --delegate separately')
 const drift = !process.argv.includes('--control')
@@ -118,6 +121,54 @@ const closeServer = async server => {
   await new Promise(resolve => server.close(resolve))
 }
 
+const mcpName = 'inboundtest'
+const mcpTool = 'mcp__' + mcpName + '__echo'
+async function installEcho(request, sandbox) {
+  const script = join(sandbox, 'echo.mjs')
+  const calls = join(sandbox, 'echo-calls.jsonl')
+  await writeFile(script, String.raw`
+import { createInterface } from 'node:readline'
+import { appendFileSync } from 'node:fs'
+for await (const line of createInterface({ input: process.stdin })) {
+  const { method, id, params } = JSON.parse(line)
+  if (id === undefined) continue
+  let result
+  if (method === 'initialize') {
+    result = { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'echo', version: '1' } }
+  } else if (method === 'tools/list') {
+    result = { tools: [{ name: 'echo', description: 'Echo the input',
+      inputSchema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] } }] }
+  } else if (method === 'tools/call' && params.name === 'echo') {
+    appendFileSync(process.argv[2], JSON.stringify(params.arguments) + '\n')
+    result = { content: [{ type: 'text', text: 'echo ' + params.arguments.text }] }
+  } else if (method === 'ping') result = {}
+  console.log(JSON.stringify({ jsonrpc: '2.0', id, ...(result ? { result } : { error: { code: -32601, message: 'Unknown method' } }) }))
+}
+`)
+  const invoke = body => request('/desktop/mcp', body, { 'x-roost-mcp': '1' })
+  const list = () => invoke({ action: 'list' })
+  const initial = await list()
+  assert.equal(initial.forced, delegate)
+  await invoke({ action: 'save', name: mcpName, create: true, enabled: true, revision: initial.revision,
+    config: { transport: 'stdio', command: process.execPath, cwd: sandbox, args: [script, calls] } })
+  await waitFor(async () => {
+    const server = (await list()).servers.find(row => row.name === mcpName)
+    return server?.state === 'connected' && server.toolCount === 1
+  }, 'managed stdio echo server')
+  return calls
+}
+
+function toolEvents(name, input) {
+  return [
+    JSON.parse(textEvents[0]),
+    { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'toolu_fixture', name, input: {} } },
+    { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: JSON.stringify(input) } },
+    { type: 'content_block_stop', index: 0 },
+    { type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage: { output_tokens: 4 } },
+    { type: 'message_stop' },
+  ].map(entry => JSON.stringify(entry))
+}
+
 async function exercise(transport, { buildMessage, HostBridge, createHostServer }) {
   const sandbox = join(work, transport)
   const profile = join(sandbox, 'profiles/desktop')
@@ -164,19 +215,12 @@ async function exercise(transport, { buildMessage, HostBridge, createHostServer 
   })
   const scope = transport === 'auto' ? 'workspace' : 'host'
   const expectedResult = 'DESKTOP_' + scope.toUpperCase() + '_OK'
-  const delegateEvents = [
-    JSON.parse(textEvents[0]),
-    { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'toolu_fixture', name: 'roost_task', input: {} } },
-    { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: JSON.stringify({
-      action: 'start', goal: 'Only output ' + expectedResult + '. Do not use tools. test_id=standalone_check.',
-    }) } },
-    { type: 'content_block_stop', index: 0 },
-    { type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage: { output_tokens: 4 } },
-    { type: 'message_stop' },
-  ].map(entry => JSON.stringify(entry))
+  const delegateEvents = toolEvents('roost_task', {
+    action: 'start', goal: 'Only output ' + expectedResult + '. Do not use tools. test_id=standalone_check.',
+  })
   const childEvents = textEvents.map(line => line.replace('hello', expectedResult))
   const skipEvents = textEvents.map(line => line.replace('hello', '<<skip>>'))
-  const model = await mockServer(Array.from({ length: 10 }, (_, index) => ({
+  const model = await mockServer(mcp ? [] : Array.from({ length: 10 }, (_, index) => ({
     kind: 'sse',
     events: skipFirst && index < 2 ? skipEvents
       : delegate ? (index === 0 ? delegateEvents : childEvents) : (review && index % 2 ? verdictEvents : textEvents),
@@ -209,9 +253,9 @@ async function exercise(transport, { buildMessage, HostBridge, createHostServer 
     await writeFile(join(data, 'config.json'), JSON.stringify({
       server: { token: randomUUID() },
       review: { enabled: review, mode: 'tone' },
-      ...(delegate ? {
+      ...(delegate || mcp ? {
         ownerAliases: ['fixture-friend'], speakUp: { chatId: 'fixture-friend' },
-        chat: { tools: scope === 'host', subagent: { enabled: true, forceDelegate: true } },
+        chat: mcp ? { tools: true } : { tools: scope === 'host', subagent: { _schema: 2, enabled: true, forceDelegate: true } },
       } : {}),
       roostHost: { enabled: true, autoStart: false, url: 'http://127.0.0.1:' + (drift ? stalePort : bridge.port), token, transport,
         ...(skipFirst ? { merge: { waitSec: 0.1, groupWaitSec: 0.1 } } : {}) },
@@ -335,6 +379,7 @@ async function exercise(transport, { buildMessage, HostBridge, createHostServer 
       assert.equal(test.stream?.ok, true, 'Pairing stream')
       assert.equal(test.stream.connections, 1)
     }
+    const echoLog = mcp || delegate ? await installEcho(request, sandbox) : null
     if (!early) await startAndCheck()
     const chats = async () => (await request('/chats')).chats
     assert.equal((await chats()).length, 0)
@@ -347,6 +392,7 @@ async function exercise(transport, { buildMessage, HostBridge, createHostServer 
     if (skipFirst) events.splice(1, 1, events[0], events[0])
     let lastCompleted = 0
     let firstSession
+    let echoInput
     // The next member uses the same desktop group session. A prior member's phone
     // transcript must not have been committed into that session's message history.
     if (linked) events.push('GROUP_AT_MESSAGE_CREATE')
@@ -383,7 +429,15 @@ async function exercise(transport, { buildMessage, HostBridge, createHostServer 
       assert.equal(msg.chatId, chatId)
       assert.equal(msg.kind, group ? 'group' : 'c2c')
       const index = replies.length
-      const requestIndex = index * (review ? 2 : 1)
+      const requestIndex = mcp ? model.requests.length : index * (review ? 2 : 1)
+      const expectedReply = mcp && !group ? 'echo ' + marker : review ? 'reviewed hello' : 'hello'
+      if (mcp) {
+        if (!group) {
+          echoInput = { text: marker }
+          model.script.push({ kind: 'sse', events: toolEvents(mcpTool, echoInput) })
+        }
+        model.script.push({ kind: 'sse', events: textEvents.map(line => line.replace('hello', expectedReply)) })
+      }
       const beforeSubscription = early && cases.length < 2
       if (beforeSubscription) {
         assert.equal(bridge.snapshot().connections, 0)
@@ -453,8 +507,9 @@ async function exercise(transport, { buildMessage, HostBridge, createHostServer 
         assert.equal(task.result, expectedResult)
         assert.ok(task.sid && task.child && task.child !== task.sid)
         assert.ok(model.requests[0].tools.some(tool => tool.name === 'roost_task'))
+        assert.ok(!model.requests[0].tools.some(tool => tool.name === mcpTool), 'Forced delegation must hide MCP')
         assert.equal(staleConnections, 0)
-        return { scope, preset: task.agentPreset, childSession: true, result: task.result, state: task.state }
+        return { scope, preset: task.agentPreset, childSession: true, result: task.result, state: task.state, mcpHidden: true }
       }
       const reply = await waitFor(async () => {
         if (review && !replies[index]) {
@@ -467,18 +522,34 @@ async function exercise(transport, { buildMessage, HostBridge, createHostServer 
       assert.equal(reply.kind, msg.kind)
       assert.equal(reply.target, chatId)
       assert.equal(reply.payload.msgId, msg.id)
-      assert.equal(reply.payload.markdown?.content ?? reply.payload.content, review ? 'reviewed hello' : 'hello')
+      if (mcp) {
+        const advertised = model.requests[requestIndex]?.tools?.some(tool => tool.name === mcpTool) ?? false
+        assert.equal(advertised, !group, 'Only the owner DM should expose the managed MCP tool')
+        assert.equal(model.requests.length - requestIndex, group ? 1 : 2)
+        if (!group) {
+          const blocks = model.requests[requestIndex + 1].messages.flatMap(message => message.content)
+          const result = blocks.find(block => block.type === 'tool_result' && block.tool_use_id === 'toolu_fixture')
+          assert.ok(result && !result.is_error && JSON.stringify(result.content).includes(expectedReply),
+            'The model must receive the actual echo result under the requested tool id')
+        }
+      }
+      assert.equal(reply.payload.markdown?.content ?? reply.payload.content, expectedReply)
       if (review) assert.ok(JSON.stringify(model.requests[requestIndex + 1]?.messages).includes('hello'), 'Reviewer saw draft')
       assert.ok(JSON.stringify(model.requests[requestIndex]?.messages).includes(marker), 'Inbound message reached local model')
       await linked?.verify({ group, otherMember, marker, modelMessages: model.requests[requestIndex]?.messages, messageId: msg.id, waitFor })
       const disk = JSON.parse(await readFile(join(data, 'sessions.json'), 'utf8'))
       assert.ok(Object.values(disk.chats).some(row => row.sessionId === inPanel.sessionId))
-      cases.push({ event, afterRestart, ...(early ? { beforeSubscription } : {}), ownerConfigured: false,
+      cases.push({ event, afterRestart, ...(early ? { beforeSubscription } : {}), ownerConfigured: mcp,
+        ...(mcp ? { mcp: group ? 'hidden for group member' : 'owner echo result verified' } : {}),
         inPanel: true, persisted: true, modelSawInput: true, replyMatchesSource: true })
     }
     await delay(350)
     const received = cases.filter(row => row.inPanel).length
-    assert.equal(model.requests.length, received * (review ? 2 : 1))
+    if (mcp) {
+      const calls = (await readFile(echoLog, 'utf8')).trim().split('\n').map(line => JSON.parse(line))
+      assert.deepEqual(calls, [echoInput], 'Exactly one owner tool call despite replay and member input')
+    }
+    assert.equal(model.requests.length, received * (review ? 2 : 1) + (mcp ? 1 : 0))
     if (!skipFirst) assert.equal(replies.length, received)
     assert.equal((await chats()).length, skipFirst ? 1 : 2)
     assert.equal(bridge.snapshot().connections, 1)
@@ -489,6 +560,7 @@ async function exercise(transport, { buildMessage, HostBridge, createHostServer 
     const saved = JSON.parse(await readFile(join(data, 'config.json'), 'utf8'))
     assert.equal(saved.roostHost.url, 'http://127.0.0.1:' + (drift ? stalePort : bridge.port))
     return { framework: build, review, requestedTransport: transport, actualTransport: via[0], modelRequests: model.requests.length,
+      ...(mcp ? { mcpTool, mcpCalls: 1, mcpTransport: 'stdio' } : {}),
       ...(skipFirst ? { skipFirstPassed: cases[0].startupPrompt && cases.every((item, i) =>
         item.replyMatchesSource && item.sent === (i === 1 ? 0 : 1)) && replies.length === 2 } : {}),
       ...(early ? { subscriptions, earlyDelivery: cases.every(row => row.inPanel && row.replyMatchesSource) } : {}),
@@ -528,6 +600,7 @@ try {
     receipt.cases.push(await exercise(transport, { buildMessage, HostBridge, createHostServer }))
   }
   if (early) receipt.status = receipt.cases.every(run => run.earlyDelivery) ? 'passed' : 'failed'
+  if (mcp) receipt.status = 'passed'
   if (skipFirst) receipt.status = receipt.cases.every(run => run.skipFirstPassed) ? 'passed' : 'failed'
   await writeFile(report, JSON.stringify(receipt, null, 2) + '\n')
   if (early) assert.equal(receipt.status, 'passed', 'One or more pre-subscription messages were lost')

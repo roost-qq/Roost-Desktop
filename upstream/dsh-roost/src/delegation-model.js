@@ -52,7 +52,8 @@ export const TASK_ACTIONS = Object.freeze([
     'start', 'status', 'steer', 'cancel', 'resume', 'retry', 'accept', 'rework',
 ]);
 export const TASK_TOOL_NAME = 'roost_task';
-export const TASK_TOOL_DESCRIPTION = '后台任务工具（roost_task）。把自足、多步、需要操作本机或耗时执行的任务交给独立子会话在后台完成，完成后自动唤醒验收。'
+export const TASK_TOOL_DESCRIPTION = '后台任务工具（roost_task）。只将耗时、多步或需要后台执行的任务交给独立子会话，完成后自动唤醒验收。'
+    + '普通请求直接使用本轮获准的工具处理。强制委派时遵守本轮限制，后台子会话不继承主会话的 MCP 工具。'
     + '先给用户一句回执再 start；接单成功或失败都结束本轮，不要轮询或重复派发。'
     + 'action: start 派活（goal 写目标、材料与验收标准）；status 查询进度；steer 补要求；cancel 取消；'
     + 'resume/retry 仅在用户明确要求时继续或重做；accept 验收；rework 按修正要求返工。';

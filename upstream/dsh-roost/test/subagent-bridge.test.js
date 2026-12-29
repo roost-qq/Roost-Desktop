@@ -93,10 +93,11 @@ test('T1 错误码常量齐全，fail 统一形状且不丢 0 毫秒', () => {
 
 /* ---------------- 配置默认 / 归一化 ---------------- */
 
-test('T2 DEFAULTS.chat.subagent 16 键默认块齐全且默认开（B3b 翻正）', () => {
+test('T2 DEFAULTS.chat.subagent 默认开后台任务，默认关强制委派', () => {
   assert.deepEqual(DEFAULTS.chat.subagent, {
     enabled: true,
-    forceDelegate: true,
+    _schema: 2,
+    forceDelegate: false,
     agentPreset: 'roost-subagent',
     workspacePreset: 'roost-subagent-workspace',
     taskTimeoutMin: 30,
@@ -118,7 +119,22 @@ test('T2 DEFAULTS.chat.subagent 16 键默认块齐全且默认开（B3b 翻正�
   assert.equal('maxPerTurn' in DEFAULTS.chat.subagent, false, 'maxPerTurn 已弃用');
 });
 
-test('T3 normalizeChatSubagent：16 键缺省/非法回落、越界夹紧、新键优先、旧键迁移、不改入参', () => {
+test('强制委派一次迁移：旧默认关掉，其他设置保留，新配置可显式重新开启', () => {
+  for (const _schema of [undefined, 0, 1, '2', null, Infinity, NaN]) {
+    const old = { _schema, enabled: false, forceDelegate: true, maxActive: 4 };
+    const migrated = normalizeChatSubagent(old);
+    assert.equal(migrated._schema, 2);
+    assert.equal(migrated.forceDelegate, false);
+    assert.equal(migrated.enabled, false);
+    assert.equal(migrated.maxActive, 4);
+    assert.deepEqual(normalizeChatSubagent(migrated), migrated);
+    assert.equal(normalizeChatSubagent({ ...migrated, forceDelegate: true }).forceDelegate, true);
+  }
+  assert.equal(normalizeChatSubagent({ _schema: 2, forceDelegate: 'true' }).forceDelegate, true);
+  assert.equal(normalizeChatSubagent({ _schema: 2, forceDelegate: 'invalid' }).forceDelegate, false);
+});
+
+test('T3 normalizeChatSubagent：缺省/非法回落、越界夹紧、新键优先、旧键迁移、不改入参', () => {
   assert.deepEqual(normalizeChatSubagent(undefined), DEFAULT_SUBAGENT_CFG);
   assert.deepEqual(normalizeChatSubagent(null), DEFAULT_SUBAGENT_CFG);
   assert.deepEqual(normalizeChatSubagent([]), DEFAULT_SUBAGENT_CFG);
@@ -156,7 +172,8 @@ test('T3 normalizeChatSubagent：16 键缺省/非法回落、越界夹紧、新�
   assert.deepEqual(input, before, '不得修改入参');
   assert.deepEqual(out, {
     enabled: true,
-    forceDelegate: true,
+    _schema: 2,
+    forceDelegate: false,
     agentPreset: 'my-agent_1.2',
     workspacePreset: 'ws_agent-2',
     taskTimeoutMin: 180,
@@ -184,7 +201,8 @@ test('T3 normalizeChatSubagent：16 键缺省/非法回落、越界夹紧、新�
   });
   assert.deepEqual(low, {
     enabled: false,
-    forceDelegate: true, // B3b：'nope' 非法回落新默认 true；显式 enabled:'false' 仍保持 false
+    _schema: 2,
+    forceDelegate: false,
     agentPreset: 'roost-subagent',
     workspacePreset: 'roost-subagent-workspace',
     taskTimeoutMin: 1,
@@ -246,6 +264,10 @@ test('T4 旧配置迁移：缺键读归一出默认且不写盘；timeoutSec→r
   assert.equal(oldCfg.chat.subagent.maxActive, 6, '其余新键取默认');
   assert.equal(readFileSync(join(dirOld, 'config.json'), 'utf8'), oldBefore, '读配置迁移不写盘');
 
+  oldCfg.chat.subagent.forceDelegate = true;
+  saveConfig(oldCfg);
+  assert.equal(loadConfig().chat.subagent.forceDelegate, true, '迁移后的显式开启应跨重启保存');
+
   const dir2 = freshDir();
   saveConfig({
     chat: {
@@ -270,7 +292,8 @@ test('T4 旧配置迁移：缺键读归一出默认且不写盘；timeoutSec→r
   const onDisk = JSON.parse(readFileSync(join(dir2, 'config.json'), 'utf8'));
   assert.deepEqual(onDisk.chat.subagent, {
     enabled: true,
-    forceDelegate: true,
+    _schema: 2,
+    forceDelegate: false,
     agentPreset: 'roost-subagent',
     workspacePreset: 'roost-subagent-workspace',
     taskTimeoutMin: 180,

@@ -1,11 +1,13 @@
 import { createUi, messageOf, outcomeOf } from './ui.js'
 import { createModelPanel } from './model-panel.js'
+import { createMcpPanel } from './mcp-panel.js'
 
 export function createCoreViews(React, uiDeps = {}) {
   const ui = uiDeps.Page ? uiDeps : createUi(React)
   const { Page, Button, Notice, Empty } = ui
   const h = React.createElement
   const model = createModelPanel(React, ui)
+  const McpPanel = createMcpPanel(React, ui)
 
   function ModelsPanel({ panelId, section, services, route }) {
     const [openState, setOpenState] = React.useState(null)
@@ -141,7 +143,8 @@ export function createCoreViews(React, uiDeps = {}) {
         }) }, '查看映射')))
   }
 
-  function PluginsPanel({ legacy, navigate } = {}) {
+  function PluginsPanel({ legacy, navigate, services, route } = {}) {
+    if (route?.page === 'mcp') return h(McpPanel, { services, navigate })
     const DesktopRoostPanel = legacy?.DesktopRoostPanel
 
     const renderPluginPage = (body, { authRequired, refresh, openExternal } = {}) => h(Page, {
@@ -152,6 +155,7 @@ export function createCoreViews(React, uiDeps = {}) {
         h('div', { className: 'rpp-plugin-tools', role: 'group', 'aria-label': '管理插件' },
           h(Button, { variant: 'quiet', onClick: () => navigate?.({ section: 'settings', page: 'automation', tab: 'plugin-filters' }) }, '插件过滤'),
           h(Button, { variant: 'quiet', onClick: () => navigate?.({ section: 'settings', page: 'automation', tab: 'commands' }) }, '指令管理'),
+          h(Button, { 'data-testid': 'mcp-open', onClick: () => navigate?.({ section: 'plugins', page: 'mcp' }) }, 'MCP 服务'),
           h(Button, { variant: 'primary', onClick: () => navigate?.({ section: 'settings', page: 'advanced', tab: 'ext-market' }) }, '扩展市场')),
         (refresh || openExternal) && h('div', { className: 'rpp-plugin-tools', role: 'group', 'aria-label': '页面操作' },
           refresh ? h(Button, { icon: 'refresh', onClick: refresh }, '刷新') : null,

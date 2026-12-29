@@ -319,8 +319,8 @@ test('T15 host 源码契约：reviewOnly / mainDeny / planByCapabilities / 二�
     assert.match(restrictFn, /bindToolScope\(rawT,\s*agent\)/, `${rel}：restrictTurnTools 必须绑定 agent 作用域`);
     assert.match(restrictFn, /listToolNames\(t\)/, `${rel}：reviewOnly/mainDeny 必须走 listToolNames(t)`);
     assert.doesNotMatch(restrictFn, /typeof t\.schemas === 'function'\s*\?\s*t\.schemas\(\)\s*:\s*\[\]/, `${rel}：不得再静默回退空清单 []`);
-    assert.match(restrictFn, /if \(reviewOnly\) \{[\s\S]*?if \(!read\.ok\)\s*\{?\s*return \{ ok: false, reason: `review 轮读不到工具清单/, `${rel}：reviewOnly 读不到清单必须 fail-closed`);
-    assert.match(restrictFn, /if \(mainDeny === null\) \{\s*return \{ ok: false, reason: '强制委派读不到工具清单（版本差异）', fatal: true \};/, `${rel}：mainDeny 读不到清单必须 fatal`);
+    assert.match(restrictFn, /if \(!actual\.ok\)\s*return \{ ok: false, fatal: true, code: 'E_TOOL_LIST_UNREADABLE'/, `${rel}：所有轮次读不到清单必须 fatal`);
+    assert.ok(restrictFn.indexOf('if (!actual.ok)') < restrictFn.indexOf('if (reviewOnly)'), `${rel}：review 之前检查工具清单`);
     assert.match(restrictFn, /planForcedMainDeny\(/, `${rel}：mainDeny 仍用实际清单算`);
     // denyAll 仍走 planDenyAllTools + fatal
     const denyAllAt = restrictFn.indexOf('if (denyAll)');
@@ -331,8 +331,8 @@ test('T15 host 源码契约：reviewOnly / mainDeny / planByCapabilities / 二�
     assert.match(denyAllBlock, /if \(!plan\.ok\)\s+return \{ ok: false, reason: plan\.reason, fatal: true \}/, `${rel}：denyAll 读不到清单 fatal`);
 
     const capFn = sliceBetween(src, 'function planByCapabilities(', 'function restrictTurnTools(', `${rel} planByCapabilities`);
-    assert.match(capFn, /bindToolScope\(rawT,\s*agent\)/, `${rel}：能力策略绑定作用域`);
-    assert.match(capFn, /listToolNames\(t\)/, `${rel}：能力策略走兼容层读清单`);
+    assert.match(restrictFn, /planByCapabilities\(agent, \{ t, pool: actual\.names,/, `${rel}：能力策略共享当前作用域的工具清单`);
+    assert.equal(capFn.match(/return null;/g)?.length, 1, `${rel}：只有能力策略未启用时才回退旧档位`);
     assert.doesNotMatch(capFn, /typeof t\.schemas !== 'function'\) return null/, `${rel}：能力策略不得因缺 schemas 直接 return null`);
 
     // 批30（263）起审核与插件过滤改无状态直调 runNoToolStream（不传 tools 参数），不再走会话 restrictTurnTools 二次核验

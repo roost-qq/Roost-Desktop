@@ -23,7 +23,8 @@ function buildChildEnv(extra: Record<string, string>): Record<string, string> {
 }
 
 /**
- * Create an MCP transport from the resolved plugin config.
+ * Create an MCP transport from the resolved plugin config. HTTP requests reject
+ * redirects to keep custom credentials on the configured endpoint.
  *
  * @param config - Resolved plugin config discriminated on `transport`.
  * @param fetch - optional OAuth request wrapper that binds each request to the active grant.
@@ -42,7 +43,7 @@ export function createTransport(config: Config, fetch?: FetchLike, authProvider?
     case 'streamable-http':
       return new StreamableHTTPClientTransport(
         new URL(config.url),
-        { requestInit: { headers: config.headers }, ...fetch === undefined ? {} : { fetch },
+        { requestInit: { headers: config.headers, redirect: 'error' }, ...fetch === undefined ? {} : { fetch },
           ...authProvider === undefined ? {} : { authProvider, onInsufficientScope: 'throw' },
         },
       )

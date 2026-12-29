@@ -54,6 +54,65 @@ test('appearance opens inside Settings from the tabs, catalog and index without 
   assert.deepEqual(routes, [])
 })
 
+test('settings puts a single search bar before navigation, with an expandable index and keyboard focus', async () => {
+  const { SettingsPanel } = createSettingsPanel(React)
+  const view = render(h(SettingsPanel, { route: { page: 'overview' } }))
+  const search = view.getByRole('searchbox', { name: '搜索功能入口' })
+  const lookup = view.getByRole('search', { name: '设置与功能' })
+  const tabs = view.getByRole('tablist', { name: '设置页内导航' })
+  assert.equal(lookup, view.container.querySelector('.rpp-content').firstElementChild)
+  assert.equal(lookup.nextElementSibling, tabs)
+  assert.equal(search.getAttribute('aria-keyshortcuts'), 'Control+k')
+  const all = view.getByRole('button', { name: '全部功能入口' })
+  assert.equal(all.getAttribute('aria-expanded'), 'false')
+  assert.equal(view.queryByRole('button', { name: 'MCP 服务' }), null)
+  await click(all)
+  assert.equal(all.getAttribute('aria-expanded'), 'true')
+  assert.ok(view.getByRole('button', { name: 'MCP 服务' }))
+  const tab = view.getAllByRole('tab')[0]
+  tab.focus()
+  assert.equal(fireEvent.keyDown(tab, { key: 'k', ctrlKey: true }), false)
+  assert.equal(document.activeElement, search)
+  fireEvent.change(search, { target: { value: '发送前审核' } })
+  assert.ok(view.getByText('1 项匹配'))
+  fireEvent.keyDown(search, { key: 'K', ctrlKey: true })
+  assert.equal(search.selectionStart, 0)
+  assert.equal(search.selectionEnd, search.value.length)
+  fireEvent.keyDown(search, { key: 'Escape' })
+  assert.equal(search.value, '')
+  assert.equal(view.getByRole('button', { name: '全部功能入口' }).getAttribute('aria-expanded'), 'false')
+  fireEvent.change(search, { target: { value: 'no-match' } })
+  await click(view.getByRole('button', { name: '清空搜索' }))
+  assert.equal(document.activeElement, search)
+  assert.equal(search.value, '')
+})
+
+test('settings shortcut respects input composition, other editors, dialogs and unmount', () => {
+  const { SettingsPanel } = createSettingsPanel(React)
+  const view = render(h(SettingsPanel, { route: { page: 'overview' } }))
+  const other = document.createElement('textarea')
+  document.body.append(other)
+  const tab = view.getAllByRole('tab')[0]
+  try {
+    other.focus()
+    assert.equal(fireEvent.keyDown(other, { key: 'k', ctrlKey: true }), true)
+    assert.equal(document.activeElement, other)
+    tab.focus()
+    for (const options of [{ isComposing: true }, { altKey: true }, { shiftKey: true }]) {
+      assert.equal(fireEvent.keyDown(tab, { key: 'k', ctrlKey: true, ...options }), true)
+      assert.equal(document.activeElement, tab)
+    }
+    other.setAttribute('role', 'dialog')
+    other.setAttribute('aria-modal', 'true')
+    assert.equal(fireEvent.keyDown(tab, { key: 'k', ctrlKey: true }), true)
+    assert.equal(document.activeElement, tab)
+  } finally {
+    other.remove()
+    view.unmount()
+  }
+  assert.equal(fireEvent.keyDown(document.body, { key: 'k', ctrlKey: true }), true)
+})
+
 test('settings search filters local capabilities, supports Escape and opens the exact destination', async () => {
   const { SettingsPanel } = createSettingsPanel(React)
   const routes = []

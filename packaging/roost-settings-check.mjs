@@ -46,6 +46,8 @@ const result = await checkLinkUI(async ({ tap, page, panel, desktop, button }) =
 
   const tab = page.getByRole('tab', { name: '外观与个性化', exact: true })
   const inline = page.getByRole('tabpanel', { name: '外观与个性化', exact: true })
+  const lookup = page.getByRole('searchbox', { name: '搜索功能入口', exact: true })
+  const tabs = page.getByRole('tablist', { name: '设置页内导航', exact: true })
   const main = page.locator('.rpp-main').first()
   const y = () => main.evaluate(e => e.scrollTop)
   const reset = () => main.evaluate(e => { e.scrollTop = 0 })
@@ -59,9 +61,54 @@ const result = await checkLinkUI(async ({ tap, page, panel, desktop, button }) =
   }
   const checks = []
   const base = page.url()
+  async function checkSearch(width) {
+    await lookup.waitFor()
+    assert.equal(await lookup.count(), 1)
+    const [input, navigation, sync, viewport] = await Promise.all(
+      [lookup, tabs, panel, main].map(el => el.boundingBox()))
+    assert.ok(input && navigation && sync && viewport)
+    const gap = input.y - viewport.y
+    const bottom = input.y + input.height
+    assert.ok(gap >= -1 && gap < 65, 'Search should be at the top of the settings overview')
+    assert.ok(bottom <= viewport.y + viewport.height && bottom <= Math.min(navigation.y, sync.y),
+      'Search must be visible above both tabs and phone pairing without scrolling')
+    assert.ok(input.x >= viewport.x - 1 && input.x + input.width <= viewport.x + viewport.width + 1)
+    const overflow = () => lookup.evaluate(el => Math.max(...[el.closest('.rpp-search'), el.closest('.rpp-main')]
+      .map(box => box.scrollWidth - box.clientWidth)))
+    const initialOverflow = await overflow()
+    assert.ok(initialOverflow <= 1)
+    await screenshot('settings-' + width + '.png')
+
+    // Start away from the search box so a browser's normal focus behaviour
+    // cannot make a missing shortcut look successful.
+    await main.evaluate(el => { el.focus(); el.scrollTop = el.scrollHeight })
+    const scrolled = await y()
+    assert.ok(scrolled > 25)
+    await page.keyboard.press('Control+k')
+    await page.waitForFunction(() => {
+      const field = document.activeElement
+      if (!field?.matches('input[type=search][aria-label="搜索功能入口"]')) return false
+      const box = field.getBoundingClientRect()
+      const viewport = field.closest('.rpp-main').getBoundingClientRect()
+      return box.top >= viewport.top - 1 && box.bottom <= viewport.bottom + 1
+    })
+    await lookup.fill('MCP')
+    const result = page.getByRole('button', { name: 'MCP 服务', exact: true })
+    await result.waitFor()
+    const resultsOverflow = await overflow()
+    assert.ok(resultsOverflow <= 1, 'Search results must fit the settings viewport')
+    await screenshot('settings-search-' + width + '.png')
+    await lookup.press('Escape')
+    assert.equal(await lookup.inputValue(), '')
+    await result.waitFor({ state: 'hidden' })
+    assert.equal(page.url(), base)
+    return { gap, initialOverflow, resultsOverflow, scrolled, shortcut: true, cleared: true }
+  }
   for (const request of [[1360, 880], [1024, 720]]) {
     const size = await resize(request)
     assert.deepEqual(size, request)
+    await reset()
+    const settingsSearch = await checkSearch(size[0])
     await reset()
     const before = await y()
     await click(tab)
@@ -103,7 +150,7 @@ const result = await checkLinkUI(async ({ tap, page, panel, desktop, button }) =
     layout.wheel = (await y()) - before
     await reset()
     await collapse()
-    checks.push({ size, layout })
+    checks.push({ size, layout, settingsSearch })
   }
   const choice = inline.locator('.roost-swatch:not(.host)').first()
   const preview = inline.locator('.roost-appearance-bar')
@@ -111,7 +158,6 @@ const result = await checkLinkUI(async ({ tap, page, panel, desktop, button }) =
   const cancel = preview.getByRole('button', { name: '取消', exact: true })
   for (const name of ['打开外观与个性化', '个性化']) {
     if (name === '个性化') {
-      const lookup = page.getByRole('searchbox', { name: '搜索功能入口' })
       await lookup.fill('不存在的入口')
       await page.getByText('没有匹配的入口', { exact: true }).waitFor()
       await lookup.press('Escape')

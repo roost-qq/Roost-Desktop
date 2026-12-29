@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
-  "recordedDate": "2026-12-27",
+  "recordedDate": "2026-12-29",
   "qualification": "phase1-user-accepted;phase2-0.2.0-beta.1-final-artifact-verified-user-accepted-20261208;phase3-maintenance;desktop-kernel-1;phase4-user-accepted;phase5-user-accepted;lan-memory-user-accepted;persona-reconnect-accepted;standalone-desktop-preview",
   "integration": {
-    "baselineProductRelease": "0.4.0-beta.7",
-    "baselineSource": "c18b30afb7a65cebbf7e5776348834b846a858f5",
-    "baselineInstallerSha256": "1c9c2ae8fc803d6b2e6edc413a2f49ee128bc00f16bb068f920379f9ecce91c1",
-    "candidateProductRelease": "0.4.0-beta.8",
+    "baselineProductRelease": "0.4.0-beta.8",
+    "baselineSource": "b93a89cef5e35c3b1cacf6c5b80488e6a613a63a",
+    "baselineInstallerSha256": "30f93df5c82eb18284d3f995fa4a1177a391d763ad913a8c27c79b7fc1394e7d",
+    "candidateProductRelease": "0.4.0-beta.10",
     "candidateStatus": "validation-in-progress",
     "componentVersionsFrozen": true,
     "updateMode": "manual",

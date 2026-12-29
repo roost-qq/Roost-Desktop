@@ -23,6 +23,7 @@ import {
   resolveTaskScope,
   TASK_TOOL_NAME as TOOL_NAME_FROM_TOOL,
   TASK_TURN_HINT,
+  taskTurnHintOf,
   rankOfBucket,
   MAIN_ALLOW_RE,
   READ_ONLY_KEEP,
@@ -68,6 +69,7 @@ function cfgOf(over = {}) {
       tools: true,
       subagent: {
         enabled: true,
+        _schema: 2,
         forceDelegate: false,
         taskTimeoutMin: 30,
         maxActive: 6,
@@ -208,7 +210,9 @@ test('T1 工具定义：名字/描述/8 action enum/参数齐全/render 数组�
     assert.ok(Array.isArray(failRender));
     assert.match(failRender[0].text, /TASK_STATE/);
     assert.ok(TASK_TURN_HINT.includes('roost_task'));
-    assert.ok(TASK_TURN_HINT.includes('结束本轮'));
+  assert.ok(TASK_TURN_HINT.includes('结束本轮'));
+  assert.equal(taskTurnHintOf({ keepReadOnly: false }), TASK_TURN_HINT);
+  assert.match(taskTurnHintOf({ keepReadOnly: true }), /只读探索.*不可写入.*MCP/);
     assert.ok(MAIN_ALLOW_RE instanceof RegExp);
     assert.ok(Array.isArray(READ_ONLY_KEEP));
   } finally { env.cleanup(); }

@@ -60,7 +60,7 @@ export const PRODUCT_PAGES = Object.freeze({
   sessions: Object.freeze(['conversation']),
   connections: Object.freeze(['overview', 'registration', 'pairing', 'management']),
   models: Object.freeze(['selection']),
-  plugins: Object.freeze(['management']),
+  plugins: Object.freeze(['management', 'mcp']),
   'persona-memory': Object.freeze(['persona', 'memory']),
   permissions: Object.freeze(['response', 'group', 'tools']),
   settings: Object.freeze([

@@ -98,7 +98,7 @@ test('H2 按轮加载：extraAllow 默认 []、默认把三工具收走；命中
     /restrictTurnTools\(agent, \{ mode, bucket, chatId: chat\.chatId, personaTools, extraAllow: subExtraAllow \}\)/,
     '普通回合必须把 extraAllow 传给 restrictTurnTools',
   );
-  assert.match(host, /subToolsRegistered/, '旧路 mode=all 也要在三工具已注册时走 restrict（默认收走）');
+  assert.match(host, /cut = delegationTurn\.forced\s*\? restrictTurnTools\(agent,[^\n]*\n\s*: restrictTurnTools\(agent, \{ mode, bucket, chatId: chat\.chatId, personaTools, extraAllow: subExtraAllow \}\);/, '旧路 mode=all 也按轮执行 restrict，默认收走订阅工具');
 });
 
 test('H3 hub send 的 ok 含 pending 判定（待审核不算已投递）', () => {

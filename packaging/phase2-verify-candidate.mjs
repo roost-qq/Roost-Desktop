@@ -500,6 +500,7 @@ async function main() {
       ['client', 'ui-settings-general', 'client.js'],
       ['llm', 'llm-deepseek-api-key', 'index.js'],
       ['llm', 'llm-pi-ai', 'index.js'],
+      ['mcp', 'mcp-client', 'index.js'],
     ]) {
       const prefix = group === 'client' ? 'client-' : ''
       requiredSourceFiles.push({

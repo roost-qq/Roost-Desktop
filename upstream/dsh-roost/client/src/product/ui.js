@@ -600,6 +600,11 @@ details.rpp-status-meta > span { display: block; padding-top: 4px; }
 .rpp-main:has([data-roost-native-frame]) { padding: 0; scrollbar-gutter: auto; }
 .rpp-content:has(> [data-roost-native-frame]) { height: 100%; width: 100%; }
 .rpp-content > [data-roost-native-frame] { position: relative; height: 100%; min-height: 350px; min-width: 0; background: var(--rpp-surface); }
+.rpp-mcp-secret { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto; align-items: center; gap: 8px; }
+@container roost (max-width: 520px) {
+  .rpp-mcp-secret { grid-template-columns: minmax(0, 1fr) auto; }
+  .rpp-mcp-secret > input[type=password] { grid-row: 2; grid-column: 1 / -1; }
+}
 .rpp-plugin-tools { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .rpp-plugin-tools + .rpp-plugin-tools { border-inline-start: 1px solid var(--rpp-line); padding-inline-start: 10px; }
 .rpp-session-frame .roost-root { min-height: min(380px, 55vh); }
@@ -609,15 +614,35 @@ details.rpp-status-meta > span { display: block; padding-top: 4px; }
 .rpp-settings-quick > :is(.rpp-memory-link, :only-child) { grid-column: 1 / -1; }
 .rpp-settings-quick > .rpp-memory-link { grid-row: 1; }
 .rpp-settings-quick > .rpp-surface:last-child:nth-child(even) { grid-column: 1 / -1; }
-.rpp-settings-lookup { display: grid; gap: 14px; margin: 18px 0; }
-.rpp-settings-lookup .rpp-search { width: 100%; max-width: 540px; }
+.rpp-settings-lookup { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; margin-bottom: 16px; }
+.rpp-settings-searchbar { display: flex; align-items: center; gap: 12px; }
+.rpp-settings-searchbar .rpp-search { flex: 1; position: relative; }
+.rpp-settings-searchbar .rpp-glyph { color: var(--rpp-accent); }
+.rpp-settings-searchbar .rpp-search > .rpp-glyph { position: absolute; left: 15px; pointer-events: none; }
+.rpp-settings-searchbar .rpp-input {
+  min-height: 44px; padding-inline: 43px 14px; border-radius: 11px;
+  border-color: color-mix(in srgb, var(--rpp-accent) 45%, var(--rpp-line));
+  background: var(--rpp-surface); box-shadow: var(--rpp-shadow); font-size: 15px;
+}
+.rpp-settings-searchbar .rpp-input:focus { border-color: var(--rpp-accent); }
+.rpp-settings-searchbar .rpp-input:placeholder-shown { padding-right: 84px; }
+.rpp-settings-searchbar .rpp-note:empty { position: absolute; }
+.rpp-settings-searchbar kbd {
+  position: absolute; right: 12px; pointer-events: none; border-radius: 5px; border: 1px solid var(--rpp-line);
+  padding: 1px 7px; background: var(--rpp-surface-muted); color: var(--rpp-text-muted); font: 12px/1.6 "Segoe UI", sans-serif;
+}
 .rpp-settings-lookup .rpp-row { gap: 7px; }
 .rpp-settings-lookup .rpp-button { min-height: 34px; }
 .rpp-settings-lookup .rpp-card { box-shadow: none; }
-.rpp-settings-index > summary { list-style: none; display: flex; gap: 10px; align-items: center; color: var(--rpp-accent); cursor: pointer; padding-block: 10px; }
-.rpp-settings-index > summary::before { content: "+"; font-size: 19px; }
-.rpp-settings-index[open] > summary::before { content: "−"; }
-.rpp-settings-index > summary:hover { text-decoration: underline; text-underline-offset: 3px; }
+.rpp-settings-searchbar > .rpp-button { min-height: 44px; flex: none; border-radius: 11px; }
+@container roost (max-width: 640px) {
+  .rpp-settings-searchbar kbd { display: none; }
+  .rpp-settings-searchbar .rpp-input:placeholder-shown { padding-right: 12px; }
+}
+@container roost (max-width: 480px) {
+  .rpp-settings-searchbar { flex-direction: column; align-items: stretch; gap: 6px; }
+  .rpp-settings-searchbar > .rpp-button { align-self: flex-start; min-height: 34px; }
+}
 .rpp-catalog .rpp-card { position: relative; }
 .rpp-catalog .rpp-card:hover { border-color: var(--rpp-accent); }
 .rpp-catalog .rpp-card > .rpp-button::after { content: ""; position: absolute; inset: 0; border-radius: 13px; }
@@ -949,11 +974,12 @@ function createUi(React) {
       hint ? h('span', { className: 'rpp-note' }, hint) : null)
   }
 
-  function Search({ label, placeholder, value, onChange, count }) {
+  function Search({ label, placeholder, value, onChange, count, inputRef, shortcut }) {
     return h('div', { className: 'rpp-search' },
       glyph(h, 'search', 18),
       h('input', {
         type: 'search', className: 'rpp-input', 'aria-label': label, placeholder,
+        ref: inputRef, 'aria-keyshortcuts': shortcut,
         value, autoComplete: 'off', maxLength: 120,
         onChange: event => onChange(event.target.value),
         onKeyDown: event => {
@@ -963,6 +989,7 @@ function createUi(React) {
           onChange('')
         },
       }),
+      shortcut && !value && h('kbd', { 'aria-hidden': true }, 'Ctrl + K'),
       h('span', { className: 'rpp-note', role: 'status' }, value.trim() ? count + ' 项匹配' : ''))
   }
 

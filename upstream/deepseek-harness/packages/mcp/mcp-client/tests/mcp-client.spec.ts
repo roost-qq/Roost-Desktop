@@ -1197,6 +1197,26 @@ describe('createTransport', () => {
     expect(transport).toHaveProperty('close')
   })
 
+  it('sends custom HTTP headers only to the configured endpoint', async () => {
+    const config = Config({
+      transport: 'streamable-http', serverName: 'srv', url: 'https://example.test/mcp',
+      headers: { 'X-Api-Key': 'fixture' },
+    })
+    const requests: Request[] = []
+    const transport = createTransport(config, (url, init) => {
+      requests.push(new Request(url, init))
+      return Promise.resolve(new Response(null, { status: 202 }))
+    })
+    await transport.start()
+    try {
+      await transport.send({ jsonrpc: '2.0', method: 'notifications/initialized' })
+      expect(requests[0]?.headers.get('X-Api-Key')).toBe('fixture')
+      expect(requests[0]?.redirect).toBe('error')
+    } finally {
+      await transport.close()
+    }
+  })
+
   it('scrubs sensitive env vars and forwards the rest', () => {
     const original = { ...process.env }
     try {

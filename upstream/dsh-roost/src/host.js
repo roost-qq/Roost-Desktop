@@ -52,6 +52,7 @@ import { createDesktopResume } from './desktop-resume.js';
 import { createDesktopHandoff } from './desktop-handoff.js';
 import { createSettingsBridge } from './linked-settings.js';
 import { releaseService, desktopStorage } from './desktop-maintenance.js';
+import { createDesktopMcp } from './desktop-mcp.js';
 import { createDesktopFirstReply, FIRST_REPLY_HINT, firstReplyText } from './desktop-first-reply.js';
 import { createDesktopModelTest } from './desktop-model-test.js';
 import { configuredBot, createMemoryLink } from './memory-link.js';
@@ -198,7 +199,7 @@ import { registerRoostTools } from './roost-tools.js';
 /** 170：统一异步任务与子智能体委派 B2（默认关，opt-in；独立台账 delegation/tasks.json） */
 import { createDelegationStore } from './delegation-store.js';
 import { createDelegationRuntime, buildReviewPrompt as buildDelegationReviewPrompt } from './delegation-runtime.js';
-import { registerTaskTool, resolveTaskActor, isForcedDelegationActive, planForcedMainDeny, rankOfBucket, TASK_TURN_HINT, } from './delegation-tool.js';
+import { registerTaskTool, resolveTaskActor, isForcedDelegationActive, planForcedMainDeny, rankOfBucket, taskTurnHintOf, } from './delegation-tool.js';
 import { createRoundGuard, roundStep, TASK_TOOL_NAME } from './delegation-model.js';
 import { RAW_SUBAGENT_DENY } from './subagent-bridge.js';
 import { createRoostHost, protocolAlive } from './roost-host.js';
@@ -1131,34 +1132,13 @@ export function apply(ctx) {
         /**
          * 能力策略这一轮算出来的收工具计划。
          *
-         * 返回 `null` = **没启用 / 算不出来**，调用方回退旧逻辑。这个返回值是整个
-         * 接线方案的安全阀：只要 `capabilities.json` 不存在，或者 DSH 报不出工具清单，
-         * 行为就和升级前完全一致，不会因为新功能把机器人的手砍掉。
-         *
-         * @returns {{ok:true, off:Function, names:string[]}|{ok:false, nothing?:boolean, reason:string}|null}
+         * 仅在未启用能力策略时返回 null。已启用时，策略异常或失配都不能放宽权限。
+         * 工具池沿用 restrictTurnTools 已从本轮 agent 读取并校验的快照。
          */
-        function planByCapabilities(agent, { bucket, chatId, personaTools, denyExtra = [], forceMain = false, keepReadOnly = false, extraAllow = [] }) {
+        function planByCapabilities(agent, { t, pool, bucket, chatId, personaTools, denyExtra = [], forceMain = false, keepReadOnly = false, extraAllow = [] }) {
             try {
                 if (!capStore.enabled())
                     return null;
-                const rawT = agent?.ctx?.tools;
-                if (!rawT)
-                    return null;
-                /** 批28 · 258：兼容新内核（只有 getAll(scope)，没有 schemas()），作用域绑到 agent */
-                const t = bindToolScope(rawT, agent);
-                let pool = [];
-                try {
-                    const read = listToolNames(t);
-                    if (!read.ok) {
-                        log.warn(`能力页：读不到工具清单，这一轮按旧规则收（${read.reason}）`);
-                        return null;
-                    }
-                    pool = read.names;
-                }
-                catch (e) {
-                    log.warn(`能力页：读不到工具清单，这一轮按旧规则收（${e?.message || e}）`);
-                    return null;
-                }
                 /**
                  * 167：工具折叠开启时把未注册的 deferred 名字也纳入本轮策略（默认关为空数组，行为不变）。
                  * U64：聚合模式下 deferred 名是 `qq_group` / `qq_group_admin`，观察池一并纳入，
@@ -1200,10 +1180,11 @@ export function apply(ctx) {
                  * 整批收走——即使能力页手改 allow 也绕不过这道 deny-first。
                  */
                 const bgDeny = (bucket === 'owner' && cfg.background?.enabled === true) ? [] : BG_TOOLS;
-                /** 170：强制委派主会话收走本机/MCP/执行/原始子代理（按实际 schema 算，不列未知名） */
+                // 只允许用受管的 roost_task 派发任务，不能直接调用宿主子代理绕过授权。
+                const rawSubDeny = RAW_SUBAGENT_DENY.filter((n) => poolSet.has(n));
                 const mainDeny = forceMain
-                    ? [...new Set([...planForcedMainDeny(pool, { keepReadOnly }), ...RAW_SUBAGENT_DENY.filter((n) => pool.includes(n))])]
-                    : [];
+                    ? [...new Set([...planForcedMainDeny(pool, { keepReadOnly }), ...rawSubDeny])]
+                    : rawSubDeny;
                 const forced = [...new Set([...forcedDenyTools(cfg, capNow, pool), ...(capNow.forceDeny || []), ...subDefaultDeny, ...bgDeny, ...mainDeny])];
                 /**
                  * 20:42「群友能否用 chat_look 做成能力页开关，默认关」：
@@ -1226,32 +1207,14 @@ export function apply(ctx) {
                     forceAllow: [...(allowMemberLook ? ['chat_look'] : []), ...subExtra],
                     extraNames,
                 });
-                if (!r.ok) {
-                    log.warn(`能力页：${r.reason}，这一轮按旧规则收`);
-                    return null;
-                }
+                if (!r.ok)
+                    return { ok: false, reason: r.reason, fatal: true };
                 if (r.warnings?.length)
                     log.info(`能力页：${r.warnings.join('；')}`);
                 if (r.removed?.length)
                     log.info(`能力页：配置里有 ${r.removed.length} 个工具已经不在了（${r.removed.slice(0, 5).join('、')}）`);
-                /**
-                 * **一个配置里的名字都没落到池子里**：算不出来，别硬收。
-                 *
-                 * 池子（`tools.schemas()`）是「这一轮真挂上去的工具」，而插件是在会话绑定时
-                 * 才注册 memory / qq / sticker 那几组（`registerQqTools` 等）。刚重启那几秒
-                 * 如果先来了一轮对话，池子里可能只有 DSH 自带工具——2026-11-13 09:26:40
-                 * 实机就报「配置里有 4 个工具已经不在了（memory_search、memory_note、
-                 * qq_send、sticker_pick）」，紧接着表情工具那行才打印「已挂上」。
-                 *
-                 * 这时如果照常算下去：`finalAllow = allow ∩ pool = 空` → `deny = pool 全部`
-                 * ——等于因为一次注册时序把这一轮的工具**全砍掉**。所以按「算不出来」返回
-                 * `null`，调用方回退旧逻辑（和 `capabilities.json` 不存在时同一条安全阀）。
-                 */
-                if (r.removed?.length && !r.allow.length && pool.length) {
-                    log.info('能力页：配置里的工具一个都没在池子里（多半是插件还没注册完），这一轮按旧规则走');
-                    return null;
-                }
-                // 额外要收的（主动搭话的 qq 工具）叠加在策略之上，且只收池子里真有的
+                // 即使允许列表中的工具还未注册，也应执行 deny，避免启动阶段放开其他工具。
+                // 调用方额外收走的工具（主动搭话的 qq 工具）只取在池子里的。
                 const denySet = new Set(r.deny);
                 for (const n of denyExtra)
                     if (poolSet.has(n))
@@ -1288,25 +1251,25 @@ export function apply(ctx) {
                     };
                 }
                 catch (e) {
-                    return { ok: false, reason: `${e?.message || e}（清单：${deny.join('、')}）` };
+                    return { ok: false, fatal: true, reason: `${e?.message || e}（清单：${deny.join('、')}）` };
                 }
             }
             catch (e) {
-                log.warn(`能力页：策略算炸了，这一轮按旧规则收（${e?.message || e}）`);
-                return null;
+                return { ok: false, fatal: true, reason: `能力策略检查失败：${e?.message || e}` };
             }
         }
         function restrictTurnTools(agent, { mode, bucket, chatId, personaTools, denyExtra = [], noTools = false, denyAll = false, extraAllow = [], forceMain = false, keepReadOnly = false, reviewOnly = false }) {
             const rawT = agent?.ctx?.tools;
             if (!rawT || typeof rawT.restrict !== 'function') {
-                return { ok: false, reason: '这个 agent 的 tools 服务没有 restrict（版本差异）' };
+                return { ok: false, fatal: true, reason: '这个 agent 的 tools 服务没有 restrict（版本差异）' };
             }
-            /**
-             * 批28 · 258：工具清单兼容层。旧内核有 `schemas()`，新内核只有
-             * `getAll(scope)`；把 agent 作用域绑进 `t`，下面的两参/三参 `plan*` 调用
-             * 与既有切片断言原样保留。
-             */
+            // 先读取本轮实际注册的工具，不能用预知的延迟工具名掩盖清单为空或读取失败。
             const t = bindToolScope(rawT, agent);
+            const actual = listToolNames(t);
+            if (!actual.ok)
+                return { ok: false, fatal: true, code: 'E_TOOL_LIST_UNREADABLE', reason: actual.reason };
+            // 绑定后的视图仅在本轮使用，所有策略都基于同一份清单计算。
+            t.schemas = () => actual.names;
             /**
              * `noTools`：这一轮**只准说话**（追问轮用）。
              *
@@ -1375,33 +1338,28 @@ export function apply(ctx) {
              */
             if (reviewOnly) {
                 try {
-                    /** 批28 · 258：兼容层读清单；读不到/为空 fail-closed（不许静默变空清单放行全量工具） */
-                    const read = listToolNames(t);
-                    if (!read.ok)
-                        return { ok: false, reason: `review 轮读不到工具清单（${read.reason}）` };
-                    const names = read.names;
-                    const deny = names.filter((n) => n !== TASK_TOOL_NAME);
+                    const deny = actual.names.filter((n) => n !== TASK_TOOL_NAME);
                     const off = deny.length ? t.restrict({ deny }) : () => { };
                     qqToolRegistry.setDenied(agent, deny);
                     return { ok: true, off: qqToolRegistry.wrapRestore(agent, off), names: deny };
                 }
                 catch (e) {
-                    return { ok: false, reason: `${e?.message || e}（review 工具限制失败）` };
+                    return { ok: false, fatal: true, reason: `${e?.message || e}（review 工具限制失败）` };
                 }
             }
             /**
-             * 先试能力策略。没启用 / 算不出来 → `null` → 继续走下面的旧逻辑。
+             * 先试能力策略，仅在未启用时继续按旧档位收工具。
              *
              * 位置放在这里而不是调用方，是因为四个调用点（普通回话 / 主动搭话 ×2 /
              * 凌晨巩固）都需要同一套语义，漏一个就是"某条路上权限静默失效"。
              */
-            const capPlan = planByCapabilities(agent, { bucket, chatId, personaTools, denyExtra, forceMain, keepReadOnly, extraAllow });
+            const capPlan = planByCapabilities(agent, { t, pool: actual.names, bucket, chatId, personaTools, denyExtra, forceMain, keepReadOnly, extraAllow });
             if (capPlan)
                 return capPlan;
             /**
              * 档位还允许保留的白名单；主人档不额外限制，传 null。
              *
-             * 能力策略没启用时（`capabilities.json` 不存在 / 算不出来）走的是这条旧路，
+             * 能力策略没启用时（`capabilities.json` 不存在）走的是这条旧路，
              * 所以 `chatLookForMembers` 必须在这里也补一次——只改 capabilities 那条路，
              * 老部署上开关会静默失效（页面显示开了、群友清单里仍然没有 chat_look）。
              */
@@ -1442,28 +1400,11 @@ export function apply(ctx) {
             const subDefaultDeny = SUBSCRIPTION_TOOLS.filter((n) => !subExtra.has(n));
             /** F2 B2：非 owner 或后台开关关闭时，后台任务两工具整批收走 */
             const bgDefaultDeny = (bucket === 'owner' && cfg.background?.enabled === true) ? [] : BG_TOOLS;
-            /** 170：旧路（未启用能力策略）同样按实际 schema 收走主会话本机/MCP/执行/原始子代理 */
-            const mainDeny = (() => {
-                if (!forceMain)
-                    return [];
-                try {
-                    /** 批28 · 258：兼容层读清单；读不到返回 null，下面按 fail-closed 放弃这一轮 */
-                    const read = listToolNames(t);
-                    if (!read.ok) {
-                        log.warn(`强制委派：读不到工具清单（${read.reason}）`);
-                        return null;
-                    }
-                    const names = read.names;
-                    return [...new Set([...planForcedMainDeny(names, { keepReadOnly }), ...RAW_SUBAGENT_DENY.filter((n) => names.includes(n))])];
-                }
-                catch (e) {
-                    log.warn(`强制委派：读不到工具清单（${e?.message || e}）`);
-                    return null;
-                }
-            })();
-            if (mainDeny === null) {
-                return { ok: false, reason: '强制委派读不到工具清单（版本差异）', fatal: true };
-            }
+            // 旧档位模式也始终禁止裸子代理，只有显式强制委派才额外限制本机与 MCP。
+            const rawSubDeny = RAW_SUBAGENT_DENY.filter((n) => actual.names.includes(n));
+            const mainDeny = forceMain
+                ? [...new Set([...planForcedMainDeny(actual.names, { keepReadOnly }), ...rawSubDeny])]
+                : rawSubDeny;
             const extra = planDenyTools(t, [...denyExtra, ...forced, ...bgDefaultDeny, ...mainDeny, ...subDefaultDeny], extraNames);
             /** 输出通道硬保证：能力策略没启用时这条旧路同样要保住发言出口 */
             const deny = protectOutputTools([...new Set([...base, ...(extra.ok ? extra.deny : [])])], { denyExtra, forceDeny: forced });
@@ -1479,7 +1420,7 @@ export function apply(ctx) {
                 };
             }
             catch (e) {
-                return { ok: false, reason: `${e?.message || e}（清单：${deny.join('、')}）` };
+                return { ok: false, fatal: true, reason: `${e?.message || e}（清单：${deny.join('、')}）` };
             }
         }
         /**
@@ -2943,7 +2884,7 @@ export function apply(ctx) {
                         denyExtra: AWAKE_DENY_TOOLS,
                     });
                     if (!cut.ok && !cut.nothing)
-                        log.warn(`主动搭话收工具失败：${cut.reason}`);
+                        throw new Error(`主动搭话收工具失败：${cut.reason}`);
                     try {
                         return await withOwnerSpeaker(agent, () => turns.run(agent, withVolatileContext(agent, chat, prompt), { source: { kind: 'roost-speakup' } }));
                     }
@@ -3423,6 +3364,8 @@ export function apply(ctx) {
                                 mode: isOwner ? 'all' : 'chat', bucket, chatId: chat.chatId,
                                 personaTools: personaToolsFor(chat), denyExtra: AWAKE_DENY_TOOLS,
                             });
+                            if (!cut.ok && !cut.nothing)
+                                return { ok: false, why: `提醒工具权限检查失败：${cut.reason}` };
                             /**
                              * 开轮**之前**落盘「在途」（对齐 aurabot `098a083` 的 deliveryReceipt）：
                              * 进程若在「已开始回话、sendOut 还没确认」时崩掉，重启读到 `sending`
@@ -6824,6 +6767,12 @@ export function apply(ctx) {
             setup, botOf: () => configuredBot(process.env.ROOST_HOME),
         }) : null;
         const desktopReleases = desktopTarget ? releaseService(dataDir()) : null;
+        const desktopMcp = desktopTarget ? createDesktopMcp({
+            service: name => ctx.get(name),
+            extensions: () => extRegistry.list().map(item => item.id),
+            toolList: () => listToolNames(ctx.get('tools')).names || [],
+            forced: () => cfg.chat?.subagent?.enabled === true && cfg.chat?.subagent?.forceDelegate === true,
+        }) : null;
         const desktopHandoff = desktopTarget ? createDesktopHandoff({
             setup, botOf: () => configuredBot(process.env.ROOST_HOME),
             subscribed: () => Boolean(roostRef?.subscribed && directUrl()),
@@ -7084,7 +7033,7 @@ export function apply(ctx) {
                 denyExtra: AWAKE_DENY_TOOLS,
             });
             if (!cut.ok && !cut.nothing)
-                log.warn(`巩固收工具失败：${cut.reason}`);
+                throw new Error(`巩固收工具失败：${cut.reason}`);
             try {
                 try {
                     return await withOwnerSpeaker(agent, () => turns.run(agent, withVolatileContext(agent, chat, prompt), {
@@ -11433,7 +11382,7 @@ export function apply(ctx) {
                     denyExtra: AWAKE_DENY_TOOLS,
                 });
                 if (!cut.ok && !cut.nothing)
-                    log.warn(`主动搭话收工具失败：${cut.reason}`);
+                    throw new Error(`主动搭话收工具失败：${cut.reason}`);
                 try {
                     try {
                         return await withOwnerSpeaker(agent, () => turns.run(agent, withVolatileContext(agent, chat, prompt), { source: { kind: 'roost-awake' } }));
@@ -16992,17 +16941,7 @@ export function apply(ctx) {
                  * 轮末就 dispose 了，不需要额外的「重挂」逻辑。
                  */
                 const personaTools = personaToolsFor(chat);
-                /**
-                 * 进门条件里有 `capStore.enabled()`。
-                 *
-                 * 这三个条件是「这一轮**需要**收工具吗」：旧档位模式是 chat、人格声明了
-                 * `tools`、或者**启用过能力策略**。
-                 *
-                 * 少了最后一条就会出现这种情况：用户在「设置」页把某一档改成 `all`
-                 * （`mode` 因此是 `'all'`），又在能力页把这一档收得只剩聊天——结果是
-                 * 这条 `if` 直接不进，策略一次都没跑，面板上配的东西全是摆设。
-                 * 启用策略之后 `permissions` 只当迁移种子用，不再决定要不要收。
-                 */
+                // 主人档也逐轮执行授权检查，防止绕过功能开关、人格限制和子代理边界。
                 /**
                  * 订阅中心 S2b：按轮加载。默认 `[]`（三工具被收走）；本轮引用播报或
                  * 文本命中订阅管理意图时给 `[...SUBSCRIPTION_TOOLS]`，由 restrictTurnTools
@@ -17023,58 +16962,22 @@ export function apply(ctx) {
                         noTools: false,
                     });
                 }
-                /**
-                 * 三工具已注册到池子里时，即使旧路 `mode === 'all'` 也必须走一次
-                 * restrictTurnTools 把默认的订阅工具收走；没注册时保持原行为不变。
-                 */
-                const subToolsRegistered = (() => {
-                    try {
-                        const names = registeredToolNames(agent);
-                        return Boolean(names && SUBSCRIPTION_TOOLS.some((n) => names.has(n)));
-                    }
-                    catch {
-                        return false;
-                    }
-                })();
-                /** 170：已挂过 roost_task 后即使热关开关也把它收走（默认关不出现新工具） */
-                const taskToolsRegistered = (() => {
-                    try {
-                        const names = registeredToolNames(agent);
-                        return Boolean(names && names.has(TASK_TOOL_NAME));
-                    }
-                    catch {
-                        return false;
-                    }
-                })();
-                if (delegationTurn.forced) {
-                    /**
-                     * 170：强制委派生效——主会话收走本机/网络/MCP/本机执行/原始子代理工具，
-                     * 只留 QQ 沟通/记忆/图库/只读框架查询 + roost_task（keepReadOnly 才留只读探索）。
-                     */
-                    try {
-                        const r = restrictTurnTools(agent, { mode, bucket, chatId: chat.chatId, personaTools, extraAllow: subExtraAllow, forceMain: true, keepReadOnly: delegationTurn.keepReadOnly });
-                        if (r.ok)
-                            restore = r.off;
-                        else if (!r.nothing) {
-                            log.warn(`强制委派收工具失败：${r.reason}。这一轮会拿到比预期更多的工具`);
-                        }
-                    }
-                    catch (e) {
-                        log.warn(`强制委派收工具失败：${e?.message || e}。这一轮会拿到比预期更多的工具`);
-                    }
+                let cut;
+                try {
+                    cut = delegationTurn.forced
+                        ? restrictTurnTools(agent, { mode, bucket, chatId: chat.chatId, personaTools, extraAllow: subExtraAllow, forceMain: true, keepReadOnly: delegationTurn.keepReadOnly })
+                        : restrictTurnTools(agent, { mode, bucket, chatId: chat.chatId, personaTools, extraAllow: subExtraAllow });
                 }
-                else if (capStore.enabled() || mode === 'chat' || personaTools || subExtraAllow.length > 0 || subToolsRegistered || taskToolsRegistered) {
-                    try {
-                        const r = restrictTurnTools(agent, { mode, bucket, chatId: chat.chatId, personaTools, extraAllow: subExtraAllow });
-                        if (r.ok)
-                            restore = r.off;
-                        else if (!r.nothing) {
-                            log.warn(`收走本地工具失败：${r.reason}。这一轮会拿到比预期更多的工具`);
-                        }
-                    }
-                    catch (e) {
-                        log.warn(`收走本地工具失败：${e?.message || e}。这一轮会拿到比预期更多的工具`);
-                    }
+                catch (e) {
+                    cut = { ok: false, fatal: true, reason: e?.message || String(e) };
+                }
+                if (cut?.ok)
+                    restore = cut.off;
+                else if (!cut?.nothing || cut.fatal) {
+                    log.warn(`工具权限检查失败，已停止本轮：${cut?.reason || '没有返回检查结果'}`);
+                    await postReply(payload, '工具权限检查失败，请稍后重试。', true, { requestId: `${payload.id}:tool-restrict` })
+                        .catch((e) => notePathError('回话', e));
+                    return;
                 }
                 /**
                  * 有人说话 → 觉醒那边记一笔。
@@ -17336,7 +17239,7 @@ export function apply(ctx) {
                  * 必须在 `speaker.set`、`turnScenes.set`、`restrictTurnTools` 之后，
                  * `turns.run` 之前（此时 speaker / scene / denied 都已就绪）。
                  * 放在 `memoryDynamic` 之后、`sentContextBlock` 之前：最终顺序为
-                 * closing → TASK_TURN_HINT → sentContext → 当轮动态上下文 → memoryDynamic
+                     * closing → taskTurnHintOf → sentContext → 当轮动态上下文 → memoryDynamic
                  * → 开场白/自述/承诺 → 发送者标签+原话。
                  */
                 const volatileText = volatileTurnText(agent, chat);
@@ -17356,7 +17259,7 @@ export function apply(ctx) {
                     text = `${sentCtx}\n\n${text}`;
                 /** 170：强制委派主轮短提示（仅 forced 时注入，不常驻 system，避免缓存抖动） */
                 if (delegationTurn.forced)
-                    text = `${TASK_TURN_HINT}\n\n${text}`;
+                    text = `${taskTurnHintOf(delegationTurn)}\n\n${text}`;
                 /**
                  * 上次收在哪（第 1 条：对话收尾）。
                  *
@@ -26870,6 +26773,13 @@ export function apply(ctx) {
                         return send(res, 403, { ok: false });
                     return send(res, 200, await reconnectQQ());
                 }),
+                route('/desktop/mcp', async (req, res) => {
+                    if (!desktopMcp || req[PEER]?.principal?.kind !== 'owner' || req.headers?.['x-roost-mcp'] !== '1')
+                        return send(res, 403, { ok: false, message: '请在本机桌面版中管理 MCP 服务。' });
+                    if (req.method !== 'POST') return send(res, 405, { ok: false });
+                    const result = await desktopMcp(await bodyOf(req));
+                    return send(res, result.status, result.body);
+                }),
                 route('/desktop/maintenance', async (req, res) => {
                     if (!desktopReleases || req.headers?.['x-roost-maintenance'] !== '1')
                         return send(res, 403, { ok: false });
@@ -31479,6 +31389,8 @@ export function apply(ctx) {
                             personaTools: personaToolsFor(chat, { count: false }),
                             denyExtra: AWAKE_DENY_TOOLS,
                         });
+                        if (!cut.ok && !cut.nothing)
+                            throw new Error(`自测工具权限检查失败：${cut.reason}`);
                         let reply;
                         try {
                             reply = await turns.run(agent, withVolatileContext(agent, chat, '这是一条自测消息。请用一句话回答：你收到我了吗？'), { source: { kind: 'roost-selftest' } });

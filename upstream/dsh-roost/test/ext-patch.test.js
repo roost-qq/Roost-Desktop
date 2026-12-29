@@ -141,7 +141,7 @@ test('写入前原文保留在内存用于回滚：标记损坏时文件逐字�
 test('BEGIN 前的用户内容没换行时补分隔；合并失败不留半截备份', (t) => {
   const profile = tmpProfile(t);
   const file = join(profile, 'cordis.patch.yml');
-  const original = `- insert:\n    - id: x\n      name: y${BLOCK_BEGIN}\nold\n${BLOCK_END}\n`;
+  const original = `- insert:\n    - id: x\n      name: y${BLOCK_BEGIN}\n- id: foreign\n  name: old\n${BLOCK_END}\n`;
   fs.writeFileSync(file, original, 'utf8');
   const block = renderBlock(['bili'], opts);
   const merged = mergeManaged(original, block);
@@ -379,4 +379,456 @@ test('受管块 223-B5：非占用错误不重试并回滚；回滚自身失败�
   assert.equal(openCalls, 2, '本次 tmp + 回滚原子写各一次 open');
   assert.ok(warns2.some((m) => /回滚失败/.test(m) && /EROFS/.test(m) && /EIO/.test(m)), `应记回滚失败 warn：${warns2.join(' | ')}`);
   assert.equal(fs.existsSync(file2), true, '回滚失败不改动/不误删原文件');
+});
+
+// ---- #229：受管块重绘保留 DSH 设置页追加的条目（llm-pi-ai / agent-default-model）----
+
+const DSH_LLM_PI_AI = [
+  '- id: llm-pi-ai',
+  '  name: "@deepseek-ai/dsh-llm-pi-ai"',
+  '  config:',
+  '    providers:',
+  '      openrouter:',
+  '        baseURL: https://openrouter.ai/api/v1',
+  '        apiKeyEnv: OPENROUTER_API_KEY',
+  '        models:',
+  '          - id: anthropic/claude-sonnet-4',
+  '            name: "Claude Sonnet 4"',
+  '          - id: openai/gpt-5',
+  '            name: "GPT-5"',
+].join('\n');
+
+const DSH_DEFAULT_MODEL = [
+  '- id: agent-default-model',
+  '  name: "@deepseek-ai/dsh-agent-default-model"',
+  '  config:',
+  '    provider: openrouter',
+  '    model: anthropic/claude-sonnet-4',
+].join('\n');
+
+/** 模拟 DSH 设置页写入：两段顶层条目，中间一个空行，末尾带换行（追加在 END 标记之前）。 */
+const DSH_ENTRIES = `${DSH_LLM_PI_AI}\n\n${DSH_DEFAULT_MODEL}\n`;
+
+const countOcc = (text, needle) => text.split(needle).length - 1;
+
+/** 把内容插到 END 标记所在行之前，模拟 DSH 设置页保存时往文件末尾（受管块内）追加。 */
+function injectBeforeEnd(text, snippet) {
+  const j = text.indexOf(BLOCK_END);
+  assert.ok(j >= 0, '测试前置：存在 END 标记');
+  const before = text.slice(0, j);
+  const after = text.slice(j);
+  const sep = before.endsWith('\n') ? '' : '\n';
+  return `${before}${sep}${snippet}${after}`;
+}
+
+/** 基线（修复前）的 mergeManaged 实现，用于「无外来内容逐字节一致」对照。 */
+function legacyMergeManaged(original, block) {
+  if (!original.includes(BLOCK_BEGIN)) {
+    const sep = original.endsWith('\n') || !original ? '' : '\n';
+    return `${original}${sep}\n${block}\n`;
+  }
+  const i = original.indexOf(BLOCK_BEGIN);
+  const j = original.indexOf(BLOCK_END);
+  const head = original.slice(0, i);
+  const sep = head && !head.endsWith('\n') ? '\n' : '';
+  return `${head}${sep}${block}${original.slice(j + BLOCK_END.length)}`;
+}
+
+test('#229 复现：END 前注入 DSH 模型配置后重绘，两段逐字节保留且二次合并幂等', () => {
+  const seeded = mergeManaged('- insert:\n    - id: user-handwritten\n      name: keep-me\n', renderBlock(['bili'], opts));
+  const injected = injectBeforeEnd(seeded, DSH_ENTRIES);
+  const next = mergeManaged(injected, renderBlock(['bili', 'demo'], opts));
+
+  assert.ok(next.includes(DSH_LLM_PI_AI), 'llm-pi-ai 段（含 providers/models/apiKeyEnv）逐字节保留');
+  assert.ok(next.includes(DSH_DEFAULT_MODEL), 'agent-default-model 段逐字节保留');
+  assert.ok(next.includes(DSH_ENTRIES.trim()), '两段之间空行与相对顺序保持');
+  assert.match(next, /- id: mcp-bili/);
+  assert.match(next, /- id: mcp-demo/);
+  assert.ok(next.indexOf('- id: mcp-demo') < next.indexOf('- id: llm-pi-ai'), '外来条目在新受管段之后');
+  assert.ok(next.indexOf('- id: agent-default-model') < next.indexOf(BLOCK_END), '外来条目仍在 BLOCK_END 之前');
+  assert.match(next, /- id: user-handwritten/);
+
+  const again = mergeManaged(next, renderBlock(['bili', 'demo'], opts));
+  assert.equal(again, next, '同一 block 再次合并输出完全一致');
+  assert.equal(countOcc(again, '- id: llm-pi-ai'), 1);
+  assert.equal(countOcc(again, '- id: agent-default-model'), 1);
+});
+
+test('#229 外来条目在本仓段之前 / 之后都保留，块外用户内容不动且相对顺序不变', () => {
+  const foreignA = '# DSH 设置页配置\n- id: first-foreign\n  name: a\n';
+  const foreignB = '- id: second-foreign\n  name: b\n';
+  const outsideBefore = '- insert:\n    - id: outside-before\n';
+  const outsideAfter = '- id: outside-after\n';
+  const original = `${outsideBefore}${BLOCK_BEGIN}\n${foreignA}${renderBlock(['bili'], opts).split('\n').slice(1, -1).join('\n')}\n${foreignB}${BLOCK_END}\n${outsideAfter}`;
+
+  const merged = mergeManaged(original, renderBlock(['demo'], opts));
+  assert.ok(merged.startsWith(`${outsideBefore}${BLOCK_BEGIN}\n`), '块外前部逐字节保留');
+  assert.ok(merged.endsWith(`${BLOCK_END}\n${outsideAfter}`), '块外后部逐字节保留');
+  assert.ok(!merged.includes('mcp-bili'), '旧扩展 mcp-bili 被移除');
+  assert.match(merged, /- id: mcp-demo/);
+  const posDemo = merged.indexOf('- id: mcp-demo');
+  const posA = merged.indexOf('- id: first-foreign');
+  const posB = merged.indexOf('- id: second-foreign');
+  const posEnd = merged.indexOf(BLOCK_END);
+  assert.ok(posDemo > 0 && posDemo < posA && posA < posB && posB < posEnd, '顺序：新受管段 → 外来 A → 外来 B → END');
+  assert.equal(mergeManaged(merged, renderBlock(['demo'], opts)), merged, '幂等');
+});
+
+test('#229 受管块内独立注释行与外来条目内部注释逐字节保留', () => {
+  const comment = '# 用户在设置页之外的备注：不要动下面的缩进和引号';
+  const withComment = injectBeforeEnd(
+    mergeManaged('', renderBlock(['bili'], opts)),
+    `${comment}\n${DSH_LLM_PI_AI.replace("name: \"Claude Sonnet 4\"", "name: 'Claude Sonnet 4' # 注释")}\n`,
+  );
+  const out = mergeManaged(withComment, renderBlock(['bili'], opts));
+  assert.ok(out.includes(comment), '独立注释保留');
+  assert.ok(out.includes("name: 'Claude Sonnet 4' # 注释"), '行尾注释与单引号不重新序列化');
+  assert.equal(mergeManaged(out, renderBlock(['bili'], opts)), out, '幂等且无注释复制');
+  assert.equal(countOcc(out, comment), 1);
+});
+
+test('#229 卸载扩展（ids 变少）与清空（占位注释）时外来条目保留、mcp 子条目无残留', () => {
+  let text = mergeManaged('', renderBlock(['bili', 'demo'], opts));
+  text = injectBeforeEnd(text, DSH_ENTRIES);
+
+  const one = mergeManaged(text, renderBlock(['bili'], opts));
+  assert.match(one, /- id: mcp-bili/);
+  assert.ok(!one.includes('mcp-demo'), '卸载的 mcp-demo 必须消失');
+  assert.ok(one.includes(DSH_LLM_PI_AI) && one.includes(DSH_DEFAULT_MODEL));
+
+  const empty = mergeManaged(one, renderBlock([], opts));
+  assert.ok(empty.includes('# (暂无已装扩展)'), '空清单渲染占位注释');
+  assert.equal(/- id: mcp-/.test(empty), false, '清空后不得残留任何 mcp-* 条目');
+  assert.ok(empty.includes(DSH_LLM_PI_AI) && empty.includes(DSH_DEFAULT_MODEL));
+
+  const emptyAgain = mergeManaged(empty, renderBlock([], opts));
+  assert.equal(emptyAgain, empty, '占位注释 + 外来内容重复合并幂等');
+});
+
+test('#229 无外来内容的旧格式输出与旧 mergeManaged 逐字节一致', () => {
+  const b1 = renderBlock(['bili'], opts);
+  const b2 = renderBlock(['bili', 'demo'], opts);
+  const b0 = renderBlock([], opts);
+  const oldBlockOnly = b1.slice(BLOCK_BEGIN.length + 1, -BLOCK_END.length - 1);
+  const cases = [
+    ['', b1],
+    ['# 头注释\n', b1],
+    ['- insert:\n    - id: user\n      name: x\n', b0],
+    [`${BLOCK_BEGIN}\n${oldBlockOnly}\n${BLOCK_END}\n`, b2],
+    [`${BLOCK_BEGIN}\n# (暂无已装扩展)\n${BLOCK_END}`, b1],
+    [`# 前\n${BLOCK_BEGIN}\n${b0.split('\n').slice(1, -1).join('\n')}\n${BLOCK_END}\n# 后\n`, b1],
+  ];
+  for (const [orig, blk] of cases) {
+    assert.equal(mergeManaged(orig, blk), legacyMergeManaged(orig, blk), `与旧实现一致：${JSON.stringify(orig.slice(0, 30))}`);
+  }
+});
+
+test('#229 无标记文件先追加受管块、DSH 再往块内追加、后续重绘两者皆在且不重复', () => {
+  const base = `- insert:\n    - id: user-top\n      name: x\n\n${DSH_LLM_PI_AI}\n`;
+  const first = mergeManaged(base, renderBlock(['bili'], opts));
+  assert.ok(first.startsWith(base), '无标记时原文件内容逐字节在前');
+  assert.ok(first.indexOf(DSH_LLM_PI_AI) < first.indexOf(BLOCK_BEGIN), '原有 llm-pi-ai 留在受管块外');
+
+  const injected = injectBeforeEnd(first, DSH_DEFAULT_MODEL);
+  const next = mergeManaged(injected, renderBlock(['bili', 'demo'], opts));
+  assert.ok(next.includes(DSH_LLM_PI_AI), '块外原有 llm-pi-ai 仍在');
+  assert.ok(next.includes(DSH_DEFAULT_MODEL), '块内后追加的 agent-default-model 保留');
+  assert.equal(countOcc(next, '- id: llm-pi-ai'), 1, '块外 llm-pi-ai 不重复');
+  assert.equal(countOcc(next, '- id: agent-default-model'), 1, '块内 agent-default-model 只有一份');
+  assert.ok(next.indexOf(DSH_DEFAULT_MODEL) > next.indexOf(BLOCK_BEGIN) && next.indexOf(DSH_DEFAULT_MODEL) < next.indexOf(BLOCK_END));
+  assert.equal(mergeManaged(next, renderBlock(['bili', 'demo'], opts)), next);
+});
+
+test('#229 标记异常（含外来条目时）仍拒绝合并且 apply:true 文件逐字节不变、不落备份', (t) => {
+  const block = renderBlock(['bili'], opts);
+  const brokenSamples = [
+    `${BLOCK_BEGIN}\n${DSH_DEFAULT_MODEL}\n`,
+    `${BLOCK_END}\n${DSH_DEFAULT_MODEL}\n${BLOCK_BEGIN}\n`,
+    `${BLOCK_BEGIN}\n${DSH_DEFAULT_MODEL}\n${BLOCK_END}\n${BLOCK_END}\n`,
+    `${BLOCK_BEGIN}\nold\n${BLOCK_END}\n${BLOCK_BEGIN}\n${DSH_LLM_PI_AI}\n${BLOCK_END}\n`,
+  ];
+  for (const s of brokenSamples) assert.throws(() => mergeManaged(s, block), /不成对|重复|顺序颠倒/);
+
+  const profile = tmpProfile(t);
+  const file = join(profile, 'cordis.patch.yml');
+  fs.writeFileSync(file, brokenSamples[0], 'utf8');
+  const p = createExtPatch({ profileDir: profile, dir: opts.dir, apiUrl: opts.apiUrl, roostDir: opts.roostDir });
+  assert.throws(() => p.render(['bili'], { apply: true }), /不成对/);
+  assert.equal(fs.readFileSync(file, 'utf8'), brokenSamples[0], '文件逐字节未被改动');
+  assert.equal(fs.readdirSync(profile).filter((n) => n.includes('roost-bak')).length, 0, '拒绝合并不留备份');
+});
+
+test('#229 createExtPatch apply:true 全链路：模拟设置页写盘后重绘保留、写后校验通过、幂等不再写盘', (t) => {
+  const profile = tmpProfile(t);
+  const file = join(profile, 'cordis.patch.yml');
+  fs.writeFileSync(file, '- insert:\n    - id: user-top\n      name: keep\n', 'utf8');
+  const p = createExtPatch({ profileDir: profile, dir: opts.dir, apiUrl: opts.apiUrl, roostDir: opts.roostDir });
+
+  const first = p.render(['bili'], { apply: true });
+  assert.equal(first.written, true);
+
+  // 模拟 DSH「设置 → 模型」保存：往文件末尾（落在受管块 END 之前）追加
+  fs.writeFileSync(file, injectBeforeEnd(first.text, DSH_ENTRIES), 'utf8');
+  const second = p.render(['bili', 'demo'], { apply: true });
+  assert.equal(second.written, true);
+  assert.equal(second.changed, true);
+  assert.equal(fs.readFileSync(file, 'utf8'), second.text);
+  assert.ok(second.text.includes(DSH_LLM_PI_AI) && second.text.includes(DSH_DEFAULT_MODEL));
+  assert.match(second.text, /- id: mcp-demo/);
+
+  const backupsAfterSecond = fs.readdirSync(profile).filter((n) => n.includes('roost-bak'));
+  const third = p.render(['bili', 'demo'], { apply: true });
+  assert.equal(third.changed, false);
+  assert.equal(third.written, false);
+  assert.equal(fs.readFileSync(file, 'utf8'), second.text, '第三次重绘内容不变');
+  assert.deepEqual(fs.readdirSync(profile).filter((n) => n.includes('roost-bak')), backupsAfterSecond, '未变化不产生新备份');
+});
+
+test('#229 外来条目含内部空行/多层嵌套数组/多模型时保留内部字节，不因空行截断或重排', () => {
+  const complexForeign = [
+    '- id: llm-pi-ai',
+    '  name: "@deepseek-ai/dsh-llm-pi-ai"',
+    '  config:',
+    '    providers:',
+    '      openrouter:',
+    '        apiKeyEnv: OPENROUTER_API_KEY',
+    '        models:',
+    '          - id: model-a',
+    '            contextWindow: 200000',
+    '',
+    '          - id: model-b',
+    '            reasoning: true',
+    '            cost:',
+    '              input: 3',
+    '              output: 15',
+  ].join('\n');
+  let text = mergeManaged('', renderBlock(['bili'], opts));
+  text = injectBeforeEnd(text, `${complexForeign}\n\n# 独立尾注释\n`);
+  const out1 = mergeManaged(text, renderBlock(['demo'], opts));
+  assert.ok(out1.includes(complexForeign), '含内部空行的多行块整体逐字节保留');
+  assert.ok(out1.includes('# 独立尾注释'), '其后独立注释保留');
+  assert.ok(!out1.includes('mcp-bili'), '旧 mcp-bili 被替换');
+  const out2 = mergeManaged(out1, renderBlock(['demo'], opts));
+  assert.equal(out2, out1, '幂等且不产生多余空行');
+});
+
+test('#229 扩展清单反复增减 3 轮后外来条目始终各一份、无空行累积', () => {
+  let text = mergeManaged('- id: top-level\n  name: top\n', renderBlock(['bili'], opts));
+  text = injectBeforeEnd(text, DSH_ENTRIES);
+  const rounds = [['bili'], ['bili', 'demo', 'weather'], [], ['demo'], [] , ['bili']];
+  for (const ids of rounds) {
+    for (let k = 0; k < 3; k++) text = mergeManaged(text, renderBlock(ids, opts));
+  }
+  assert.equal(countOcc(text, DSH_LLM_PI_AI), 1);
+  assert.equal(countOcc(text, DSH_DEFAULT_MODEL), 1);
+  assert.equal(countOcc(text, BLOCK_BEGIN), 1);
+  assert.equal(countOcc(text, BLOCK_END), 1);
+  assert.ok(!text.includes('\n\n\n'), '不产生连续三个换行（多余空行累积）');
+  assert.equal(mergeManaged(text, renderBlock(['bili'], opts)), text);
+});
+
+test('#229 BEGIN 前无换行且块内有外来内容：补分隔换行，外来内容不泄到标记外', () => {
+  const original = `- insert:\n    - id: x\n      name: y${BLOCK_BEGIN}\n${DSH_DEFAULT_MODEL}\n${BLOCK_END}\n`;
+  const merged = mergeManaged(original, renderBlock(['bili'], opts));
+  assert.equal(/name: y# >>>/.test(merged), false);
+  assert.match(merged, /name: y\n# >>>/);
+  assert.ok(merged.indexOf(DSH_DEFAULT_MODEL) > merged.indexOf(BLOCK_BEGIN));
+  assert.ok(merged.indexOf(DSH_DEFAULT_MODEL) < merged.indexOf(BLOCK_END));
+});
+
+// ---- 023：外来 YAML 合并安全（独立 insert 组 / 用户 mcp-* / 空行注释 / 保守拒绝）----
+
+const blockSlice = (text) => text.slice(text.indexOf(BLOCK_BEGIN), text.indexOf(BLOCK_END) + BLOCK_END.length);
+
+test('023 外来独立 - insert: 组保留父行；空 roost 块合法且幂等；有扩展时两组独立', () => {
+  const foreignGroup = [
+    '- insert:',
+    '    - id: user-local-plugin',
+    "      name: '@user/local-plugin'",
+    '      config:',
+    '        foo: bar',
+  ].join('\n');
+  const foreignBlock = `${BLOCK_BEGIN}\n${foreignGroup}\n${BLOCK_END}\n`;
+  const mergedEmpty = mergeManaged(foreignBlock, renderBlock([], opts));
+  assert.ok(mergedEmpty.includes('# (暂无已装扩展)'));
+  assert.ok(mergedEmpty.includes(foreignGroup), '独立 insert 组连父行逐字节保留');
+  assert.equal(assertManagedShape(blockSlice(mergedEmpty)).ok, true, '合并后块结构合法');
+  assert.equal(mergeManaged(mergedEmpty, renderBlock([], opts)), mergedEmpty, '空 roost 块幂等');
+
+  const mergedWith = mergeManaged(foreignBlock, renderBlock(['bili'], opts));
+  assert.equal(countOcc(mergedWith, '- insert:'), 2, 'roost 组与外来组各自独立，不拆父合并');
+  assert.ok(mergedWith.includes(foreignGroup));
+  assert.ok(mergedWith.includes('- id: mcp-bili'));
+  assert.equal(assertManagedShape(blockSlice(mergedWith)).ok, true);
+  assert.equal(mergeManaged(mergedWith, renderBlock(['bili'], opts)), mergedWith, '幂等');
+});
+
+test('023 用户自建 mcp-* 条目保留，roost 固定模板生成的条目照常移除', () => {
+  const custom = [
+    '- insert:',
+    '    - id: mcp-my-custom-server',
+    "      name: 'my-own-server'",
+    '      config:',
+    '        url: http://127.0.0.1:9999/sse',
+  ].join('\n');
+  const roostInner = renderBlock(['bili'], opts).split('\n').slice(1, -1).join('\n');
+  const orig = `${BLOCK_BEGIN}\n${roostInner}\n${custom}\n${BLOCK_END}\n`;
+  const merged = mergeManaged(orig, renderBlock(['bili'], opts));
+  assert.ok(merged.includes('mcp-my-custom-server') && merged.includes('9999'), '用户自建 mcp-* 不被删');
+  assert.equal(countOcc(merged, '- id: mcp-bili'), 1, '旧 roost 条目被替换成一份');
+  assert.equal(countOcc(merged, '- insert:'), 2);
+  assert.equal(mergeManaged(merged, renderBlock(['bili'], opts)), merged, '幂等');
+});
+
+test('023 含空行/注释的外来条目原样保留，合并后结构合法', () => {
+  const withBlank = `${BLOCK_BEGIN}\n- insert:\n    - id: mcp-old\n      name: 'pkg'\n\n      config:\n        timeout: 30\n${BLOCK_END}\n`;
+  const merged = mergeManaged(withBlank, renderBlock([], opts));
+  assert.ok(merged.includes("name: 'pkg'\n\n      config:\n        timeout: 30"), '含空行条目逐字节保留');
+  assert.equal(assertManagedShape(blockSlice(merged)).ok, true, '不再残留悬空缩进');
+  assert.equal(mergeManaged(merged, renderBlock([], opts)), merged, '幂等');
+});
+
+test('023 块内 --- 多文档 / 锚点 / 异常缩进：拒绝改文件、原文件逐字节不变、不落备份', (t) => {
+  const block = renderBlock(['bili'], opts);
+  const badSamples = [
+    `${BLOCK_BEGIN}\n---\n- id: other\n${BLOCK_END}\n`,
+    `${BLOCK_BEGIN}\n- id: llm\n  name: &anchor x\n${BLOCK_END}\n`,
+    `${BLOCK_BEGIN}\n    - id: dangling\n${BLOCK_END}\n`,
+  ];
+  for (const s of badSamples) assert.throws(() => mergeManaged(s, block), /拒绝改文件|无法判定|多文档|锚点/);
+
+  const profile = tmpProfile(t);
+  const file = join(profile, 'cordis.patch.yml');
+  const original = badSamples[0];
+  fs.writeFileSync(file, original, 'utf8');
+  const p = createExtPatch({ profileDir: profile, dir: opts.dir, apiUrl: opts.apiUrl, roostDir: opts.roostDir });
+  assert.throws(() => p.render(['bili'], { apply: true }), /拒绝改文件|无法判定|多文档/);
+  assert.equal(fs.readFileSync(file, 'utf8'), original, '文件逐字节未动');
+  assert.equal(fs.readdirSync(profile).filter((n) => n.includes('roost-bak')).length, 0, '拒绝不落备份');
+});
+
+test('023 assertManagedShape 能拒绝悬空缩进/父级缺失的损坏样例', () => {
+  const danglingSeq = `${BLOCK_BEGIN}\n# (暂无已装扩展)\n    - id: user-local-plugin\n      name: '@user/local-plugin'\n${BLOCK_END}\n`;
+  const danglingMap = `${BLOCK_BEGIN}\n# (暂无已装扩展)\n      config:\n        timeout: 30\n${BLOCK_END}\n`;
+  const okBlock = `${BLOCK_BEGIN}\n# (暂无已装扩展)\n${BLOCK_END}\n`;
+  assert.equal(assertManagedShape(okBlock).ok, true);
+  for (const bad of [danglingSeq, danglingMap]) {
+    const res = assertManagedShape(bad);
+    assert.equal(res.ok, false, `应拒绝损坏样例：${bad}`);
+    assert.ok(res.problems.length > 0);
+  }
+});
+
+// ---- 037：CRLF 配置兼容 + 重复 ID 校验/去重 ----
+
+const toCrlf = (s) => s.replace(/\n/g, '\r\n');
+
+test('037 CRLF 配置：重复安装不重复、外来条目保留、卸载无残留且输出统一 LF', (t) => {
+  const profile = tmpProfile(t);
+  const file = join(profile, 'cordis.patch.yml');
+  const userTop = '- insert:\n    - id: user-top\n      name: keep-me\n';
+  const foreignGroup = '- insert:\n    - id: mcp-custom\n      name: my-own\n      config:\n        url: http://127.0.0.1:9999/sse\n';
+  let text = mergeManaged('', renderBlock(['bili', 'demo'], opts));
+  text = injectBeforeEnd(text, `${DSH_ENTRIES}${foreignGroup}\n# 独立注释\n`);
+  fs.writeFileSync(file, toCrlf(userTop + text), 'utf8');
+
+  const p = createExtPatch({ profileDir: profile, dir: opts.dir, apiUrl: opts.apiUrl, roostDir: opts.roostDir });
+  const first = p.render(['bili', 'demo'], { apply: true });
+  assert.equal(first.written, true);
+  const out = fs.readFileSync(file, 'utf8');
+  assert.equal(out.includes('\r'), false, '写回统一 LF，不残留 CR');
+  assert.equal(countOcc(out, '- id: mcp-bili'), 1, '重复安装不产生重复 mcp-bili');
+  assert.equal(countOcc(out, '- id: mcp-demo'), 1);
+  assert.ok(out.includes('- id: mcp-custom'), '用户自建 mcp-* 条目保留');
+  assert.ok(out.includes(DSH_LLM_PI_AI) && out.includes(DSH_DEFAULT_MODEL), 'DSH 外来条目逐字节保留');
+  assert.ok(out.includes('# 独立注释'));
+
+  const again = p.render(['bili', 'demo'], { apply: true });
+  assert.equal(again.changed, false, '规范化后再次渲染幂等');
+  assert.equal(again.written, false);
+
+  const removed = p.render(['bili'], { apply: true });
+  assert.equal(removed.written, true);
+  const after = fs.readFileSync(file, 'utf8');
+  assert.equal(countOcc(after, '- id: mcp-demo'), 0, '卸载后 mcp-demo 无残留');
+  assert.equal(countOcc(after, '- id: mcp-bili'), 1);
+  assert.ok(after.includes('- id: mcp-custom') && after.includes(DSH_DEFAULT_MODEL), '卸载后外来条目仍在');
+  assert.equal(after.includes('\r'), false);
+});
+
+test('037 CRLF 输入下旧受管条目全部被识别并移除，清空后只剩外来内容与占位', () => {
+  let text = mergeManaged('', renderBlock(['bili', 'demo'], opts));
+  text = injectBeforeEnd(text, DSH_ENTRIES);
+  const crlf = toCrlf(text);
+  const emptied = mergeManaged(crlf, renderBlock([], opts));
+  assert.equal(/- id: mcp-/.test(emptied), false, 'CRLF 旧条目全部移除，不得残留');
+  assert.ok(emptied.includes('# (暂无已装扩展)'));
+  assert.ok(emptied.includes(DSH_LLM_PI_AI) && emptied.includes(DSH_DEFAULT_MODEL));
+  assert.equal(emptied.includes('\r'), false);
+  assert.equal(mergeManaged(emptied, renderBlock([], opts)), emptied, '幂等');
+});
+
+test('037 重复受管条目：assertManagedShape 报重复，重绘去重为单份', () => {
+  const entryLines = renderBlock(['bili'], opts).split('\n').slice(2, -1).join('\n');
+  const dupBlock = `${BLOCK_BEGIN}\n- insert:\n${entryLines}\n${entryLines}\n${BLOCK_END}\n`;
+  const shape = assertManagedShape(dupBlock);
+  assert.equal(shape.ok, false, '重复 id 必须校验失败');
+  assert.ok(shape.problems.some((s) => s.includes('重复') && s.includes('mcp-bili')), shape.problems.join('；'));
+  assert.deepEqual(shape.ids, ['bili'], 'ids 去重');
+
+  const merged = mergeManaged(dupBlock, renderBlock(['bili'], opts));
+  assert.equal(countOcc(merged, '- id: mcp-bili'), 1, '重绘后重复条目被清掉');
+  assert.equal(mergeManaged(merged, renderBlock(['bili'], opts)), merged, '幂等');
+  assert.equal(assertManagedShape(merged).ok, true);
+});
+
+test('037 传入重复 id：renderBlock/render 去重，不静默写出重复条目', (t) => {
+  const block = renderBlock(['bili', 'bili', 'demo', 'bili'], opts);
+  assert.equal(countOcc(block, '- id: mcp-bili'), 1);
+  assert.deepEqual(assertManagedShape(block).ids, ['bili', 'demo']);
+
+  const profile = tmpProfile(t);
+  const p = createExtPatch({ profileDir: profile, dir: opts.dir, apiUrl: opts.apiUrl, roostDir: opts.roostDir });
+  const r = p.render(['bili', 'bili'], { apply: true });
+  assert.deepEqual(r.ids, ['bili']);
+  assert.equal(countOcc(fs.readFileSync(p.file, 'utf8'), '- id: mcp-bili'), 1);
+  assert.equal(assertManagedShape(toCrlf(renderBlock(['bili'], opts))).ok, true, 'CRLF 块结构校验同样通过');
+});
+
+test('自建 MCP 客户端和扩展同名时拒绝重写，保留原文且不留备份', t => {
+  const profileDir = tmpProfile(t);
+  const p = createExtPatch({ ...opts, profileDir });
+  const custom = "- insert:\n    - id: 'mcp-clock' # 手动注册\n      name: '@deepseek-ai/dsh-mcp-client'\n";
+  const reordered = "- insert:\n    - name: '@deepseek-ai/dsh-mcp-client'\n      id: mcp-clock\n";
+  const edited = renderBlock(['clock'], opts).replace('transport: stdio', 'transport: stdio\n        timeout: 42');
+  for (const content of [custom, reordered, injectBeforeEnd(renderBlock(['demo'], opts), custom), edited]) {
+    fs.writeFileSync(p.file, content);
+    assert.throws(() => p.render(['clock'], { apply: true }), /重复.*mcp-clock/);
+    assert.equal(fs.readFileSync(p.file, 'utf8'), content);
+    assert.deepEqual(fs.readdirSync(profileDir), ['cordis.patch.yml']);
+  }
+  const model = '- id: custom-provider\n  config:\n    models:\n      - id: mcp-clock\n';
+  assert.ok(mergeManaged(model, renderBlock(['clock'], opts)).startsWith(model));
+});
+
+test('扩展不能占用 mcp-manager.config.servers 的同名服务，嵌套值和其他配置不占名', t => {
+  const profileDir = tmpProfile(t);
+  const patch = createExtPatch({ ...opts, profileDir });
+  const manager = [
+    '- id: mcp-manager', '  config:', '    servers:', '      other:',
+    '        transport: stdio', '        env:', '          clock: keep',
+    '      "clock": # 已停用仍占用名称', '        enabled: false', '        transport: stdio',
+    '        command: local.exe', '',
+  ].join('\n');
+  const inserted = "- insert:\n    - config:\n        servers:\n          'clock': {}\n      id: 'mcp-manager'\n";
+  for (const content of [manager, inserted, toCrlf(injectBeforeEnd(renderBlock(['demo'], opts), manager))]) {
+    fs.writeFileSync(patch.file, content);
+    assert.throws(() => patch.render(['demo', 'clock'], { apply: true }), /MCP 服务重名.*clock/);
+    assert.equal(fs.readFileSync(patch.file, 'utf8'), content);
+    assert.deepEqual(fs.readdirSync(profileDir), ['cordis.patch.yml']);
+  }
+  const keep = manager.replace('"clock":', 'another:') + '- id: models\n  config:\n    servers:\n      clock: {}\n';
+  const merged = mergeManaged(injectBeforeEnd(renderBlock(['demo'], opts), keep), renderBlock(['clock'], opts));
+  assert.ok(merged.includes(keep));
+  assert.equal(mergeManaged(merged, renderBlock(['clock'], opts)), merged);
 });

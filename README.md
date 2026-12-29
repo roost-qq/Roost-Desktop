@@ -2,6 +2,14 @@
 
 Roost Desktop 是 Windows x64 桌面整合版。可以在一个窗口里接入模型和 QQ 机器人，管理工作区、会话、人格、记忆、权限和插件。
 
+## 0.4.0-beta.10 · 设置搜索与 MCP 服务
+
+- 打开「设置」即可在最上方搜索功能。向下滚动后，按 **Ctrl+K** 回到搜索框，按 **Esc** 清空关键词。点击「全部功能入口」可按分类查看。
+
+- 打开 **插件管理 → MCP 服务**，或在设置中搜索 `MCP`。可以添加本机程序和远程服务，测试连接、查看工具、启停或重新连接。QQ 离线也能配置。
+- QQ 主会话按现有权限调用 MCP 工具。旧版默认开启的「强制委派」会在升级时关闭。希望继续限制主会话的用户，可在「群聊策略 → 后台任务」重新开启。
+- 扩展安装会保留桌面版配置的 MCP 服务和模型设置。凭据由本机凭据服务单独保存。操作示例和升级注意事项见[接入 MCP 服务](docs/MCP服务.md)。
+
 ## 0.4.0-beta.8 · 收信状态、诊断与退出改进
 
 - 工作台按实际订阅的机器人显示收信状态、账号尾号和服务端口。断线时可以看下次重试时间。手动停止或手机接管后，电脑仍会等你主动接回。
@@ -25,7 +33,7 @@ Roost Desktop 是 Windows x64 桌面整合版。可以在一个窗口里接入�
 - 修复模型请求重试耗尽后，排队的下一条输入可能一直等待的问题。
 - Windows 构建优先选择带 C++ 工具的正式版 Visual Studio。没有匹配的正式版时，再查找 Preview 或 Insiders。
 
-**从 0.3 或更早版本升级**时，即使旧面板显示「内核已是最新」，仍需[下载完整 Windows 安装包](https://github.com/roost-qq/Roost-Desktop/releases/download/v0.4.0-beta.8/roost-desktop-0.4.0-beta.8-win-x64-unsigned.exe)。请先备份重要数据，再沿用原安装位置。无需删除用户目录或单独安装 `dsh-roost`。旧版的独立内核通道已停止更新。
+**从 0.3 或更早版本升级**时，即使旧面板显示「内核已是最新」，仍需[下载完整 Windows 安装包](https://github.com/roost-qq/Roost-Desktop/releases/download/v0.4.0-beta.10/roost-desktop-0.4.0-beta.10-win-x64-unsigned.exe)。请先备份重要数据，再沿用原安装位置。无需删除用户目录或单独安装 `dsh-roost`。旧版的独立内核通道已停止更新。
 
 ## 0.4.0-beta.4 · 整版更新
 
@@ -42,7 +50,7 @@ Roost Desktop 是 Windows x64 桌面整合版。可以在一个窗口里接入�
 
 ## 下载与安装
 
-[下载 Windows x64 完整安装包](https://github.com/roost-qq/Roost-Desktop/releases/download/v0.4.0-beta.8/roost-desktop-0.4.0-beta.8-win-x64-unsigned.exe) · [发布说明](https://github.com/roost-qq/Roost-Desktop/releases/tag/v0.4.0-beta.8) · [SHA-256 校验值](https://github.com/roost-qq/Roost-Desktop/releases/download/v0.4.0-beta.8/SHA256SUMS.txt)
+[下载 Windows x64 完整安装包](https://github.com/roost-qq/Roost-Desktop/releases/download/v0.4.0-beta.10/roost-desktop-0.4.0-beta.10-win-x64-unsigned.exe) · [发布说明](https://github.com/roost-qq/Roost-Desktop/releases/tag/v0.4.0-beta.10) · [SHA-256 校验值](https://github.com/roost-qq/Roost-Desktop/releases/download/v0.4.0-beta.10/SHA256SUMS.txt)
 
 测试版未签名，请核对来源和 SHA-256。
 

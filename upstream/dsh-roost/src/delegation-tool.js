@@ -25,9 +25,13 @@ export const ALWAYS_DENY_MAIN = Object.freeze([
     'autotelic_run_python', 'autotelic_write_module',
     ...RAW_SUBAGENT_DENY,
 ]);
-export const TASK_TURN_HINT = '【后台任务】遇到脚本、本机文件编辑、命令执行或其他耗时多步任务：先用一句普通回复告诉用户已安排，'
-    + '再调用 roost_task start 派活，只传必要目标、材料与验收标准；接单成功或失败都结束本轮，不轮询、不重派、不换工具试探；'
-    + '闲聊和能直接回答的问题不要派活。宿主不支持时会自动退回直接处理。';
+const TASK_INSTRUCTION = '需要后台执行时，先给用户一句回执，再用 roost_task start 传入目标、必要材料和验收标准。接单后结束本轮，不轮询、不重复派发。闲聊和能直接回答的问题不派发。';
+export const TASK_TURN_HINT = '【强制委派】本轮主会话不可使用本机、联网或 MCP 工具。' + TASK_INSTRUCTION;
+export function taskTurnHintOf(turn) {
+    return turn?.keepReadOnly === true
+        ? '【强制委派】本轮仅保留已获授权的只读探索能力，不可写入、运行命令、联网或调用 MCP。' + TASK_INSTRUCTION
+        : TASK_TURN_HINT;
+}
 export const TASK_TOOL_OUTPUT = {
     schema: { type: 'object', additionalProperties: true },
     render: (_args, value) => [{
