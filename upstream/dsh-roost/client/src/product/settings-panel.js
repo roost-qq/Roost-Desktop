@@ -1,4 +1,5 @@
 import { createUi } from './ui.js'
+import { createBackgroundPanel } from './background-panel.js'
 import { createMemorySyncPanel } from './memory-sync-panel.js'
 import { createMaintenancePanel } from './maintenance-panel.js'
 import {
@@ -73,7 +74,7 @@ const LEGACY_ENTRY_LABELS = Object.freeze({
   backup: '备份',
   about: '关于',
   connect: '接入',
-  'bot-self': '自身设置',
+  'bot-self': 'QQ 接口调试',
   setup: '接入向导',
   chats: '会话',
   sim: '模拟测试',
@@ -103,6 +104,7 @@ export function createSettingsPanel(React, uiDeps = {}) {
   const ui = uiDeps.Page ? uiDeps : createUi(React)
   const MemorySyncPanel = createMemorySyncPanel(React, ui)
   const Maintenance = createMaintenancePanel(React, ui)
+  const BackgroundPanel = createBackgroundPanel(React, ui)
   const {
     Page,
     Section,
@@ -215,7 +217,8 @@ export function createSettingsPanel(React, uiDeps = {}) {
     const groups = Object.entries(targets).reduce((result, [id, target]) => {
       const section = target.section || 'settings'
       const entry = { id, ...target }
-      const label = [SECTION_LABELS[section], PAGE_LABELS[entry.page], legacyEntryLabel(entry), id].join(' ').toLowerCase()
+      const keywords = id === 'personalize' ? '桌面背景 背景图 主题 壁纸库 动态 视频 wallpaper engine 轮播 预设 配色 玻璃 字体 字号 模糊 视差' : ''
+      const label = [SECTION_LABELS[section], PAGE_LABELS[entry.page], legacyEntryLabel(entry), id, keywords].join(' ').toLowerCase()
       if (!terms.every(term => label.includes(term))) return result
       count++
       if (!result[section]) result[section] = []
@@ -365,15 +368,7 @@ export function createSettingsPanel(React, uiDeps = {}) {
       title: '设置',
       icon: 'settings',
       description: '管理外观、消息审核、扩展和本地数据。',
-      actions: h(React.Fragment, null,
-        h(Button, { icon: 'models', busy: opening, onClick: openModelSettings }, '模型设置'),
-        h(Button, {
-          onClick: () => navigate?.({
-            section: 'connections',
-            page: 'management',
-            tab: 'bot-self',
-          }),
-        }, '高级机器人管理')),
+      actions: h(Button, { icon: 'models', busy: opening, onClick: openModelSettings }, '模型设置'),
     },
       h(LegacyCapabilityIndex, { navigate: target => target.page === 'appearance'
         ? revealAppearance() : navigate?.(target) }),
@@ -391,8 +386,13 @@ export function createSettingsPanel(React, uiDeps = {}) {
         h('div', { className: 'rpp-row-between' },
           h('h3', null, PAGE_LABELS.appearance),
           h(Button, { variant: 'quiet', onClick: collapseAppearance }, '收起')),
+        services?.desktopTheme && h(BackgroundPanel, { theme: services.desktopTheme }),
         typeof legacy?.LegacyPage === 'function'
-          ? h(legacy.LegacyPage, { tab: 'personalize', embedded: true, navigate })
+          ? services?.desktopTheme
+            ? h('details', { className: 'rpp-bg-more rpp-surface' },
+              h('summary', null, '更多设置 · 旧版面板与菜单'),
+              h(legacy.LegacyPage, { tab: 'personalize', embedded: true, navigate }))
+            : h(legacy.LegacyPage, { tab: 'personalize', embedded: true, navigate })
           : h(Notice, { tone: 'warn', title: '外观设置暂时无法加载' }, '请重新打开设置。')),
       h('div', { className: 'rpp-settings-quick' },
         h(MemorySyncPanel, { api: services?.api }),

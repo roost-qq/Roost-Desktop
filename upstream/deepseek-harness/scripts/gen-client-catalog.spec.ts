@@ -49,6 +49,31 @@ const OWNER_TYPES = new Map<string, TypeDeclaration>([
 ])
 
 describe('client slot contract validation', () => {
+  it('keeps constant cell identities and ignores mutable, shadowed and computed values', () => {
+    const source = `
+      export const SECTION = 'models'
+      const key = 'tool'
+      slots.register({ name: 'settings.section', id: SECTION }, Models)
+      slots.register({ name: 'tool.view', key }, Tool)
+      function register(SECTION) {
+        slots.register({ name: 'settings.section', id: SECTION }, Dynamic)
+      }
+      let mutable = 'old'
+      const computed = chooseKey()
+      slots.register({ name: 'tool.view', id: mutable, key: computed }, Dynamic)
+      slots.register({ name: SECTION, id: 'unknown' }, Unknown)`
+    const registrations = slotRegistrations({
+      rel: 'fixture.ts', package: 'demo',
+      sf: ts.createSourceFile(resolve('fixture.ts'), source, ts.ScriptTarget.Latest, true),
+    })
+    expect(registrations.map(({ id, entryKey }) => [id, entryKey])).toEqual([
+      ['models', undefined],
+      [undefined, 'tool'],
+      [undefined, undefined],
+      [undefined, undefined],
+    ])
+  })
+
   it('resolves shorthand child tables in the scope of each registration', () => {
     const source = `
       const children = { 'outer.action': {} }

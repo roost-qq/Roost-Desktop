@@ -230,8 +230,8 @@ test('candidate verifier maps the rebuilt client and key business sources', () =
     },
     {
       version: 2,
-      packagedSourceCount: 60,
-      clientSourceFileCount: 35,
+      packagedSourceCount: 64,
+      clientSourceFileCount: 39,
     },
   )
   assert.deepEqual(
@@ -241,6 +241,9 @@ test('candidate verifier maps the rebuilt client and key business sources', () =
     },
     { version: 2, includesContentPanels: true },
   )
+  for (const name of ['desktop-theme.js', 'background-panel.js', 'background-style.js', 'theme-presets.js']) {
+    assert.ok(discovered.some(file => file.asar === 'dsh/node_modules/dsh-roost/client/src/product/' + name))
+  }
   assert.ok(packagedSourceFiles(projectRoot).some(file =>
     file.asar === 'dsh/node_modules/dsh-roost/client/src/product/memory-sync-panel.js'))
   assert.ok(packagedSourceFiles(projectRoot).some(file =>

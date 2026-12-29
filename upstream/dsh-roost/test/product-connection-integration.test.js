@@ -106,6 +106,9 @@ test('owner binding distinguishes offline, unknown service state and unsupported
   assert.equal(ownerBindingCapability({ running: true, ownersApi: false }).kind, 'unsupported')
   assert.equal(ownerBindingCapability({ running: true, ownersApi: true }).kind, 'available')
   assert.equal(ownerBindingCapability({ running: false, ownersApi: false }).canManage, true)
-  assert.equal(ownerBindingCapability({ running: true, ownersApi: false }).canManage, true)
+  assert.equal(ownerBindingCapability({ running: true, ownersApi: false }).canManage, false)
+  for (const setup of [{}, { running: true }, { running: true, ownersApi: false }]) {
+    assert.doesNotMatch(ownerBindingCapability(setup).message, /高级机器人管理/)
+  }
 })
 

@@ -135,7 +135,7 @@ describe('integrated Roost Desktop package', () => {
 
   afterEach(() => { vi.unstubAllEnvs() })
 
-  it.each(['undeclared', 'file', 'link', 'incomplete', 'unmanaged'])('selects the Host and Client together (%s)', async kind => {
+  it.each(['undeclared', 'file', 'link', 'incomplete', 'unmanaged'])('selects the Host and Client together (%s)', async (kind) => {
     const managed = kind !== 'unmanaged'
     vi.stubEnv('ROOST_DESKTOP_MANAGED', managed ? '1' : undefined)
     const w = world()

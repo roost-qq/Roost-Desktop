@@ -58,7 +58,7 @@ export const PRODUCT_PANEL_ITEM_BY_SECTION = new Map(PRODUCT_PANEL_ITEMS.map((it
 export const PRODUCT_PAGES = Object.freeze({
   home: Object.freeze(['dashboard', 'wizard']),
   sessions: Object.freeze(['conversation']),
-  connections: Object.freeze(['overview', 'registration', 'pairing', 'management']),
+  connections: Object.freeze(['overview', 'registration', 'pairing']),
   models: Object.freeze(['selection']),
   plugins: Object.freeze(['management', 'mcp']),
   'persona-memory': Object.freeze(['persona', 'memory']),
@@ -134,7 +134,7 @@ export const PRODUCT_LEGACY_TAB_MAP = Object.freeze({
   about: legacyTabRoute('settings', 'about', 'about'),
 
   connect: legacyTabRoute('connections', 'overview', 'connect'),
-  'bot-self': legacyTabRoute('connections', 'management', 'bot-self'),
+  'bot-self': legacyTabRoute('settings', 'advanced', 'bot-self'),
   setup: legacyTabRoute('home', 'wizard', 'setup'),
 
   chats: legacyTabRoute('sessions', 'conversation', 'chats'),
@@ -186,6 +186,12 @@ export function normalizeProductRoute(input = {}, fallbackSection = 'home') {
   const source = input && typeof input === 'object' && !Array.isArray(input) ? input : {}
   const requestedSection = String(source.section || '')
   const fallback = PRODUCT_SECTION_SET.has(requestedSection) ? requestedSection : fallbackSection
+
+  // Old bookmarks pointed to either the service controls or the QQ developer tools.
+  if (requestedSection === 'connections' && source.page === 'management') {
+    if (source.tab === 'bot-self') return createProductLegacyRoute('bot-self', source)
+    return createProductLegacyRoute('connect', { subHint: 'service', scope: source.scope })
+  }
 
   if (PRODUCT_SECTION_SET.has(requestedSection)) {
     return Object.freeze({

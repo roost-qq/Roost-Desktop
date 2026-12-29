@@ -17564,15 +17564,15 @@ tags:
         toast("\u5148\u70B9\u4E0A\u9762\u300C\u542F\u7528\u80FD\u529B\u7B56\u7565\u300D");
         return;
       }
-      const defaults = { ...caps.store?.defaults || {} };
+      const defaults2 = { ...caps.store?.defaults || {} };
       const prev = { ...caps.store?.defaults?.[bucket] || {} };
       if (role.inherit) {
         delete prev.allow;
       } else {
         prev.allow = [...role.allow];
       }
-      defaults[bucket] = prev;
-      const r = await quick("capabilities.patch", { defaults });
+      defaults2[bucket] = prev;
+      const r = await quick("capabilities.patch", { defaults: defaults2 });
       toast(r.message || (r.ok ? "\u6539\u597D\u4E86\uFF0C\u4E0B\u4E00\u6761\u6D88\u606F\u751F\u6548" : "\u6CA1\u6539\u6210"));
       reload();
     };
@@ -17791,16 +17791,16 @@ tags:
         toast("\u5DE5\u5177\u6E05\u5355\u8FD8\u6CA1\u8BFB\u5230\uFF0C\u5237\u65B0\u4E00\u4E0B\u518D\u62E8");
         return;
       }
-      const defaults = { ...caps.store?.defaults || {} };
+      const defaults2 = { ...caps.store?.defaults || {} };
       CAP_BUCKETS.forEach(([bucket], i) => {
-        defaults[bucket] = planToolToggle({
+        defaults2[bucket] = planToolToggle({
           cur: caps.store?.defaults?.[bucket],
           name,
           on: i <= k,
           expanded: pool
         });
       });
-      const r = await quick("capabilities.patch", { defaults });
+      const r = await quick("capabilities.patch", { defaults: defaults2 });
       toast(r.message || (r.ok ? "\u6539\u597D\u4E86\uFF0C\u4E0B\u4E00\u6761\u6D88\u606F\u751F\u6548" : "\u6CA1\u6539\u6210"));
       reload();
     };
@@ -40912,7 +40912,7 @@ var PRODUCT_PANEL_ITEM_BY_SECTION = new Map(PRODUCT_PANEL_ITEMS.map((item) => [i
 var PRODUCT_PAGES = Object.freeze({
   home: Object.freeze(["dashboard", "wizard"]),
   sessions: Object.freeze(["conversation"]),
-  connections: Object.freeze(["overview", "registration", "pairing", "management"]),
+  connections: Object.freeze(["overview", "registration", "pairing"]),
   models: Object.freeze(["selection"]),
   plugins: Object.freeze(["management", "mcp"]),
   "persona-memory": Object.freeze(["persona", "memory"]),
@@ -40980,7 +40980,7 @@ var PRODUCT_LEGACY_TAB_MAP = Object.freeze({
   backup: legacyTabRoute("settings", "backup", "backup"),
   about: legacyTabRoute("settings", "about", "about"),
   connect: legacyTabRoute("connections", "overview", "connect"),
-  "bot-self": legacyTabRoute("connections", "management", "bot-self"),
+  "bot-self": legacyTabRoute("settings", "advanced", "bot-self"),
   setup: legacyTabRoute("home", "wizard", "setup"),
   chats: legacyTabRoute("sessions", "conversation", "chats"),
   sim: legacyTabRoute("diagnostics", "sources", "sim"),
@@ -41023,6 +41023,10 @@ function normalizeProductRoute(input = {}, fallbackSection = "home") {
   const source = input && typeof input === "object" && !Array.isArray(input) ? input : {};
   const requestedSection = String(source.section || "");
   const fallback = PRODUCT_SECTION_SET.has(requestedSection) ? requestedSection : fallbackSection;
+  if (requestedSection === "connections" && source.page === "management") {
+    if (source.tab === "bot-self") return createProductLegacyRoute("bot-self", source);
+    return createProductLegacyRoute("connect", { subHint: "service", scope: source.scope });
+  }
   if (PRODUCT_SECTION_SET.has(requestedSection)) {
     return Object.freeze({
       section: requestedSection,
@@ -42186,6 +42190,7 @@ function createProductIntegration({
         desktopManaged: true
       });
       installBridge();
+      services?.desktopTheme?.start();
       const userAlreadyMoved = navigationIntentGeneration !== productIntentAtApplyStart || layoutIntentGeneration > 0 || activePanelIdOf(layout) !== initialPanelId;
       if (layout && !userAlreadyMoved) {
         settleInitialSelection();
@@ -44002,7 +44007,7 @@ function ownerBindingCapability(setup) {
     return Object.freeze({
       kind: "service-unknown",
       title: "Roost \u670D\u52A1\u72B6\u6001\u6682\u672A\u786E\u8BA4",
-      message: "\u8BF7\u91CD\u65B0\u68C0\u67E5\u670D\u52A1\u72B6\u6001\uFF0C\u6216\u524D\u5F80\u9AD8\u7EA7\u673A\u5668\u4EBA\u7BA1\u7406\u7EE7\u7EED\u3002",
+      message: "\u8BF7\u5230\u8FDE\u63A5\u6982\u89C8\u67E5\u770B\u670D\u52A1\u72B6\u6001\u3002",
       canManage: true
     });
   }
@@ -44010,8 +44015,8 @@ function ownerBindingCapability(setup) {
     return Object.freeze({
       kind: "unsupported",
       title: "\u6B64\u5904\u6682\u65F6\u65E0\u6CD5\u7ED1\u5B9A\u4E3B\u4EBA",
-      message: "\u8BF7\u5728\u9AD8\u7EA7\u673A\u5668\u4EBA\u7BA1\u7406\u4E2D\u8BBE\u7F6E\u4E3B\u4EBA\u3002",
-      canManage: true
+      message: "\u5F53\u524D\u670D\u52A1\u4E0D\u652F\u6301\u7ED1\u5B9A\u4E3B\u4EBA\uFF0C\u53EF\u5148\u8DF3\u8FC7\uFF0C\u66F4\u65B0\u684C\u9762\u7248\u540E\u518D\u8BD5\u3002",
+      canManage: false
     });
   }
   if (setup.ownersApi === true) {
@@ -44025,7 +44030,7 @@ function ownerBindingCapability(setup) {
   return Object.freeze({
     kind: "unknown",
     title: "\u4E3B\u4EBA\u7ED1\u5B9A\u80FD\u529B\u6682\u672A\u786E\u8BA4",
-    message: "\u8BF7\u91CD\u65B0\u68C0\u67E5\uFF0C\u6216\u524D\u5F80\u9AD8\u7EA7\u673A\u5668\u4EBA\u7BA1\u7406\u7EE7\u7EED\u3002",
+    message: "\u8BF7\u7A0D\u540E\u91CD\u8BD5\uFF0C\u6216\u5230\u8FDE\u63A5\u6982\u89C8\u68C0\u67E5\u670D\u52A1\u72B6\u6001\u3002",
     canManage: true
   });
 }
@@ -44556,7 +44561,7 @@ function createConnectionPanels(React, uiDeps = {}) {
           issue?.reviewed && h(Button, { disabled: Boolean(busy), onClick: chooseAgain }, manualSelected ? "\u7EE7\u7EED\u7F16\u8F91" : "\u91CD\u65B0\u63A5\u5165")
         ),
         action,
-        issue?.service && onManage && h("div", null, h(Button, { onClick: onManage }, "\u524D\u5F80\u670D\u52A1\u7BA1\u7406")),
+        issue?.service && onManage && h("div", null, h(Button, { onClick: onManage }, "\u524D\u5F80\u670D\u52A1\u542F\u505C")),
         onCancel && !dirty && !busy && !uncertain.current && h(
           "div",
           null,
@@ -44813,10 +44818,10 @@ function createConnectionPanels(React, uiDeps = {}) {
             "div",
             { className: "rpp-stack" },
             h("span", null, bindingCapability.message),
-            bindingCapability.canManage ? h(Button, {
+            bindingCapability.canManage && onManage ? h(Button, {
               variant: "secondary",
               onClick: () => onManage?.()
-            }, "\u6253\u5F00\u8FDE\u63A5\u7BA1\u7406") : null
+            }, "\u524D\u5F80\u670D\u52A1\u542F\u505C") : null
           )
         ) : h(
           "div",
@@ -48422,7 +48427,7 @@ function createHomePages(React, uiDeps = {}) {
                     setError("");
                     setProgress((previous) => updateWizardProgress(previous, "directLink", "reopened"));
                   },
-                  onManage: () => navigate?.({ section: "connections", page: "management", tab: "bot-self" })
+                  onManage: () => navigate?.({ section: "connections", page: "overview", subHint: "service" })
                 }),
                 stepId === "permissions" && h(
                   React.Fragment,
@@ -48544,8 +48549,7 @@ function createHomePages(React, uiDeps = {}) {
 var CONNECTION_PAGES = Object.freeze([
   Object.freeze({ id: "overview", label: "\u8FDE\u63A5\u6982\u89C8" }),
   Object.freeze({ id: "registration", label: "\u8D26\u53F7\u6CE8\u518C" }),
-  Object.freeze({ id: "pairing", label: "\u76F4\u8FDE\u4E0E\u4E3B\u4EBA" }),
-  Object.freeze({ id: "management", label: "\u670D\u52A1\u4E0E\u7BA1\u7406" })
+  Object.freeze({ id: "pairing", label: "\u76F4\u8FDE\u4E0E\u4E3B\u4EBA" })
 ]);
 function createConnectionView(React, uiDeps = {}) {
   const ui = uiDeps.Page ? uiDeps : createUi(React);
@@ -48557,8 +48561,7 @@ function createConnectionView(React, uiDeps = {}) {
     Button,
     Notice,
     Tabs,
-    KeyValue,
-    Empty
+    KeyValue
   } = ui;
   const h = React.createElement;
   const ReconnectButton = createReconnectButton(React, Button);
@@ -48799,8 +48802,8 @@ function createConnectionView(React, uiDeps = {}) {
       unavailable: ["\u6682\u65F6\u65E0\u6CD5\u786E\u8BA4\u673A\u5668\u4EBA\u72B6\u6001", "\u8BF7\u68C0\u67E5 Roost \u670D\u52A1\u662F\u5426\u6B63\u5E38\uFF0C\u518D\u91CD\u65B0\u68C0\u67E5\u3002"],
       stopped: ["Roost \u670D\u52A1\u672A\u8FD0\u884C", "\u672C\u673A\u5DF2\u4FDD\u5B58\u673A\u5668\u4EBA\u51ED\u8BC1\u3002\u542F\u52A8\u670D\u52A1\u540E\u4F1A\u81EA\u52A8\u68C0\u67E5\u5728\u7EBF\u72B6\u6001\u3002"],
       startFailed: ["\u6682\u65F6\u65E0\u6CD5\u786E\u8BA4\u670D\u52A1\u5DF2\u542F\u52A8", "\u51ED\u8BC1\u5DF2\u4FDD\u5B58\u3002\u8BF7\u5148\u91CD\u65B0\u68C0\u67E5\u670D\u52A1\u72B6\u6001\uFF0C\u65E0\u9700\u91CD\u590D\u63D0\u4EA4\u3002"],
-      restart: ["\u9700\u8981\u91CD\u542F Roost", "\u65B0\u51ED\u8BC1\u53EF\u80FD\u5C1A\u672A\u751F\u6548\u3002\u8BF7\u524D\u5F80\u670D\u52A1\u7BA1\u7406\uFF0C\u505C\u6B62\u518D\u542F\u52A8 Roost \u540E\u8FD4\u56DE\u8FD9\u91CC\u3002"],
-      mismatch: ["\u670D\u52A1\u5C1A\u672A\u52A0\u8F7D\u5F53\u524D\u673A\u5668\u4EBA", "\u8BF7\u5728\u670D\u52A1\u7BA1\u7406\u4E2D\u91CD\u542F Roost\uFF0C\u518D\u68C0\u67E5\u8D26\u53F7\u72B6\u6001\u3002"],
+      restart: ["\u9700\u8981\u91CD\u542F Roost", "\u65B0\u51ED\u8BC1\u53EF\u80FD\u5C1A\u672A\u751F\u6548\u3002\u8BF7\u5728\u8FDE\u63A5\u6982\u89C8\u505C\u6B62\u518D\u542F\u52A8\u670D\u52A1\uFF0C\u7136\u540E\u8FD4\u56DE\u8FD9\u91CC\u3002"],
+      mismatch: ["\u670D\u52A1\u5C1A\u672A\u52A0\u8F7D\u5F53\u524D\u673A\u5668\u4EBA", "\u8BF7\u5728\u8FDE\u63A5\u6982\u89C8\u91CD\u542F\u670D\u52A1\uFF0C\u518D\u68C0\u67E5\u8D26\u53F7\u72B6\u6001\u3002"],
       offline: ["\u673A\u5668\u4EBA\u6682\u672A\u5728\u7EBF", "\u8FDE\u63A5 QQ \u53EF\u80FD\u9700\u8981\u4E00\u70B9\u65F6\u95F4\u3002\u7A0D\u540E\u91CD\u65B0\u68C0\u67E5\uFF0C\u82E5\u4ECD\u79BB\u7EBF\uFF0C\u8BF7\u6838\u5BF9\u7F51\u7EDC\u548C\u673A\u5668\u4EBA\u51ED\u8BC1\u3002"],
       connecting: ["\u6B63\u5728\u8FDE\u63A5 QQ", "\u8FDE\u63A5\u540E\u4F1A\u81EA\u52A8\u66F4\u65B0\u5728\u7EBF\u72B6\u6001\u3002"],
       retrying: ["\u81EA\u52A8\u91CD\u8FDE\u4E2D", "\u7F51\u7EDC\u6062\u590D\u540E\u4F1A\u81EA\u52A8\u8FDE\u63A5\uFF0C\u4E5F\u53EF\u7ACB\u5373\u91CD\u8BD5\u3002"],
@@ -48853,7 +48856,7 @@ function createConnectionView(React, uiDeps = {}) {
         !online && h(Button, {
           variant: ["restart", "uninstalled"].includes(phase) ? "primary" : "secondary",
           onClick: onManage
-        }, "\u524D\u5F80\u670D\u52A1\u7BA1\u7406"),
+        }, "\u524D\u5F80\u670D\u52A1\u542F\u505C"),
         canChange && h(Button, {
           variant: "quiet",
           onClick: () => {
@@ -48864,11 +48867,25 @@ function createConnectionView(React, uiDeps = {}) {
       )
     );
   }
-  function ConnectionPanel({ panelId, section: section2, route, navigate, services, legacy }) {
+  function ConnectionPanel({ route, navigate, services }) {
     const page = CONNECTION_PAGES.some((item) => item.id === route?.page) ? route.page : "overview";
     const setPage = (nextPage) => navigate?.({
       section: "connections",
       page: nextPage,
+      scope: route?.scope
+    });
+    const serviceRef = React.useRef(null);
+    const showService = () => {
+      serviceRef.current?.scrollIntoView?.({ block: "nearest" });
+      serviceRef.current?.focus?.({ preventScroll: true });
+    };
+    React.useEffect(() => {
+      if (page === "overview" && route?.subHint === "service") showService();
+    }, [page, route?.subHint]);
+    const openService = () => page === "overview" ? showService() : navigate?.({
+      section: "connections",
+      page: "overview",
+      subHint: "service",
       scope: route?.scope
     });
     const body = page === "registration" ? h(
@@ -48880,7 +48897,7 @@ function createConnectionView(React, uiDeps = {}) {
       h(RegistrationPanel, {
         services,
         onPair: () => setPage("pairing"),
-        onManage: () => setPage("management")
+        onManage: openService
       })
     ) : page === "pairing" ? h(
       Section,
@@ -48893,31 +48910,8 @@ function createConnectionView(React, uiDeps = {}) {
         api: services?.api,
         requestScope: services?.requestScope,
         dirtyForms: services?.dirtyForms,
-        onManage: () => setPage("management")
+        onManage: openService
       })
-    ) : page === "management" ? h(
-      Section,
-      {
-        index: "01",
-        title: "\u673A\u5668\u4EBA\u670D\u52A1",
-        description: "\u542F\u52A8\u6216\u505C\u6B62\u670D\u52A1\uFF0C\u7BA1\u7406\u673A\u5668\u4EBA\u8EAB\u4EFD\u548C\u9AD8\u7EA7\u529F\u80FD\u3002"
-      },
-      h(
-        "div",
-        { className: "rpp-stack" },
-        h(LifecycleControls, { services }),
-        typeof legacy?.LegacyPage === "function" ? h(legacy.LegacyPage, {
-          tab: route?.tab || "bot-self",
-          subHint: route?.subHint,
-          embedded: true,
-          navigate,
-          title: "\u9AD8\u7EA7\u673A\u5668\u4EBA\u7BA1\u7406"
-        }) : h(
-          Empty,
-          { title: "\u9AD8\u7EA7\u673A\u5668\u4EBA\u7BA1\u7406\u6682\u65F6\u4E0D\u53EF\u7528" },
-          "\u8BF7\u5148\u542F\u52A8\u673A\u5668\u4EBA\u670D\u52A1\uFF0C\u518D\u4ECE\u8BCA\u65AD\u9875\u67E5\u770B\u8BE6\u7EC6\u4FE1\u606F\u3002"
-        )
-      )
     ) : h(
       "div",
       { className: "rpp-stack" },
@@ -48963,16 +48957,17 @@ function createConnectionView(React, uiDeps = {}) {
           api: services?.api,
           requestScope: services?.requestScope,
           dirtyForms: services?.dirtyForms,
-          onManage: () => setPage("management")
+          onManage: openService
         })
       ),
       h(
-        Section,
-        {
-          index: "03",
-          title: "\u670D\u52A1\u542F\u505C"
-        },
-        h(LifecycleControls, { services })
+        "div",
+        { ref: serviceRef, tabIndex: -1 },
+        h(
+          Section,
+          { index: "03", title: "\u670D\u52A1\u542F\u505C" },
+          h(LifecycleControls, { services })
+        )
       )
     );
     return h(
@@ -52243,6 +52238,425 @@ function createPermissionPanel(React, uiDeps = {}) {
   return { PermissionPanel };
 }
 
+// client/src/product/theme-presets.js
+var TINTS = [
+  ["\u9ED8\u8BA4\u7EFF", "#116958", "#76d5bc"],
+  ["\u6D77\u84DD", "#245aa4", "#90bdfb"],
+  ["\u9E22\u5C3E\u7D2B", "#7047a8", "#c4a3fa"],
+  ["\u73AB\u7470", "#9e365e", "#f8aac7"],
+  ["\u7425\u73C0", "#884807", "#efb56d"]
+];
+var VERSION = 1;
+var MAX_BYTES = 8 * 1024;
+var isHex = (value) => typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value);
+function defaults(reduced = false) {
+  return {
+    tint: 0,
+    customTint: "",
+    strength: 48,
+    blur: 0,
+    fit: "cover",
+    paused: reduced === true,
+    pauseOnBlur: false,
+    parallax: false,
+    rotation: 0,
+    glass: true,
+    surface: 87,
+    frost: 8,
+    border: 30,
+    shade: 0,
+    font: "system",
+    fontSize: 14
+  };
+}
+var ranges = {
+  tint: [0, TINTS.length - 1],
+  strength: [10, 90],
+  blur: [0, 20],
+  surface: [60, 100],
+  frost: [0, 24],
+  border: [0, 100],
+  shade: [0, 70],
+  fontSize: [13, 18]
+};
+var choices = {
+  fit: ["cover", "contain"],
+  rotation: [0, 15, 60, 300, 900, 3600],
+  font: ["system", "sans", "serif", "mono"]
+};
+function normalizeTheme(value, reduced = false) {
+  const prefs = defaults(reduced);
+  if (!value || typeof value !== "object" || Array.isArray(value)) return prefs;
+  for (const key of Object.keys(prefs)) {
+    if (!Object.hasOwn(value, key)) continue;
+    const item = value[key];
+    if (ranges[key]) {
+      const [min, max] = ranges[key];
+      if (Number.isFinite(item)) prefs[key] = Math.max(min, Math.min(max, Math.round(item)));
+    } else if (choices[key]) {
+      if (choices[key].includes(item)) prefs[key] = item;
+    } else if (key === "customTint") {
+      if (isHex(item)) prefs[key] = item;
+    } else if (typeof item === "boolean") prefs[key] = item;
+  }
+  return prefs;
+}
+function exportPreset(prefs) {
+  return JSON.stringify({ version: VERSION, ...normalizeTheme(prefs) }, null, 2);
+}
+function importPreset(text2) {
+  if (typeof text2 !== "string") throw new Error("\u8BF7\u9009\u62E9 JSON \u683C\u5F0F\u7684\u5916\u89C2\u9884\u8BBE\u3002");
+  if (text2.length > MAX_BYTES || new TextEncoder().encode(text2).length > MAX_BYTES) {
+    throw new Error("\u5916\u89C2\u9884\u8BBE\u4E0D\u80FD\u8D85\u8FC7 8 KB\u3002");
+  }
+  let data;
+  try {
+    data = JSON.parse(text2);
+  } catch {
+    throw new Error("\u65E0\u6CD5\u8BFB\u53D6\u9884\u8BBE\uFF0C\u8BF7\u68C0\u67E5 JSON \u683C\u5F0F\u3002");
+  }
+  if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("\u5916\u89C2\u9884\u8BBE\u683C\u5F0F\u4E0D\u6B63\u786E\u3002");
+  if (data.version !== VERSION) throw new Error("\u4E0D\u652F\u6301\u6B64\u9884\u8BBE\u7248\u672C\uFF0C\u8BF7\u4F7F\u7528\u7248\u672C 1 \u7684\u5916\u89C2\u9884\u8BBE\u3002");
+  const prefs = normalizeTheme(data);
+  if (Object.keys(data).some((key) => key !== "version" && !Object.hasOwn(prefs, key))) {
+    throw new Error("\u9884\u8BBE\u542B\u6709\u672A\u77E5\u8BBE\u7F6E\uFF0C\u8BF7\u4F7F\u7528\u684C\u9762\u7248\u5BFC\u51FA\u7684\u5916\u89C2\u9884\u8BBE\u3002");
+  }
+  for (const key of Object.keys(prefs)) {
+    if (!Object.hasOwn(data, key)) throw new Error(`\u9884\u8BBE\u7F3A\u5C11\u8BBE\u7F6E\u201C${key}\u201D\u3002`);
+    if (prefs[key] !== data[key]) throw new Error(`\u9884\u8BBE\u4E2D\u7684\u201C${key}\u201D\u53D6\u503C\u65E0\u6548\u3002`);
+  }
+  return prefs;
+}
+function rgb(hex) {
+  return [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+}
+function luminance(color) {
+  const [r, g, b] = color.map((channel) => {
+    const v = channel / 255;
+    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+var lightLimit = (luminance(rgb("#edf3ef")) + 0.05) / 4.5 - 0.05;
+var darkLimit = (luminance(rgb("#293e39")) + 0.05) * 4.5 - 0.05;
+function accentPair(hex) {
+  if (!isHex(hex)) return TINTS[0].slice(1);
+  const color = rgb(hex);
+  function adjusted(target, passes) {
+    const mix = (amount) => color.map((c) => Math.round(c + (target - c) * amount / 255));
+    let lo = 0, hi = 255;
+    while (lo < hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      if (passes(luminance(mix(mid)))) hi = mid;
+      else lo = mid + 1;
+    }
+    return "#" + mix(lo).map((c) => c.toString(16).padStart(2, "0")).join("");
+  }
+  return [adjusted(0, (l) => l <= lightLimit), adjusted(255, (l) => l >= darkLimit)];
+}
+
+// client/src/product/background-panel.js
+var SURFACES = [
+  ["\u901A\u900F", { surface: 70, frost: 4, border: 42, shade: 4 }],
+  ["\u67D4\u96FE", { surface: 84, frost: 16, border: 30, shade: 8 }],
+  ["\u4E13\u6CE8", { surface: 96, frost: 8, border: 12, shade: 24 }]
+];
+var ROTATION = [[0, "\u5173\u95ED"], [15, "15 \u79D2"], [60, "1 \u5206\u949F"], [300, "5 \u5206\u949F"], [900, "15 \u5206\u949F"], [3600, "1 \u5C0F\u65F6"]];
+var FONTS = [["system", "\u8DDF\u968F\u7CFB\u7EDF"], ["sans", "\u65E0\u886C\u7EBF"], ["serif", "\u5B8B\u4F53 / \u886C\u7EBF"], ["mono", "\u7B49\u5BBD"]];
+function createBackgroundPanel(React, { Button }) {
+  const h = React.createElement;
+  const row = (...items) => h("div", { className: "rpp-bg-row" }, ...items);
+  const split = (...items) => h("div", { className: "rpp-bg-row rpp-bg-split" }, ...items);
+  const hint = (text2) => h("p", { className: "rpp-bg-hint" }, text2);
+  function icon(video) {
+    return h(
+      "svg",
+      {
+        viewBox: "0 0 24 24",
+        width: 17,
+        height: 17,
+        fill: "none",
+        stroke: "currentColor",
+        strokeWidth: 1.7,
+        strokeLinejoin: "round",
+        strokeLinecap: "round",
+        "aria-hidden": true
+      },
+      h("rect", { x: 2, y: 4, width: 20, height: 15, rx: 3 }),
+      video ? h("path", { d: "M10 8.5 15 11.5 10 14.5zM8 22h8" }) : h("path", { d: "m3 16 5-5 4 4 3-3 6 6M16 8a1 1 0 1 0 0 .01" })
+    );
+  }
+  return function BackgroundPanel({ theme }) {
+    const { background: bg, prefs, error, busy } = React.useSyncExternalStore(theme.subscribe, theme.getSnapshot);
+    const [page, setPage] = React.useState(0);
+    const [confirm, setConfirm] = React.useState(false);
+    const [notice, setNotice] = React.useState("");
+    const fileInput = React.useRef(null);
+    const library = bg.library || [];
+    const video = bg.kind === "video";
+    const status = bg.preview ? "\u4EC5\u9884\u89C8" : bg.following ? "\u81EA\u52A8\u8DDF\u968F" : video ? "\u9759\u97F3\u89C6\u9891" : bg.url ? "\u56FE\u7247" : "\u9ED8\u8BA4";
+    const active = bg.source === "local";
+    const disabled = Boolean(busy);
+    function update(action, id) {
+      setConfirm(false);
+      setNotice("");
+      void theme.update(action, id);
+    }
+    function change(key, value) {
+      theme.adjust({ [key]: value });
+    }
+    async function readPreset(event) {
+      const file = event.target.files?.[0];
+      event.target.value = "";
+      if (!file) return;
+      try {
+        if (file.size > 8192) throw new Error("\u5916\u89C2\u9884\u8BBE\u4E0D\u80FD\u8D85\u8FC7 8 KB\u3002");
+        const next = importPreset(await file.text());
+        if (theme.getSnapshot().busy) return setNotice("\u8BF7\u7B49\u5F85\u58C1\u7EB8\u5207\u6362\u5B8C\u6210\u540E\u91CD\u65B0\u5BFC\u5165\u3002");
+        theme.adjust(next);
+        setNotice("\u5DF2\u5E94\u7528\u5916\u89C2\u9884\u8BBE\uFF0C\u5F53\u524D\u58C1\u7EB8\u548C\u58C1\u7EB8\u5E93\u4FDD\u6301\u4E0D\u53D8\u3002");
+      } catch (e) {
+        setNotice(e instanceof DOMException ? "\u65E0\u6CD5\u8BFB\u53D6\u8BE5\u6587\u4EF6\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9\u3002" : e.message);
+      }
+    }
+    function savePreset() {
+      const link = document.createElement("a");
+      const url = URL.createObjectURL(new Blob([exportPreset(prefs)], { type: "application/json" }));
+      link.download = "Roost-theme.json";
+      link.href = url;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 3e4);
+      setNotice("\u9884\u8BBE\u53EA\u5305\u542B\u5916\u89C2\u4E0E\u64AD\u653E\u8BBE\u7F6E\uFF0C\u4E0D\u5305\u542B\u58C1\u7EB8\u6216\u6587\u4EF6\u8DEF\u5F84\u3002");
+    }
+    function btn(text2, onClick, attrs = {}) {
+      return h("button", { type: "button", disabled, onClick, ...attrs }, text2);
+    }
+    function slider(label, key, min, max, unit, off = false) {
+      const value = prefs[key];
+      return h(
+        "label",
+        { className: "rpp-bg-slider" },
+        h("span", null, label),
+        h("input", {
+          type: "range",
+          "aria-label": label,
+          min,
+          max,
+          value,
+          disabled: disabled || off,
+          "aria-valuetext": value + unit,
+          onChange: (e) => change(key, Number(e.target.value))
+        }),
+        h("output", null, value + unit)
+      );
+    }
+    function toggle(label, key, detail) {
+      return split(
+        h("div", null, label, detail && hint(detail)),
+        btn(null, () => change(key, !prefs[key]), { role: "switch", "aria-label": label, "aria-checked": prefs[key] })
+      );
+    }
+    function select(label, key, choices2) {
+      return h(
+        "label",
+        { className: "rpp-bg-select" },
+        label,
+        h(
+          "select",
+          { value: prefs[key], "aria-label": label, disabled, onChange: (e) => change(key, typeof prefs[key] === "number" ? Number(e.target.value) : e.target.value) },
+          choices2.map(([value, text2]) => h("option", { key: value, value }, text2))
+        )
+      );
+    }
+    function modes(label, choices2, choose) {
+      return h(
+        "div",
+        { className: "rpp-bg-modes", role: "group", "aria-label": label },
+        choices2.map(([name, current2], i) => btn(name, () => choose(i), { key: name, "aria-pressed": current2 }))
+      );
+    }
+    function wallpaper() {
+      return h(
+        "div",
+        { className: "rpp-bg-controls" },
+        row(
+          h(
+            Button,
+            { variant: "primary", disabled, busy: busy === "local", onClick: () => update("local") },
+            icon(false),
+            "\u9009\u62E9\u56FE\u7247\u6216\u89C6\u9891"
+          ),
+          h(
+            Button,
+            { disabled, busy: busy === "engine", onClick: () => update("engine") },
+            icon(true),
+            "\u8FDE\u63A5 Wallpaper Engine"
+          )
+        ),
+        hint("\u53EF\u591A\u9009 PNG\u3001JPG\u3001WebP\u3001GIF\u3001MP4\u3001M4V \u6216 WebM\uFF0C\u89C6\u9891\u9759\u97F3\u5FAA\u73AF\u3002"),
+        hint(bg.following ? "\u5DF2\u8FDE\u63A5 Wallpaper Engine\uFF0C\u6BCF 15 \u79D2\u8DDF\u968F\u4E3B\u5C4F\u58C1\u7EB8\u3002" : "\u9009\u62E9 config.json \u8DDF\u968F\u4E3B\u5C4F\uFF0C\u6216\u9009 project.json \u56FA\u5B9A\u4E00\u5F20\u58C1\u7EB8\u3002"),
+        bg.preview && hint("\u573A\u666F\u4E0E\u7F51\u9875\u9879\u76EE\u4EC5\u663E\u793A\u9884\u89C8\u56FE\u3002"),
+        h("div", { className: "rpp-bg-rule" }),
+        split(modes(
+          "\u80CC\u666F\u663E\u793A\u65B9\u5F0F",
+          [["\u94FA\u6EE1", prefs.fit === "cover"], ["\u5B8C\u6574\u663E\u793A", prefs.fit === "contain"]],
+          (i) => change("fit", i ? "contain" : "cover")
+        ), select("\u81EA\u52A8\u8F6E\u64AD", "rotation", ROTATION)),
+        prefs.rotation !== 0 && (!active || library.length < 2) && hint("\u5728\u58C1\u7EB8\u5E93\u4E2D\u6DFB\u52A0\u81F3\u5C11\u4E24\u5F20\uFF0C\u5E76\u9009\u4E2D\u5176\u4E2D\u4E00\u5F20\u5373\u53EF\u8F6E\u64AD\u3002"),
+        slider("\u80CC\u666F\u4E0D\u900F\u660E\u5EA6", "strength", 10, 90, "%"),
+        slider("\u80CC\u666F\u6A21\u7CCA", "blur", 0, 20, " px")
+      );
+    }
+    function surfaces() {
+      const tint = prefs.customTint || TINTS[prefs.tint][1];
+      return h(
+        "div",
+        { className: "rpp-bg-controls" },
+        h(
+          "div",
+          { className: "rpp-bg-tints rpp-bg-row", role: "group", "aria-label": "\u4E3B\u9898\u8272" },
+          "\u4E3B\u9898\u8272",
+          TINTS.map(([name, light, dark], index) => btn(
+            null,
+            () => theme.adjust({ tint: index, customTint: "" }),
+            {
+              key: name,
+              title: name,
+              "aria-label": name,
+              "aria-pressed": !prefs.customTint && prefs.tint === index,
+              style: { "--swatch": `light-dark(${light}, ${dark})` }
+            }
+          )),
+          h(
+            "label",
+            { className: "rpp-bg-color" },
+            h("input", {
+              type: "color",
+              value: tint,
+              disabled,
+              "aria-label": "\u81EA\u5B9A\u4E49\u4E3B\u9898\u8272",
+              onChange: (e) => change("customTint", e.target.value)
+            }),
+            prefs.customTint || "\u81EA\u5B9A\u4E49"
+          )
+        ),
+        h("div", { className: "rpp-bg-rule" }),
+        split(
+          toggle("\u73BB\u7483\u6548\u679C", "glass"),
+          modes(
+            "\u73BB\u7483\u9884\u8BBE",
+            SURFACES.map(([label, values]) => [
+              label,
+              prefs.glass && Object.entries(values).every(([k, v]) => prefs[k] === v)
+            ]),
+            (i) => theme.adjust({ ...SURFACES[i][1], glass: true })
+          )
+        ),
+        slider("\u9762\u677F\u4E0D\u900F\u660E\u5EA6", "surface", 60, 100, "%", !prefs.glass),
+        slider("\u73BB\u7483\u6A21\u7CCA", "frost", 0, 24, " px", !prefs.glass),
+        slider("\u8FB9\u6846\u4EAE\u5EA6", "border", 0, 100, "%", !prefs.glass),
+        slider("\u58C1\u7EB8\u906E\u7F69", "shade", 0, 70, "%"),
+        !bg.url && hint("\u9009\u597D\u58C1\u7EB8\u540E\u5373\u53EF\u770B\u5230\u73BB\u7483\u4E0E\u906E\u7F69\u6548\u679C\u3002")
+      );
+    }
+    function typography() {
+      return h(
+        "div",
+        { className: "rpp-bg-controls" },
+        select("\u754C\u9762\u5B57\u4F53", "font", FONTS),
+        slider("\u5B57\u53F7", "fontSize", 13, 18, " px"),
+        h("div", { className: "rpp-bg-sample" }, "\u665A\u98CE\u5439\u8FC7\u5C71\u91CE\uFF0C\u706F\u706B\u6E10\u660E\u3002", h("span", null, "Roost  0123456789")),
+        toggle("\u9F20\u6807\u89C6\u5DEE", "parallax", "\u79FB\u52A8\u9F20\u6807\u65F6\uFF0C\u58C1\u7EB8\u8F7B\u5FAE\u8DDF\u968F\u3002"),
+        toggle("\u5931\u7126\u6682\u505C", "pauseOnBlur", "\u5207\u5230\u5176\u4ED6\u7A97\u53E3\u65F6\u6682\u505C\u89C6\u9891\u3001\u8F6E\u64AD\u548C\u58C1\u7EB8\u8DDF\u968F\u3002")
+      );
+    }
+    function collection() {
+      return h(
+        "div",
+        { className: "rpp-bg-collection" },
+        split(
+          h("strong", null, "\u672C\u5730\u58C1\u7EB8", h("small", null, library.length + " / 24")),
+          hint("\u4FDD\u7559\u6700\u8FD1\u6DFB\u52A0\u7684 24 \u9879\uFF0C\u79FB\u51FA\u4E0D\u4F1A\u5220\u9664\u539F\u6587\u4EF6\u3002")
+        ),
+        h("div", { className: "rpp-bg-strip" }, library.map((item) => {
+          const movie = item.kind === "video";
+          return h(
+            "div",
+            { className: "rpp-bg-tile", key: item.id },
+            btn(
+              h(
+                React.Fragment,
+                null,
+                item.url && !movie && h("img", { src: item.url, alt: "", loading: "lazy" }),
+                movie && icon(true),
+                h("span", null, item.title)
+              ),
+              () => update("select", item.id),
+              { "aria-label": "\u4F7F\u7528\u58C1\u7EB8 " + item.title, title: item.title, "aria-pressed": item.id === bg.activeId }
+            ),
+            btn("\xD7", () => update("remove", item.id), { "aria-label": "\u79FB\u51FA\u58C1\u7EB8\u5E93 " + item.title, title: "\u79FB\u51FA\u58C1\u7EB8\u5E93" })
+          );
+        }))
+      );
+    }
+    return h(
+      "section",
+      { className: "rpp-bg-card rpp-surface", "aria-label": "\u684C\u9762\u80CC\u666F" },
+      h(
+        "div",
+        { className: "rpp-bg-heading" },
+        modes("\u4E2A\u6027\u5316\u8BBE\u7F6E", ["\u58C1\u7EB8\u5E93", "\u8D28\u611F\u4E0E\u914D\u8272", "\u5B57\u4F53\u4E0E\u52A8\u6548"].map((name, i) => [name, page === i]), setPage),
+        row(
+          h("input", { hidden: true, type: "file", ref: fileInput, accept: ".json,application/json", onChange: readPreset }),
+          btn("\u5BFC\u5165\u9884\u8BBE", () => fileInput.current.click()),
+          btn("\u5BFC\u51FA\u9884\u8BBE", savePreset),
+          btn("\u6062\u590D\u9ED8\u8BA4", () => library.length ? setConfirm(true) : update("reset"))
+        )
+      ),
+      confirm && h(
+        "div",
+        { className: "rpp-bg-confirm" },
+        split("\u6062\u590D\u5168\u90E8\u5916\u89C2\u8BBE\u7F6E\u5E76\u6E05\u7A7A\u58C1\u7EB8\u5E93\uFF1F\u539F\u6587\u4EF6\u4F1A\u4FDD\u7559\u3002", row(
+          btn("\u53D6\u6D88", () => setConfirm(false)),
+          btn("\u786E\u8BA4\u6062\u590D", () => update("reset"))
+        ))
+      ),
+      notice && h("div", { role: "status" }, split(notice, btn("\u5173\u95ED\u63D0\u793A", () => setNotice("")))),
+      error && h("p", { className: "rpp-bg-error", role: "alert" }, error),
+      h(
+        "div",
+        { className: "rpp-bg-grid" },
+        h(
+          "div",
+          { className: "rpp-bg-preview" },
+          bg.url ? h(video ? "video" : "img", {
+            src: bg.url,
+            alt: "",
+            muted: true,
+            preload: "metadata",
+            "aria-hidden": true,
+            style: { objectFit: prefs.fit, filter: `blur(${prefs.blur / 4}px)` }
+          }) : h("div", { className: "rpp-bg-landscape" }),
+          h("span", { className: "rpp-bg-badge" }, status),
+          h(
+            "div",
+            { className: "rpp-bg-caption" },
+            h("strong", { title: bg.title }, bg.title || (bg.problem ? "\u80CC\u666F\u6682\u4E0D\u53EF\u7528" : "\u4F7F\u7528\u9ED8\u8BA4\u4E3B\u9898")),
+            bg.source !== "none" && row(
+              video && btn(prefs.paused ? "\u64AD\u653E\u89C6\u9891" : "\u6682\u505C\u89C6\u9891", () => change("paused", !prefs.paused)),
+              active && library.length > 1 && btn("\u4E0B\u4E00\u5F20", () => update("next")),
+              btn("\u6E05\u9664\u5F53\u524D", () => update("clear"))
+            )
+          )
+        ),
+        [wallpaper, surfaces, typography][page]()
+      ),
+      page === 0 && library.length > 0 && collection(),
+      h("div", { className: "rpp-bg-foot" }, "\u66F4\u6539\u81EA\u52A8\u4FDD\u5B58\u5728\u672C\u673A \xB7 \u5BFC\u51FA\u9884\u8BBE\u4E0D\u542B\u58C1\u7EB8\u6587\u4EF6\u6216\u8DEF\u5F84")
+    );
+  };
+}
+
 // ../qq-bot-roost/web/vendor/qrcode.js
 var qrcode = (function() {
   var qrcode2 = function(typeNumber, errorCorrectionLevel) {
@@ -54312,7 +54726,7 @@ var LEGACY_ENTRY_LABELS = Object.freeze({
   backup: "\u5907\u4EFD",
   about: "\u5173\u4E8E",
   connect: "\u63A5\u5165",
-  "bot-self": "\u81EA\u8EAB\u8BBE\u7F6E",
+  "bot-self": "QQ \u63A5\u53E3\u8C03\u8BD5",
   setup: "\u63A5\u5165\u5411\u5BFC",
   chats: "\u4F1A\u8BDD",
   sim: "\u6A21\u62DF\u6D4B\u8BD5",
@@ -54336,6 +54750,7 @@ function createSettingsPanel(React, uiDeps = {}) {
   const ui = uiDeps.Page ? uiDeps : createUi(React);
   const MemorySyncPanel = createMemorySyncPanel(React, ui);
   const Maintenance = createMaintenancePanel(React, ui);
+  const BackgroundPanel = createBackgroundPanel(React, ui);
   const {
     Page,
     Section,
@@ -54457,7 +54872,8 @@ function createSettingsPanel(React, uiDeps = {}) {
     const groups = Object.entries(targets).reduce((result, [id, target]) => {
       const section2 = target.section || "settings";
       const entry = { id, ...target };
-      const label = [SECTION_LABELS[section2], PAGE_LABELS[entry.page], legacyEntryLabel(entry), id].join(" ").toLowerCase();
+      const keywords = id === "personalize" ? "\u684C\u9762\u80CC\u666F \u80CC\u666F\u56FE \u4E3B\u9898 \u58C1\u7EB8\u5E93 \u52A8\u6001 \u89C6\u9891 wallpaper engine \u8F6E\u64AD \u9884\u8BBE \u914D\u8272 \u73BB\u7483 \u5B57\u4F53 \u5B57\u53F7 \u6A21\u7CCA \u89C6\u5DEE" : "";
+      const label = [SECTION_LABELS[section2], PAGE_LABELS[entry.page], legacyEntryLabel(entry), id, keywords].join(" ").toLowerCase();
       if (!terms.every((term) => label.includes(term))) return result;
       count++;
       if (!result[section2]) result[section2] = [];
@@ -54649,18 +55065,7 @@ function createSettingsPanel(React, uiDeps = {}) {
         title: "\u8BBE\u7F6E",
         icon: "settings",
         description: "\u7BA1\u7406\u5916\u89C2\u3001\u6D88\u606F\u5BA1\u6838\u3001\u6269\u5C55\u548C\u672C\u5730\u6570\u636E\u3002",
-        actions: h(
-          React.Fragment,
-          null,
-          h(Button, { icon: "models", busy: opening, onClick: openModelSettings }, "\u6A21\u578B\u8BBE\u7F6E"),
-          h(Button, {
-            onClick: () => navigate?.({
-              section: "connections",
-              page: "management",
-              tab: "bot-self"
-            })
-          }, "\u9AD8\u7EA7\u673A\u5668\u4EBA\u7BA1\u7406")
-        )
+        actions: h(Button, { icon: "models", busy: opening, onClick: openModelSettings }, "\u6A21\u578B\u8BBE\u7F6E")
       },
       h(LegacyCapabilityIndex, { navigate: (target) => target.page === "appearance" ? revealAppearance() : navigate?.(target) }),
       problem,
@@ -54685,7 +55090,13 @@ function createSettingsPanel(React, uiDeps = {}) {
           h("h3", null, PAGE_LABELS.appearance),
           h(Button, { variant: "quiet", onClick: collapseAppearance }, "\u6536\u8D77")
         ),
-        typeof legacy?.LegacyPage === "function" ? h(legacy.LegacyPage, { tab: "personalize", embedded: true, navigate }) : h(Notice, { tone: "warn", title: "\u5916\u89C2\u8BBE\u7F6E\u6682\u65F6\u65E0\u6CD5\u52A0\u8F7D" }, "\u8BF7\u91CD\u65B0\u6253\u5F00\u8BBE\u7F6E\u3002")
+        services?.desktopTheme && h(BackgroundPanel, { theme: services.desktopTheme }),
+        typeof legacy?.LegacyPage === "function" ? services?.desktopTheme ? h(
+          "details",
+          { className: "rpp-bg-more rpp-surface" },
+          h("summary", null, "\u66F4\u591A\u8BBE\u7F6E \xB7 \u65E7\u7248\u9762\u677F\u4E0E\u83DC\u5355"),
+          h(legacy.LegacyPage, { tab: "personalize", embedded: true, navigate })
+        ) : h(legacy.LegacyPage, { tab: "personalize", embedded: true, navigate }) : h(Notice, { tone: "warn", title: "\u5916\u89C2\u8BBE\u7F6E\u6682\u65F6\u65E0\u6CD5\u52A0\u8F7D" }, "\u8BF7\u91CD\u65B0\u6253\u5F00\u8BBE\u7F6E\u3002")
       ),
       h(
         "div",
@@ -55718,6 +56129,418 @@ function createProductViews({ React, services, legacy, navigate } = {}) {
     "roost-product-settings": bind(settings.SettingsPanel),
     "roost-product-diagnostics": bind(diagnostics.DiagnosticsPanel)
   });
+}
+
+// client/src/product/background-style.js
+var BACKGROUND_CSS = `
+/* Keep the title bar, input fields, modal surfaces and drawer opaque. */
+[data-roost-tint] :is(.rpp-root, .roost-footer-status-link) {
+  --rpp-accent: var(--roost-tint) !important;
+  --rpp-focus: var(--roost-tint) !important;
+}
+[data-roost-type] :is(.rpp-root, [data-product-sidebar], [data-conversation-content]),
+[data-roost-type] .rpp-root :is(.rpp-button, .rpp-tab, .rpp-list-row, .rpp-bg-card),
+[data-roost-type] [data-conversation-content] :is(p, li) {
+  font-family: var(--roost-font);
+  font-size: var(--roost-size);
+}
+[data-roost-wallpaper] { isolation: isolate; }
+.rpp-wallpaper-layer {
+  position: absolute; inset: var(--dsh-windows-titlebar-height, 0px) 0 0; z-index: -1;
+  pointer-events: none; overflow: hidden; opacity: 0; background: var(--dsw-alias-bg-base);
+}
+.rpp-wallpaper-layer.is-loaded { opacity: 1; }
+.rpp-wallpaper-layer > :is(img, video) { width: 100%; height: 100%; display: block; }
+.rpp-wallpaper-layer::after { content: ''; position: absolute; inset: 0; background: rgb(0 0 0 / var(--roost-shade)); }
+/* Cordis wraps the sidebar in a plugin slot before the center column. */
+[data-roost-wallpaper] > :has([data-product-sidebar]) + div { background: transparent !important; }
+[data-roost-wallpaper] [data-slot="main.conversation"] > [data-phase],
+[data-roost-wallpaper] .rpp-session-frame :is(.roost-root, .roost-scroll-body) { background-color: transparent; }
+[data-roost-wallpaper] [data-conversation-content] {
+  background: color-mix(in srgb, var(--dsw-alias-bg-base) 26%, transparent);
+}
+[data-roost-wallpaper] .rpp-root[data-roost-product] { background: color-mix(in srgb, var(--rpp-bg) 21%, transparent); }
+[data-roost-glass] [data-roost-wallpaper]:not([data-sidebar-drawer]) > :has([data-product-sidebar]) {
+  background: color-mix(in srgb, var(--dsw-specific-sidebar-fill) var(--roost-surface), transparent);
+  backdrop-filter: blur(var(--roost-frost));
+}
+[data-roost-glass] [data-roost-wallpaper]:not([data-sidebar-drawer]) [data-product-sidebar] { background: transparent; }
+[data-roost-glass] [data-roost-wallpaper] .rpp-root :is(.rpp-surface, .rpp-header, .rpp-tabs) {
+  background: color-mix(in srgb, var(--rpp-surface) var(--roost-surface), transparent);
+  border-color: color-mix(in srgb, white var(--roost-border), var(--rpp-line));
+  backdrop-filter: blur(var(--roost-frost));
+}
+[data-roost-wallpaper] .rpp-root .rpp-section-head,
+[data-roost-wallpaper] .rpp-appearance > .rpp-row-between {
+  padding: 6px 12px; border-radius: 10px; background: color-mix(in srgb, var(--rpp-surface) 90%, transparent);
+}
+.rpp-appearance .rpp-bg-more { margin: 0 0 16px; padding: 12px 18px; }
+.rpp-bg-more summary { cursor: pointer; color: var(--rpp-text-muted); font-size: 13px; }
+.rpp-bg-more[open] summary { margin-bottom: 12px; }
+.rpp-root .rpp-bg-card { padding: 16px 20px 12px; margin: 0 0 12px; font-size: 13px; }
+.rpp-bg-heading, .rpp-bg-row, .rpp-bg-select, .rpp-bg-modes, .rpp-bg-color {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+}
+.rpp-bg-heading, .rpp-bg-split, .rpp-bg-select { justify-content: space-between; }
+.rpp-bg-heading { margin-bottom: 18px; }
+.rpp-bg-card :where(button:not(.rpp-button)) {
+  cursor: pointer; background: transparent; color: var(--rpp-text-muted); border: 0; border-radius: 7px; padding: 5px 7px;
+}
+.rpp-bg-card button:disabled { cursor: wait; opacity: .6; }
+.rpp-bg-card .rpp-bg-heading > .rpp-bg-row, .rpp-bg-card [role="status"] { font-size: 12px; gap: 2px; }
+.rpp-bg-card .rpp-bg-heading > .rpp-bg-row button:hover,
+.rpp-bg-card .rpp-bg-modes button:hover { color: var(--rpp-accent); background: var(--rpp-surface-raised); }
+.rpp-bg-modes { padding: 3px; gap: 2px; border-radius: 10px; background: var(--rpp-surface-raised); }
+.rpp-bg-card .rpp-bg-modes button { padding: 6px 11px; }
+.rpp-bg-card .rpp-bg-modes button[aria-pressed="true"] {
+  background: var(--rpp-surface); color: var(--rpp-accent); font-weight: 600; box-shadow: var(--rpp-shadow);
+}
+.rpp-bg-grid { display: grid; grid-template-columns: minmax(0, 37%) minmax(0, 1fr); gap: clamp(16px, 2.5cqi, 36px); }
+.rpp-bg-preview { position: relative; isolation: isolate; min-height: 214px; overflow: hidden; background: #172b2f; border-radius: 13px; }
+.rpp-bg-preview > :is(img,video), .rpp-bg-landscape { position: absolute; inset: 0; width: 100%; height: 100%; }
+.rpp-bg-landscape {
+  background: radial-gradient(ellipse 84% 48% at 94% 109%, #103c3c 99%, transparent 100%),
+    radial-gradient(ellipse 90% 60% at 4% 112%, #236258 99%, transparent 100%),
+    radial-gradient(ellipse 94% 60% at 89% 104%, #60a490 99%, transparent 100%),
+    radial-gradient(ellipse 66% 50% at 16% 91%, #97c5aa 99%, transparent 100%),
+    radial-gradient(circle at 65% 31%, #fff4cf 0 10%, transparent 10.5%),
+    linear-gradient(170deg,#70b7bc,#f6dfb0 58%);
+}
+.rpp-bg-badge, .rpp-bg-card .rpp-bg-caption button {
+  font-size: 12px; color: white; background: rgb(11 30 35 / 59%); border-radius: 8px; padding: 4px 9px;
+  border: 1px solid rgb(255 255 255 / 23%); backdrop-filter: blur(9px);
+}
+.rpp-bg-badge { position: absolute; top: 12px; left: 12px; }
+.rpp-bg-caption { position: absolute; inset: auto 0 0; color: white; padding: 54px 16px 16px;
+  background: linear-gradient(transparent, rgb(9 24 32 / 86%)); }
+.rpp-bg-caption strong { display: block; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; font-size: 15px; }
+.rpp-bg-caption .rpp-bg-row { margin-top: 9px; gap: 6px; }
+.rpp-bg-card .rpp-bg-caption button:hover { background: rgb(0 0 0 / 75%); }
+.rpp-bg-controls { display: grid; grid-template-columns: minmax(0,1fr); align-content: center; gap: 11px; }
+.rpp-bg-controls svg { flex: none; }
+.rpp-bg-card .rpp-bg-hint, .rpp-bg-foot, .rpp-bg-collection small {
+  color: var(--rpp-text-muted); font-size: 12px; line-height: 1.6; font-weight: 400; margin: 0;
+}
+.rpp-bg-controls .rpp-bg-hint + .rpp-bg-hint { margin-top: -8px; }
+.rpp-bg-foot { margin-top: 12px; text-align: end; }
+.rpp-bg-card .rpp-bg-error, .rpp-bg-card .rpp-bg-confirm, .rpp-bg-card [role="status"] {
+  padding: 8px 12px; background: var(--rpp-surface-raised); margin: 0 0 12px; border-radius: 10px;
+}
+.rpp-bg-card .rpp-bg-error, .rpp-bg-confirm button:last-child { color: var(--rpp-danger); }
+.rpp-bg-rule { height: 1px; background: var(--rpp-line); margin: 2px 0; }
+.rpp-bg-select select { padding: 4px 8px; border-radius: 8px; color: var(--rpp-text);
+  border: 1px solid var(--rpp-line-strong); background: var(--rpp-surface); }
+.rpp-bg-slider { display: flex; gap: 12px; align-items: center; min-width: 0; }
+.rpp-bg-slider span { min-width: 6em; }
+.rpp-bg-slider input { width: 0; flex: 1; padding: 0; cursor: pointer; }
+.rpp-bg-slider:has(input:disabled) { opacity: .52; }
+.rpp-bg-slider output { color: var(--rpp-text-muted); min-width: 44px; text-align: right; }
+.rpp-bg-collection { border-top: 1px solid var(--rpp-line); margin-top: 18px; padding-top: 14px; }
+.rpp-bg-collection small { margin-left: 10px; }
+.rpp-bg-strip { display: grid; grid-template-columns: repeat(auto-fill,minmax(106px,1fr)); gap: 10px;
+  padding: 4px; margin-top: 6px; max-height: 200px; overflow-y: auto; scrollbar-width: thin; }
+.rpp-bg-tile { position: relative; min-width: 0; }
+.rpp-bg-tile button:first-child { position: relative; display: block; width: 100%; height: 80px; overflow: hidden;
+  background: linear-gradient(145deg, #264d59, #5b817b); border-radius: 9px; padding: 0; color: white; }
+.rpp-bg-tile button:first-child[aria-pressed="true"] { outline: 2px solid var(--rpp-accent); outline-offset: 2px; }
+.rpp-bg-tile button:first-child img { width: 100%; height: 100%; object-fit: cover; }
+.rpp-bg-tile svg { position: absolute; top: 22px; left: calc(50% - 9px); }
+.rpp-bg-tile span { position: absolute; inset: auto 0 0; padding: 13px 8px 6px; font-size: 12px;
+  background: linear-gradient(transparent, rgb(8 24 30 / 86%)); text-align: left; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.rpp-bg-card .rpp-bg-tile button:last-child { position: absolute; top: 4px; right: 4px; border-radius: 50%;
+  width: 22px; height: 22px; background: rgb(10 21 32 / 57%); font: 16px/22px sans-serif; color: white; padding: 0; }
+.rpp-bg-tile button:last-child:hover { background: var(--rpp-danger); }
+.rpp-bg-tints button { width: 27px; height: 27px; padding: 0; border-radius: 50%; border: 3px solid transparent;
+  background: var(--swatch) padding-box; }
+.rpp-bg-tints button:is(:hover, [aria-pressed="true"]) { box-shadow: 0 0 0 1.5px var(--swatch); }
+.rpp-bg-color { border-radius: 7px; border: 1px solid var(--rpp-line-strong); padding: 3px 8px; cursor: pointer; font-size: 12px; }
+.rpp-bg-color input { width: 20px; height: 23px; background: transparent; padding: 0; border: none; cursor: pointer; }
+.rpp-bg-controls [role="switch"] { position: relative; width: 36px; height: 21px; border-radius: 11px; padding: 0; background: var(--rpp-text-faint); }
+.rpp-bg-controls [role="switch"]::after { content: ''; position: absolute; inset: 3px auto auto 3px; background: var(--rpp-surface); width: 15px; height: 15px; border-radius: 50%; }
+.rpp-bg-controls [aria-checked="true"] { background: var(--rpp-accent); }
+.rpp-bg-controls [aria-checked="true"]::after { left: 18px; }
+.rpp-bg-sample { padding: 18px; background: var(--rpp-surface-muted); color: var(--rpp-text);
+  font: var(--roost-size)/1.7 var(--roost-font); border-radius: 11px; }
+.rpp-bg-sample span { display: block; color: var(--rpp-accent); }
+@container roost (max-width: 810px) {
+  .rpp-bg-grid { grid-template-columns: 1fr; gap: 16px; }
+  .rpp-bg-preview { min-height: 156px; }
+  .rpp-root .rpp-bg-card { padding: 12px 14px; }
+}
+@container roost (max-width: 490px) {
+  .rpp-bg-card .rpp-bg-heading .rpp-bg-modes { font-size: 12px; }
+  .rpp-bg-card .rpp-bg-modes button { padding: 6px 7px; }
+  .rpp-bg-slider { gap: 6px; }
+  .rpp-bg-slider span { min-width: auto; }
+  .rpp-bg-foot { text-align: start; }
+}
+`;
+
+// client/src/product/desktop-theme.js
+var KEY = "roost.desktop.appearance.v1";
+var FONTS2 = {
+  system: 'system-ui, "Microsoft YaHei UI", sans-serif',
+  sans: '"Microsoft YaHei UI", "Noto Sans CJK SC", sans-serif',
+  serif: '"Source Han Serif SC", "Noto Serif CJK SC", "Songti SC", SimSun, serif',
+  mono: 'Consolas, "Sarasa Mono SC", "Microsoft YaHei UI", monospace'
+};
+function createDesktopTheme(bridge, doc = globalThis.document) {
+  if (!bridge || !doc?.defaultView) return null;
+  const win = doc.defaultView;
+  const html = doc.documentElement;
+  const style = doc.createElement("style");
+  style.textContent = BACKGROUND_CSS;
+  const reduced = win.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches === true;
+  let saved;
+  try {
+    saved = JSON.parse(win.localStorage.getItem(KEY));
+  } catch {
+  }
+  let state = { prefs: normalizeTheme(saved, reduced), background: { source: "none" }, busy: "", error: "" };
+  const listeners = /* @__PURE__ */ new Set();
+  let frame, layer, media, observer, timer, active = false, generation = 0;
+  let focused = doc.hasFocus(), moving = false, animation;
+  const notify = (patch) => {
+    state = { ...state, ...patch };
+    for (const callback of listeners) callback();
+  };
+  const resting = () => doc.hidden || state.prefs.pauseOnBlur && !focused;
+  const pointer = (event) => {
+    if (!media || animation != null || event.pointerType === "touch") return;
+    const x = (0.5 - event.clientX / Math.max(1, win.innerWidth)) * 18;
+    const y = (0.5 - event.clientY / Math.max(1, win.innerHeight)) * 14;
+    animation = win.requestAnimationFrame(() => {
+      animation = null;
+      if (moving && media) media.style.transform = `translate3d(${x}px,${y}px,0) scale(1.05)`;
+    });
+  };
+  function setMotion(enabled) {
+    if (enabled === moving) return;
+    moving = enabled;
+    if (enabled) {
+      win.addEventListener("pointermove", pointer, { passive: true });
+    } else {
+      win.removeEventListener("pointermove", pointer);
+      if (animation != null) win.cancelAnimationFrame(animation);
+      animation = null;
+      if (media) media.style.transform = "";
+    }
+  }
+  const clearLayer = () => {
+    setMotion(false);
+    if (media) {
+      media.onload = media.onloadeddata = media.onerror = null;
+      if (media.tagName === "VIDEO") media.pause();
+      media.removeAttribute("src");
+      if (media.tagName === "VIDEO") media.load();
+    }
+    layer?.remove();
+    frame?.removeAttribute("data-roost-wallpaper");
+    layer = media = void 0;
+  };
+  const playback = () => {
+    setMotion(Boolean(media && state.prefs.parallax && !resting() && win.requestAnimationFrame));
+    if (media?.tagName !== "VIDEO") return;
+    if (resting() || state.prefs.paused) media.pause();
+    else if (media.paused) {
+      const player = media;
+      void player.play()?.catch((error) => {
+        if (player !== media || error.name === "AbortError") return;
+        notify({ error: "\u89C6\u9891\u65E0\u6CD5\u81EA\u52A8\u64AD\u653E\uFF0C\u8BF7\u68C0\u67E5\u683C\u5F0F\u6216\u5C1D\u8BD5\u5176\u4ED6\u89C6\u9891\u3002" });
+      });
+    }
+  };
+  function applyAppearance(prefs) {
+    const [light, dark] = prefs.customTint ? accentPair(prefs.customTint) : TINTS[prefs.tint].slice(1);
+    html.toggleAttribute("data-roost-tint", Boolean(prefs.tint || prefs.customTint));
+    html.toggleAttribute("data-roost-glass", prefs.glass);
+    html.toggleAttribute("data-roost-type", prefs.font !== "system" || prefs.fontSize !== 14);
+    html.style.setProperty("--roost-tint", `light-dark(${light}, ${dark})`);
+    html.style.setProperty("--roost-font", FONTS2[prefs.font]);
+    html.style.setProperty("--roost-size", prefs.fontSize + "px");
+    html.style.setProperty("--roost-surface", prefs.surface + "%");
+    html.style.setProperty("--roost-frost", prefs.frost + "px");
+    html.style.setProperty("--roost-border", prefs.border + "%");
+    html.style.setProperty("--roost-shade", prefs.shade + "%");
+  }
+  function paint() {
+    if (!active) return;
+    const { background, prefs } = state;
+    applyAppearance(prefs);
+    if (!background.url) {
+      observer?.disconnect();
+      clearLayer();
+      return;
+    }
+    const next = doc.querySelector("[data-shell-overlay]")?.parentElement;
+    if (!next) {
+      observer ??= new win.MutationObserver(paint);
+      observer.observe(doc.body, { childList: true, subtree: true });
+      return;
+    }
+    observer?.disconnect();
+    if (next !== frame || !layer?.isConnected || media?.getAttribute("src") !== background.url) {
+      clearLayer();
+      frame = next;
+      layer = doc.createElement("div");
+      layer.className = "rpp-wallpaper-layer";
+      layer.setAttribute("aria-hidden", "true");
+      const video = background.kind === "video";
+      media = doc.createElement(video ? "video" : "img");
+      if (video) {
+        media.muted = true;
+        media.loop = true;
+        media.playsInline = true;
+        media.disablePictureInPicture = true;
+        media.preload = "auto";
+      } else media.alt = "";
+      media[video ? "onloadeddata" : "onload"] = () => {
+        frame.setAttribute("data-roost-wallpaper", "");
+        layer.classList.add("is-loaded");
+      };
+      media.onerror = () => {
+        clearLayer();
+        notify({ error: "\u80CC\u666F\u52A0\u8F7D\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5\u6587\u4EF6\u662F\u5426\u5DF2\u79FB\u52A8\uFF0C\u6216\u6362\u7528\u5176\u4ED6\u56FE\u7247\u6216\u89C6\u9891\u3002" });
+      };
+      layer.append(media);
+      frame.prepend(layer);
+      media.src = background.url;
+    }
+    media.style.objectFit = prefs.fit;
+    media.style.filter = prefs.blur ? `blur(${prefs.blur}px)` : "none";
+    media.style.opacity = String(prefs.strength / 100);
+    playback();
+  }
+  function schedule() {
+    win.clearTimeout(timer);
+    const { prefs, background } = state;
+    if (!active || resting() || state.busy) return;
+    if (background.following) timer = win.setTimeout(() => {
+      void update("refresh");
+    }, 15e3);
+    else if (background.source === "local" && background.library?.length > 1 && prefs.rotation) {
+      timer = win.setTimeout(() => {
+        void update("next");
+      }, prefs.rotation * 1e3);
+    }
+  }
+  async function update(action, id) {
+    if (!active || state.busy) return;
+    const current2 = ++generation;
+    const refresh = action === "refresh";
+    win.clearTimeout(timer);
+    if (!refresh) notify({ busy: action, error: "" });
+    try {
+      let result;
+      switch (action) {
+        case "refresh":
+          result = await bridge.get();
+          break;
+        case "local":
+        case "engine":
+          result = await bridge.pick(action);
+          break;
+        case "select":
+          result = await bridge.select(id);
+          break;
+        case "remove":
+          result = await bridge.remove(id);
+          break;
+        case "next":
+          result = await bridge.next();
+          break;
+        case "clear":
+          result = await bridge.clear();
+          break;
+        case "reset":
+          result = await bridge.reset();
+          break;
+        default:
+          return;
+      }
+      if (current2 !== generation || !result) return;
+      if (!refresh && result.problem && !result.library) {
+        notify({ error: result.problem });
+        return;
+      }
+      if (action === "reset" && !result.problem) {
+        try {
+          win.localStorage.removeItem(KEY);
+        } catch {
+        }
+        notify({ prefs: defaults(reduced) });
+      }
+      if (refresh && result.url && media && JSON.stringify(result) === JSON.stringify(state.background)) return;
+      notify({ background: result, error: result.problem || "" });
+      paint();
+    } catch {
+      if (current2 === generation) notify({ error: "\u6682\u65F6\u65E0\u6CD5\u4F7F\u7528\u684C\u9762\u80CC\u666F\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002" });
+    } finally {
+      if (current2 === generation) {
+        if (!refresh) notify({ busy: "" });
+        schedule();
+      }
+    }
+  }
+  const visibility = () => {
+    playback();
+    if (!resting() && state.background.following) void update("refresh");
+    else schedule();
+  };
+  const focus = () => {
+    focused = true;
+    if (state.prefs.pauseOnBlur) visibility();
+  };
+  const blur = () => {
+    focused = false;
+    if (state.prefs.pauseOnBlur) visibility();
+  };
+  return {
+    getSnapshot: () => state,
+    subscribe(callback) {
+      listeners.add(callback);
+      return () => listeners.delete(callback);
+    },
+    start() {
+      if (active) return;
+      active = true;
+      doc.head.append(style);
+      doc.addEventListener("visibilitychange", visibility);
+      win.addEventListener("focus", focus);
+      win.addEventListener("blur", blur);
+      paint();
+      void update("refresh");
+    },
+    update,
+    adjust(patch) {
+      if (!active || state.busy) return;
+      const prefs = normalizeTheme({ ...state.prefs, ...patch }, reduced);
+      const reschedule = prefs.rotation !== state.prefs.rotation || prefs.pauseOnBlur !== state.prefs.pauseOnBlur;
+      notify({ prefs });
+      paint();
+      if (reschedule) schedule();
+      try {
+        win.localStorage.setItem(KEY, JSON.stringify(prefs));
+      } catch {
+        notify({ error: "\u5916\u89C2\u5DF2\u5E94\u7528\uFF0C\u4F46\u65E0\u6CD5\u4FDD\u5B58\u5230\u4E0B\u6B21\u542F\u52A8\u3002" });
+      }
+    },
+    dispose() {
+      if (!active) return;
+      active = false;
+      generation++;
+      win.clearTimeout(timer);
+      observer?.disconnect();
+      doc.removeEventListener("visibilitychange", visibility);
+      win.removeEventListener("focus", focus);
+      win.removeEventListener("blur", blur);
+      clearLayer();
+      style.remove();
+      for (const name of ["tint", "type", "glass"]) html.removeAttribute("data-roost-" + name);
+      for (const name of ["tint", "font", "size", "surface", "frost", "border", "shade"]) html.style.removeProperty("--roost-" + name);
+      listeners.clear();
+    }
+  };
 }
 
 // client/src/shared/request-scope.js
@@ -57003,12 +57826,15 @@ window.__ModuleLoader__.load({
           }
         }
       });
+      const desktopTheme = createDesktopTheme(globalThis.dshDesktop?.background);
       const services = Object.freeze({
+        desktopTheme,
         ...baseServices,
         desktopStatus,
         desktopMetadata,
         desktopLoginItem: globalThis.dshDesktop?.loginItem,
         dispose() {
+          desktopTheme?.dispose();
           if (desktopStatus !== baseServices.desktopStatus) desktopStatus.dispose?.();
           baseServices.dispose?.();
         },

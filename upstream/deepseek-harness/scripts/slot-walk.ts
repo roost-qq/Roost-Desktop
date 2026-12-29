@@ -53,9 +53,9 @@ export interface SlotRegistration {
   package: string
   /** Component argument as written (identifier, or a trimmed expression). */
   component: string
-  /** `id` literal of a list entry, absent otherwise. */
+  /** Static `id` of a list entry, absent otherwise. */
   id?: string
-  /** `key` literal of a keyed entry, absent otherwise. */
+  /** Static `key` of a keyed entry, absent otherwise. */
   entryKey?: string
   /** SlotMap keys this registration declares as children (they exist while it is mounted). */
   children: string[]
@@ -208,8 +208,8 @@ export function slotRegistrations(file: ScannedFile): SlotRegistration[] {
       if (options !== undefined && ts.isObjectLiteralExpression(options)) {
         const key = stringProperty(options, 'name')
         if (key !== undefined) {
-          const id = stringProperty(options, 'id')
-          const entryKey = stringProperty(options, 'key')
+          const id = stringProperty(options, 'id', bindings)
+          const entryKey = stringProperty(options, 'key', bindings)
           out.push({
             key,
             package: file.package,
@@ -406,14 +406,32 @@ function memberName(name: ts.PropertyName): string {
   return ts.isStringLiteral(name) || ts.isIdentifier(name) ? name.text : name.getText()
 }
 
-/** One string-literal property of an options object literal. */
-function stringProperty(options: ts.ObjectLiteralExpression, name: string): string | undefined {
+/** Read a literal option. Cell identities can also name a string constant in scope. */
+function stringProperty(
+  options: ts.ObjectLiteralExpression, name: string, bindings?: () => ts.TypeChecker,
+): string | undefined {
   for (const property of options.properties) {
-    if (!ts.isPropertyAssignment(property)) continue
+    if (!ts.isPropertyAssignment(property) && !ts.isShorthandPropertyAssignment(property)) continue
     if (memberName(property.name) !== name) continue
-    if (ts.isStringLiteral(property.initializer)) return property.initializer.text
+    const value = ts.isPropertyAssignment(property) ? property.initializer : property.name
+    if (ts.isStringLiteral(value)) return value.text
+    if (bindings && ts.isIdentifier(value)) {
+      const initializer = constantDeclaration(value, bindings())?.initializer
+      if (initializer && ts.isStringLiteral(initializer)) return initializer.text
+    }
   }
   return undefined
+}
+
+/** Resolve the referenced binding without treating parameters or mutable locals as constants. */
+function constantDeclaration(expr: ts.Identifier, checker: ts.TypeChecker): ts.VariableDeclaration | undefined {
+  const symbol = ts.isShorthandPropertyAssignment(expr.parent)
+    ? checker.getShorthandAssignmentValueSymbol(expr.parent)
+    : checker.getSymbolAtLocation(expr)
+  if (symbol === undefined) return undefined
+  const variable = (symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol).valueDeclaration
+  if (variable === undefined || !ts.isVariableDeclaration(variable) || !(variable.parent.flags & ts.NodeFlags.Const)) return undefined
+  return variable
 }
 
 /** Bind the scanned AST and its relative imports without loading installed packages or build outputs. */
@@ -450,14 +468,8 @@ function tableKeys(expr: ts.Expression, bindings: () => ts.TypeChecker, seen: Se
       : [memberName(child.name)])
   }
   if (!ts.isIdentifier(expr)) return []
-  const checker = bindings()
-  const symbol = ts.isShorthandPropertyAssignment(expr.parent)
-    ? checker.getShorthandAssignmentValueSymbol(expr.parent)
-    : checker.getSymbolAtLocation(expr)
-  if (symbol === undefined) return []
-  const variable = (symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol).valueDeclaration
-  if (variable === undefined || !ts.isVariableDeclaration(variable) || variable.initializer === undefined
-    || !(variable.parent.flags & ts.NodeFlags.Const) || seen.has(variable)) return []
+  const variable = constantDeclaration(expr, bindings())
+  if (variable?.initializer === undefined || seen.has(variable)) return []
   seen.add(variable)
   return tableKeys(variable.initializer, bindings, seen)
 }

@@ -112,7 +112,7 @@ export function apply(ctx: ClientContext): void {
       }
       return navigateRoostProductPanel(
         id,
-        panelId => { ctx.layout.selectPanel(panelId) },
+        (panelId) => { ctx.layout.selectPanel(panelId) },
         () => request === latestProductNavigation,
       )
     },

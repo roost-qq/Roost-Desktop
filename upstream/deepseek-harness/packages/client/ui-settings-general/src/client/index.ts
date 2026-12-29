@@ -264,13 +264,13 @@ export function apply(ctx: ClientContext): void {
       const shellStore: typeof shellHandle = { ...shellHandle, create: () => shellInstance }
       // Keep this as a child fiber: the settings owner stays mounted while a
       // late, unloaded, or reloaded sidebar provides its installer service.
-      const dshNavigationFiber = ctx.inject(['roostDshNavigation'], bridgeCtx => {
+      const dshNavigationFiber = ctx.inject(['roostDshNavigation'], (bridgeCtx) => {
         bridgeCtx.effect(() => bridgeCtx.roostDshNavigation.install({
-          openModelSettings: section => {
+          openModelSettings: (section) => {
             shellInstance.actions.openSection(section ?? 'models')
             return true
           },
-          subscribeSettingsClosed: listener => {
+          subscribeSettingsClosed: (listener) => {
             let wasOpen = shellInstance.getSnapshot().open
             return shellInstance.subscribe(() => {
               const open = shellInstance.getSnapshot().open
@@ -279,7 +279,7 @@ export function apply(ctx: ClientContext): void {
               if (closed) listener()
             })
           },
-          selectPanel: panelId => bridgeCtx.layout.selectPanel(panelId),
+          selectPanel: bridgeCtx.layout.selectPanel.bind(bridgeCtx.layout),
           getActivePanelId: () => bridgeCtx.layout.panelInfo.getSnapshot().activePanelId,
         }), 'ui-settings-general: Roost DSH navigation bridge')
       })

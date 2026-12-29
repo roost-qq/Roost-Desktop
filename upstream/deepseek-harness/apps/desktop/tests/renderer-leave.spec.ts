@@ -6,6 +6,8 @@ import {
   isDesktopRendererLeaveResponse,
 } from '../src/roost/renderer-leave.ts'
 
+type SendRequest = Parameters<DesktopRendererLeaveCoordinator['request']>[0]
+
 afterEach(() => {
   vi.useRealTimers()
 })
@@ -13,7 +15,7 @@ afterEach(() => {
 describe('DesktopRendererLeaveCoordinator', () => {
   it('sends one narrow request and proceeds only on its matching true response', async () => {
     const coordinator = new DesktopRendererLeaveCoordinator()
-    const send = vi.fn()
+    const send = vi.fn<SendRequest>()
     const result = coordinator.request(send)
     expect(send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ reason: 'quit' }))
     const request = send.mock.calls[0]![0]
@@ -26,7 +28,7 @@ describe('DesktopRendererLeaveCoordinator', () => {
 
   it('joins repeated quit attempts and cancels them on a false response', async () => {
     const coordinator = new DesktopRendererLeaveCoordinator()
-    const send = vi.fn()
+    const send = vi.fn<SendRequest>()
     const first = coordinator.request(send)
     const second = coordinator.request(send)
     expect(second).toBe(first)
@@ -39,7 +41,7 @@ describe('DesktopRendererLeaveCoordinator', () => {
   it('times out as cancellation and ignores a late response', async () => {
     vi.useFakeTimers()
     const coordinator = new DesktopRendererLeaveCoordinator()
-    const send = vi.fn()
+    const send = vi.fn<SendRequest>()
     const result = coordinator.request(send)
     const request = send.mock.calls[0]![0]
     await vi.advanceTimersByTimeAsync(DESKTOP_RENDERER_LEAVE_TIMEOUT_MS)

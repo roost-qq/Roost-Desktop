@@ -7,6 +7,7 @@ import { AGENT_NOTE_CLASSES, agentNoteRoot } from './agent-note-tree.ts'
 import {
   extendArchiveManifest,
   parseArchiveManifest,
+  readArchiveBaseline,
   renderArchiveManifest,
   validateArchiveArtifacts,
   validateArchiveManifestExtension,
@@ -23,7 +24,6 @@ if (args.length > 0 && !writeMode) {
 const archiveRoot = resolve(agentNoteRoot, 'archived')
 const manifestPath = resolve(archiveRoot, 'manifest.json')
 const repoRoot = resolve(agentNoteRoot, '../..')
-const manifestRepoPath = '.agents/notes/archived/manifest.json'
 const errors: string[] = []
 const allowedRootFiles = new Set(['AGENTS.md', 'manifest.json'])
 const kinds = new Set<string>()
@@ -65,13 +65,6 @@ function runGit(args: string[]): string {
   return result.stdout
 }
 
-function readBaselineManifest(ref: string): ArchiveManifest {
-  runGit(['cat-file', '-e', `${ref}^{commit}`])
-  const manifestEntry = runGit(['ls-tree', '--name-only', ref, '--', manifestRepoPath]).trim()
-  if (manifestEntry === '') return { version: 1, files: {} }
-  return parseArchiveManifest(runGit(['show', `${ref}:${manifestRepoPath}`]))
-}
-
 let manifest: ArchiveManifest = { version: 1, files: {} }
 if (existsSync(manifestPath)) {
   try {
@@ -86,7 +79,7 @@ if (existsSync(manifestPath)) {
 // CI supplies its trusted pre-change commit; local writes compare with committed HEAD.
 const baselineRef = process.env.DSH_ARCHIVE_BASE_REF ?? 'HEAD'
 try {
-  const baseline = readBaselineManifest(baselineRef)
+  const baseline = readArchiveBaseline(baselineRef, runGit)
   errors.push(...validateArchiveManifestExtension(baseline, manifest))
 } catch (error: unknown) {
   errors.push(`archived/manifest.json: cannot read baseline ${JSON.stringify(baselineRef)}: ${error instanceof Error ? error.message : String(error)}`)

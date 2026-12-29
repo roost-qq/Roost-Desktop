@@ -879,6 +879,7 @@ export function createProductIntegration({
           desktopManaged: true,
         })
         installBridge()
+        services?.desktopTheme?.start()
         const userAlreadyMoved = navigationIntentGeneration !== productIntentAtApplyStart
           || layoutIntentGeneration > 0
           || activePanelIdOf(layout) !== initialPanelId

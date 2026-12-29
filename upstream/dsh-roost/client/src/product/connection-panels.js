@@ -27,7 +27,7 @@ export function ownerBindingCapability(setup) {
     return Object.freeze({
       kind: 'service-unknown',
       title: 'Roost 服务状态暂未确认',
-      message: '请重新检查服务状态，或前往高级机器人管理继续。',
+      message: '请到连接概览查看服务状态。',
       canManage: true,
     })
   }
@@ -35,8 +35,8 @@ export function ownerBindingCapability(setup) {
     return Object.freeze({
       kind: 'unsupported',
       title: '此处暂时无法绑定主人',
-      message: '请在高级机器人管理中设置主人。',
-      canManage: true,
+      message: '当前服务不支持绑定主人，可先跳过，更新桌面版后再试。',
+      canManage: false,
     })
   }
   if (setup.ownersApi === true) {
@@ -50,7 +50,7 @@ export function ownerBindingCapability(setup) {
   return Object.freeze({
     kind: 'unknown',
     title: '主人绑定能力暂未确认',
-    message: '请重新检查，或前往高级机器人管理继续。',
+    message: '请稍后重试，或到连接概览检查服务状态。',
     canManage: true,
   })
 }
@@ -545,7 +545,7 @@ export function createConnectionPanels(React, uiDeps = {}) {
           h(Button, { variant: 'primary', busy: Boolean(busy), onClick: confirmWrite }, busy || '核对本机配置'),
           issue?.reviewed && h(Button, { disabled: Boolean(busy), onClick: chooseAgain }, manualSelected ? '继续编辑' : '重新接入')),
         action,
-        issue?.service && onManage && h('div', null, h(Button, { onClick: onManage }, '前往服务管理')),
+        issue?.service && onManage && h('div', null, h(Button, { onClick: onManage }, '前往服务启停')),
         onCancel && !dirty && !busy && !uncertain.current && h('div', null,
           h(Button, { variant: 'quiet', onClick: onCancel }, '取消更换'))))
   }
@@ -797,11 +797,11 @@ export function createConnectionPanels(React, uiDeps = {}) {
           },
             h('div', { className: 'rpp-stack' },
               h('span', null, bindingCapability.message),
-              bindingCapability.canManage
+              bindingCapability.canManage && onManage
                 ? h(Button, {
                     variant: 'secondary',
                     onClick: () => onManage?.(),
-                  }, '打开连接管理')
+                  }, '前往服务启停')
                 : null))
         : h('div', { className: 'rpp-stack' },
             owners.map((id) => h('div', { className: 'rpp-list-row', key: id },

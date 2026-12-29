@@ -4,6 +4,7 @@ import {
   createProductIntegration,
 } from './app/product-runtime.js'
 import { createProductViews } from './product/index.js'
+import { createDesktopTheme } from './product/desktop-theme.js'
 import { createClientServices } from './shared/index.js'
 
 window.__ModuleLoader__.load({
@@ -60,12 +61,15 @@ window.__ModuleLoader__.load({
           }
         },
       })
+      const desktopTheme = createDesktopTheme(globalThis.dshDesktop?.background)
       const services = Object.freeze({
+        desktopTheme,
         ...baseServices,
         desktopStatus,
         desktopMetadata,
         desktopLoginItem: globalThis.dshDesktop?.loginItem,
         dispose() {
+          desktopTheme?.dispose()
           if (desktopStatus !== baseServices.desktopStatus) desktopStatus.dispose?.()
           baseServices.dispose?.()
         },

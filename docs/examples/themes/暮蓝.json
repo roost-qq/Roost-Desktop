@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "tint": 1,
+  "customTint": "",
+  "strength": 60,
+  "blur": 0,
+  "fit": "cover",
+  "paused": false,
+  "pauseOnBlur": true,
+  "parallax": false,
+  "rotation": 0,
+  "glass": true,
+  "surface": 84,
+  "frost": 16,
+  "border": 30,
+  "shade": 8,
+  "font": "sans",
+  "fontSize": 15
+}

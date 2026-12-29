@@ -304,7 +304,7 @@ function openRegistration(t, options = {}) {
   const { ConnectionPanel } = createConnectionView(React)
   const view = render(React.createElement(ConnectionPanel, {
     services: rig.services, route: { section: 'connections', page: 'registration' },
-    navigate: route => nav.push(route.page),
+    navigate: route => nav.push(route),
   }))
   t.after(() => { view.unmount(); rig.dispose() })
   return {
@@ -350,7 +350,7 @@ test('registration opens read-only and a configured main can proceed or cancel r
   fireEvent.click(button('取消更换'))
   await screen.findByText('QQ 机器人已在线')
   fireEvent.click(button('前往直连与主人'))
-  assert.deepEqual(rig.nav, ['pairing'])
+  assert.deepEqual(rig.nav.map(route => route.page), ['pairing'])
   assert.deepEqual(rig.posts(), [])
   assert.doesNotMatch(rig.container.textContent, /existing-id|\/setup|凭证未保存/)
 })
@@ -460,8 +460,11 @@ test('an unconfirmed restart does not report the old account online', async t =>
   await screen.findByText('需要重启 Roost')
   assert.ok(screen.getByText('凭证已保存'))
   assert.equal(rig.count('/account/bots'), 0)
-  fireEvent.click(button('前往服务管理'))
-  assert.deepEqual(rig.nav, ['management'])
+  fireEvent.click(button('前往服务启停'))
+  assert.equal(rig.nav.length, 1)
+  assert.equal(rig.nav[0].section, 'connections')
+  assert.equal(rig.nav[0].page, 'overview')
+  assert.equal(rig.nav[0].subHint, 'service')
   assert.deepEqual(rig.posts(), ['/setup/bot'])
 })
 

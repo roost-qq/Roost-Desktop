@@ -156,11 +156,21 @@ describe('publishableImage', () => {
     const { root } = fixture()
     const outside = mkdtempSync(join(tmpdir(), 'dsh-doc-site-outside-'))
     roots.push(outside)
-    writeFileSync(join(outside, 'secret.png'), 'not really a png\n')
-    symlinkSync(join(outside, 'secret.png'), join(root, 'packages/linked.png'))
+    const image = join(outside, 'secret.png')
+    writeFileSync(image, 'not really a png\n')
+    // Windows directory junctions work without the file symlink privilege.
+    const junction = process.platform === 'win32'
+    const link = join(root, 'packages', junction ? 'linked' : 'linked.png')
+    const linkedImage = junction ? join(link, 'secret.png') : link
+    symlinkSync(junction ? outside : image, link, junction ? 'junction' : 'file')
 
-    expect(publishableImage(join(root, 'packages/linked.png'), realpathSync(root))).toBeUndefined()
-    expect(publishableImage(join(outside, 'secret.png'), realpathSync(root))).toBeUndefined()
+    try {
+      expect(realpathSync(linkedImage)).toBe(realpathSync(image))
+      expect(publishableImage(linkedImage, realpathSync(root))).toBeUndefined()
+      expect(publishableImage(image, realpathSync(root))).toBeUndefined()
+    } finally {
+      unlinkSync(link)
+    }
   })
 
   it('refuses a directory', () => {

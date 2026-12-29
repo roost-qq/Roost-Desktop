@@ -47,7 +47,9 @@ root 作用域的 `sidebar.panellist.actions` list 有注册项时，导航区�
 
 ### Roost 产品导航
 
-可选 Roost 产品策略仅在 dsh-roost 注册全部八个 canonical `roost-product-*` 条目后启用。它随后在会话面板保留 Workspace 与会话树，在管理面板隐藏该树，并让产品点击先经过 app 持有的未保存导航桥，再调用 `layout.selectPanel()`。导航 id 与 target 定义在 [`roost-product-nav.tsx`](src/client/roost-product-nav.tsx)；[`roost-dsh-navigation-bridge.ts`](src/client/roost-dsh-navigation-bridge.ts) 提供可撤销的 `roostDshNavigation` installer，以及 `openModelSettings`、`selectPanel` 和 `getActivePanelId` 方法。这些注册不存在时，普通插件导航保持不变。
+可选 Roost 产品策略仅在 dsh-roost 注册全部八个 canonical `roost-product-*` 条目后启用。它随后在会话面板保留 Workspace 与会话树，在管理面板隐藏该树，并让产品点击先经过 app 持有的未保存导航桥，再调用 `layout.selectPanel()`。导航 id 与 target 定义在 [`roost-product-nav.tsx`](src/client/roost-product-nav.tsx)。这些注册不存在时，普通插件导航保持不变。
+
+侧栏在客户端提供 [`ctx.roostDshNavigation.install(options)`](src/client/roost-dsh-navigation-bridge.ts)。设置插件通过该方法向 Roost 渲染进程提供 `openModelSettings`、`subscribeSettingsClosed`、`selectPanel` 和 `getActivePanelId`。卸载时会移除本次安装的订阅，且仅在当前导航桥仍由本次安装提供时恢复先前的导航桥。
 
 ### 折叠行为
 

@@ -185,7 +185,8 @@ export async function navigateRoostProductPanel(
     return true
   }
 
-  let result: RoostProductPanelCommit
+  // The app-owned global bridge can return a value outside its TypeScript declaration.
+  let result: { readonly committed: unknown }
   try {
     result = await bridge.requestPanel(id)
   } catch {

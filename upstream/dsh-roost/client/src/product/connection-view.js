@@ -6,7 +6,6 @@ export const CONNECTION_PAGES = Object.freeze([
   Object.freeze({ id: 'overview', label: '连接概览' }),
   Object.freeze({ id: 'registration', label: '账号注册' }),
   Object.freeze({ id: 'pairing', label: '直连与主人' }),
-  Object.freeze({ id: 'management', label: '服务与管理' }),
 ])
 
 export function createConnectionView(React, uiDeps = {}) {
@@ -20,7 +19,6 @@ export function createConnectionView(React, uiDeps = {}) {
     Notice,
     Tabs,
     KeyValue,
-    Empty,
   } = ui
   const h = React.createElement
   const ReconnectButton = createReconnectButton(React, Button)
@@ -260,8 +258,8 @@ export function createConnectionView(React, uiDeps = {}) {
       unavailable: ['暂时无法确认机器人状态', '请检查 Roost 服务是否正常，再重新检查。'],
       stopped: ['Roost 服务未运行', '本机已保存机器人凭证。启动服务后会自动检查在线状态。'],
       startFailed: ['暂时无法确认服务已启动', '凭证已保存。请先重新检查服务状态，无需重复提交。'],
-      restart: ['需要重启 Roost', '新凭证可能尚未生效。请前往服务管理，停止再启动 Roost 后返回这里。'],
-      mismatch: ['服务尚未加载当前机器人', '请在服务管理中重启 Roost，再检查账号状态。'],
+      restart: ['需要重启 Roost', '新凭证可能尚未生效。请在连接概览停止再启动服务，然后返回这里。'],
+      mismatch: ['服务尚未加载当前机器人', '请在连接概览重启服务，再检查账号状态。'],
       offline: ['机器人暂未在线', '连接 QQ 可能需要一点时间。稍后重新检查，若仍离线，请核对网络和机器人凭证。'],
       connecting: ['正在连接 QQ', '连接后会自动更新在线状态。'],
       retrying: ['自动重连中', '网络恢复后会自动连接，也可立即重试。'],
@@ -295,7 +293,7 @@ export function createConnectionView(React, uiDeps = {}) {
         }, '重新检查'),
         !online && h(Button, {
           variant: ['restart', 'uninstalled'].includes(phase) ? 'primary' : 'secondary', onClick: onManage,
-        }, '前往服务管理'),
+        }, '前往服务启停'),
         canChange && h(Button, {
           variant: 'quiet', onClick: () => {
             generation.current++
@@ -304,7 +302,7 @@ export function createConnectionView(React, uiDeps = {}) {
         }, '更换机器人凭证')))
   }
 
-  function ConnectionPanel({ panelId, section, route, navigate, services, legacy }) {
+  function ConnectionPanel({ route, navigate, services }) {
     const page = CONNECTION_PAGES.some((item) => item.id === route?.page)
       ? route.page
       : 'overview'
@@ -312,6 +310,17 @@ export function createConnectionView(React, uiDeps = {}) {
       section: 'connections',
       page: nextPage,
       scope: route?.scope,
+    })
+    const serviceRef = React.useRef(null)
+    const showService = () => {
+      serviceRef.current?.scrollIntoView?.({ block: 'nearest' })
+      serviceRef.current?.focus?.({ preventScroll: true })
+    }
+    React.useEffect(() => {
+      if (page === 'overview' && route?.subHint === 'service') showService()
+    }, [page, route?.subHint])
+    const openService = () => page === 'overview' ? showService() : navigate?.({
+      section: 'connections', page: 'overview', subHint: 'service', scope: route?.scope,
     })
     const body = page === 'registration'
       ? h(Section, {
@@ -321,7 +330,7 @@ export function createConnectionView(React, uiDeps = {}) {
         h(RegistrationPanel, {
           services,
           onPair: () => setPage('pairing'),
-          onManage: () => setPage('management'),
+          onManage: openService,
         }))
       : page === 'pairing'
         ? h(Section, {
@@ -333,60 +342,40 @@ export function createConnectionView(React, uiDeps = {}) {
             api: services?.api,
             requestScope: services?.requestScope,
             dirtyForms: services?.dirtyForms,
-            onManage: () => setPage('management'),
+            onManage: openService,
           }))
-        : page === 'management'
-          ? h(Section, {
+        : h('div', { className: 'rpp-stack' },
+            h(Section, {
               index: '01',
-              title: '机器人服务',
-              description: '启动或停止服务，管理机器人身份和高级功能。',
+              title: '账号与直连状态',
+              description: 'QQ 在线并接通直连后，电脑才能接收消息。',
             },
-            h('div', { className: 'rpp-stack' },
-              h(LifecycleControls, { services }),
-              typeof legacy?.LegacyPage === 'function'
-                ? h(legacy.LegacyPage, {
-                    tab: route?.tab || 'bot-self',
-                    subHint: route?.subHint,
-                    embedded: true,
-                    navigate,
-                    title: '高级机器人管理',
-                  })
-                : h(Empty, { title: '高级机器人管理暂时不可用' },
-                    '请先启动机器人服务，再从诊断页查看详细信息。')))
-          : h('div', { className: 'rpp-stack' },
-              h(Section, {
-                index: '01',
-                title: '账号与直连状态',
-                description: 'QQ 在线并接通直连后，电脑才能接收消息。',
-              },
-                h('div', { className: 'rpp-grid' },
-                  h(panels.AccountStatus, {
-                    api: services?.api,
-                    requestScope: services?.requestScope,
-                  }),
-                  h('article', { className: 'rpp-card rpp-surface' },
-                    h('h3', null, '接入机器人'),
-                    h('p', { className: 'rpp-note' },
-                      '扫码或填写已有凭证。机器人在线后配置直连，主人可稍后绑定。'),
-                    h('div', { className: 'rpp-row' },
-                      h(Button, { variant: 'primary', onClick: () => setPage('registration') }, '接入 QQ 机器人'),
-                      h(Button, { onClick: () => setPage('pairing') }, '配置直连')))
-                )),
-              h(Section, {
-                index: '02',
-                title: '主人与配对',
-              },
-                h(panels.PairOwnerPanel, {
+              h('div', { className: 'rpp-grid' },
+                h(panels.AccountStatus, {
                   api: services?.api,
                   requestScope: services?.requestScope,
-                  dirtyForms: services?.dirtyForms,
-                  onManage: () => setPage('management'),
-                })),
-              h(Section, {
-                index: '03',
-                title: '服务启停',
-              },
-                h(LifecycleControls, { services })))
+                }),
+                h('article', { className: 'rpp-card rpp-surface' },
+                  h('h3', null, '接入机器人'),
+                  h('p', { className: 'rpp-note' },
+                    '扫码或填写已有凭证。机器人在线后配置直连，主人可稍后绑定。'),
+                  h('div', { className: 'rpp-row' },
+                    h(Button, { variant: 'primary', onClick: () => setPage('registration') }, '接入 QQ 机器人'),
+                    h(Button, { onClick: () => setPage('pairing') }, '配置直连')))
+              )),
+            h(Section, {
+              index: '02',
+              title: '主人与配对',
+            },
+              h(panels.PairOwnerPanel, {
+                api: services?.api,
+                requestScope: services?.requestScope,
+                dirtyForms: services?.dirtyForms,
+                onManage: openService,
+              })),
+            h('div', { ref: serviceRef, tabIndex: -1 },
+              h(Section, { index: '03', title: '服务启停' },
+                h(LifecycleControls, { services }))))
 
     return h(Page, {
       title: '连接',

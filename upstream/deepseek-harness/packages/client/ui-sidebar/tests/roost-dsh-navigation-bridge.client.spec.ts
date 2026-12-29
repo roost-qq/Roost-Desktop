@@ -18,7 +18,7 @@ describe('Roost DSH navigation bridge', () => {
     })
     globalThis.__ROOST_DSH_NAVIGATION_BRIDGE__ = previous
     const openModelSettings = vi.fn(() => true)
-    const selectPanel = vi.fn()
+    const selectPanel = vi.fn(async () => true)
     const dispose = installRoostDshNavigationBridge({
       openModelSettings,
       selectPanel,
@@ -29,7 +29,7 @@ describe('Roost DSH navigation bridge', () => {
 
     await expect(Promise.resolve(bridge.openModelSettings())).resolves.toBe(true)
     expect(openModelSettings).toHaveBeenCalledExactlyOnceWith('models')
-    bridge.selectPanel('roost-product-models' as MainPanelId)
+    expect(await bridge.selectPanel('roost-product-models' as MainPanelId)).toBe(true)
     expect(selectPanel).toHaveBeenCalledWith('roost-product-models')
     expect(bridge.getActivePanelId()).toBe('roost-product-home')
 

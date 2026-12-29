@@ -116,8 +116,9 @@ describe('Roost Desktop product selection', () => {
       .toThrow('win32 x64 unsigned')
     expect(() => validateRoostDesktopProduct(ROOST, WINDOWS, { unsigned: false }))
       .toThrow('win32 x64 unsigned')
-    expect(() => validateDesktopPackageEnvironment(ROOST, WINDOWS, { unsigned: false }))
-      .toThrow('win32 x64 unsigned')
+    expect(() => {
+      validateDesktopPackageEnvironment(ROOST, WINDOWS, { unsigned: false })
+    }).toThrow('win32 x64 unsigned')
   })
 })
 
@@ -128,7 +129,9 @@ describe('Roost Desktop manual-update packaging', () => {
       DSH_DESKTOP_AUTO_UPDATE_ENV: 'production',
       DSH_DESKTOP_MANDATORY_UPDATE_PROD_ORIGIN: 'not-a-url',
     })).toBeUndefined()
-    expect(() => validateDesktopPackageEnvironment(ROOST, WINDOWS, { unsigned: true })).not.toThrow()
+    expect(() => {
+      validateDesktopPackageEnvironment(ROOST, WINDOWS, { unsigned: true })
+    }).not.toThrow()
   })
 
   it('packages fixed Roost identity without protocols, publish, update channel, or policy metadata', () => {
@@ -148,10 +151,10 @@ describe('Roost Desktop manual-update packaging', () => {
       win: { forceCodeSigning: false },
       extraMetadata: {
         dshDesktopAppId: ROOST_DESKTOP_PRODUCT.appId,
-        roostDesktop: { productRelease: '0.4.0-beta.10', updateMode: 'manual' },
+        roostDesktop: { productRelease: '1.0.0', updateMode: 'manual' },
       },
     })
-    expect(config.artifactName).toBe('roost-desktop-0.4.0-beta.10-${os}-${arch}-unsigned.${ext}')
+    expect(config.artifactName).toBe('roost-desktop-1.0.0-${os}-${arch}-unsigned.${ext}')
     expect(config.electronLanguages).toEqual(['zh-CN', 'en-US'])
     expect(config.asarUnpack.join('\n')).not.toMatch(/libreoffice-kit-win32-x64/u)
     expect(config.nsis.include).toMatch(/roost-installer\.nsh$/u)
@@ -228,6 +231,8 @@ describe('Roost Desktop manual-update packaging', () => {
       .toBeLessThan(cleanRegistration.indexOf('Delete "$PLUGINSDIR\\unowned-path"'))
     expect(roostReturn)
       .toBeLessThan(cleanRegistration.indexOf('Call un.RunRegistrationCleanup'))
-    expect(uninstaller).toMatch(/Function un\.FinishCleanup[\s\S]+?!ifdef ROOST_DESKTOP_MANUAL_PRODUCT\s+StrCpy \$UnRegistrationEligible 0\s+!else/u)
+    expect(uninstaller).toMatch(
+      /Function un\.FinishCleanup[\s\S]+?!ifdef ROOST_DESKTOP_MANUAL_PRODUCT\s+StrCpy \$UnRegistrationEligible 0\s+!else/u,
+    )
   })
 })

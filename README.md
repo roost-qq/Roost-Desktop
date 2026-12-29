@@ -2,6 +2,34 @@
 
 Roost Desktop 是 Windows x64 桌面整合版。可以在一个窗口里接入模型和 QQ 机器人，管理工作区、会话、人格、记忆、权限和插件。
 
+## 1.0.0 · 首个正式版
+
+[下载 Windows x64 安装包](https://github.com/roost-qq/Roost-Desktop/releases/download/v1.0.0/roost-desktop-1.0.0-win-x64-unsigned.exe) · [正式版说明和文件校验](https://github.com/roost-qq/Roost-Desktop/releases/tag/v1.0.0)
+
+### 连接与服务
+
+- 首次接入使用 **工作台 → 配置向导**。之后可在 **连接** 里检查账号状态、更换凭证、配置直连或绑定主人。
+- 连接页精简为 **连接概览、账号注册、直连与主人**。启动和停止服务统一放在 **连接概览 → 服务启停**。
+- 开发者可在 **设置 → 高级管理与接口 → QQ 接口调试** 查询机器人身份、管理全局菜单和指令面板。
+
+### 外观与个性化
+
+打开 **设置 → 外观与个性化**，或按 **Ctrl+K** 在设置页搜索“壁纸”。桌面外观的更改会立即生效，自动保存在本机。
+
+- **壁纸库** 可以多选图片和视频，按添加顺序保留最近的 24 项。选中一张本地壁纸后，点 **下一张** 手动切换，或选择 15 秒、1 分钟、5 分钟、15 分钟、1 小时轮播。至少需要两项。连接 Wallpaper Engine 后，轮播会暂停，点本地缩略图即可切回。
+- **质感与配色** 提供通透、柔雾、专注三组搭配。可单独调节面板不透明度、玻璃模糊、边框亮度与壁纸遮罩，或选用自定义主题色。玻璃与遮罩在有壁纸时生效。
+- **字体与动效** 可以更换界面字体、调节字号、启用鼠标视差或在窗口失焦时暂停播放与轮播。
+- **导出预设** 保存 Roost 外观与播放设置为 JSON。预设不带壁纸、路径或图库，可在另一台电脑上导入并选择本地壁纸。仅支持 Roost 桌面版预设，文件上限 8 KB。可下载[青岚、暮蓝和暖墨三套示例](docs/examples/themes)，选择其中一个 JSON 文件导入。
+- **清除当前** 会断开联动或隐藏当前背景，保留图库和外观设置。**恢复默认** 会清空图库记录并重置外观。两项操作均保留原文件和系统壁纸。
+
+个性化功能参考了 [dsh-wallpaper-engine](https://github.com/elysia395/dsh-wallpaper-engine#readme) 的壁纸、玻璃与字体分组，使用 Roost 自己的本地文件和预设实现。
+
+### 图片、视频和 Wallpaper Engine
+
+- **选择图片或视频** 支持 PNG、JPEG、WebP、GIF、MP4、M4V 和 WebM。视频静音循环播放，窗口隐藏时暂停。系统启用减少动态效果时，视频默认暂停。
+- **连接 Wallpaper Engine** 后选择安装目录里的 `config.json`。窗口可见时每 15 秒检查一次主屏的壁纸选择。若只想使用一张壁纸，选该项目里的 `project.json`。支持引擎的 `projects` 目录和 Steam 创意工坊的 `workshop/content/431960` 目录。
+- Roost 独立播放视频，不同步播放进度。场景和网页项目仅显示可用的预览图。文件不可用时可重新选择。Roost 只读取本机文件，不会启动外部项目、捕获桌面或修改 Wallpaper Engine 配置。
+
 ## 0.4.0-beta.10 · 设置搜索与 MCP 服务
 
 - 打开「设置」即可在最上方搜索功能。向下滚动后，按 **Ctrl+K** 回到搜索框，按 **Esc** 清空关键词。点击「全部功能入口」可按分类查看。
@@ -33,7 +61,7 @@ Roost Desktop 是 Windows x64 桌面整合版。可以在一个窗口里接入�
 - 修复模型请求重试耗尽后，排队的下一条输入可能一直等待的问题。
 - Windows 构建优先选择带 C++ 工具的正式版 Visual Studio。没有匹配的正式版时，再查找 Preview 或 Insiders。
 
-**从 0.3 或更早版本升级**时，即使旧面板显示「内核已是最新」，仍需[下载完整 Windows 安装包](https://github.com/roost-qq/Roost-Desktop/releases/download/v0.4.0-beta.10/roost-desktop-0.4.0-beta.10-win-x64-unsigned.exe)。请先备份重要数据，再沿用原安装位置。无需删除用户目录或单独安装 `dsh-roost`。旧版的独立内核通道已停止更新。
+**从 0.3 或更早版本升级**时，即使旧面板显示「内核已是最新」，仍需[下载完整 Windows 安装包](https://github.com/roost-qq/Roost-Desktop/releases/download/v1.0.0/roost-desktop-1.0.0-win-x64-unsigned.exe)。请先备份重要数据，再沿用原安装位置。无需删除用户目录或单独安装 `dsh-roost`。旧版的独立内核通道已停止更新。
 
 ## 0.4.0-beta.4 · 整版更新
 
@@ -50,9 +78,9 @@ Roost Desktop 是 Windows x64 桌面整合版。可以在一个窗口里接入�
 
 ## 下载与安装
 
-[下载 Windows x64 完整安装包](https://github.com/roost-qq/Roost-Desktop/releases/download/v0.4.0-beta.10/roost-desktop-0.4.0-beta.10-win-x64-unsigned.exe) · [发布说明](https://github.com/roost-qq/Roost-Desktop/releases/tag/v0.4.0-beta.10) · [SHA-256 校验值](https://github.com/roost-qq/Roost-Desktop/releases/download/v0.4.0-beta.10/SHA256SUMS.txt)
+[下载 Windows x64 完整安装包](https://github.com/roost-qq/Roost-Desktop/releases/download/v1.0.0/roost-desktop-1.0.0-win-x64-unsigned.exe) · [发布说明](https://github.com/roost-qq/Roost-Desktop/releases/tag/v1.0.0) · [SHA-256 校验值](https://github.com/roost-qq/Roost-Desktop/releases/download/v1.0.0/SHA256SUMS.txt)
 
-测试版未签名，请核对来源和 SHA-256。
+Windows 安装包尚未签名，请核对下载来源和 SHA-256。
 
 升级前先备份重要数据和工作区。直接运行新版完整安装包，建议沿用原安装位置以保留工作区路径。若正在回复消息，可等回复结束再确认关闭。如果应用提示有未保存的内容，先处理提示，再点安装窗口里的「重试」。静默安装遇到正在运行的实例会取消。旧版下载的独立更新包不会被加载。请保留 `%LOCALAPPDATA%\RoostDesktop` 文件夹，里面有配置、会话、插件和配对信息。
 

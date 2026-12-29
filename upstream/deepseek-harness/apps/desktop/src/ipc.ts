@@ -13,6 +13,27 @@ import type { DesktopProductMetadata } from './desktop-product-metadata.ts'
 /** Only the product's own startup entry can be switched. Windows may disable it independently. */
 export type LoginItemState = 'on' | 'off' | 'blocked' | 'conflict' | 'unsupported'
 
+/** A local wallpaper with an opaque, per-launch ID and a revocable preview URL. */
+export interface DesktopBackgroundEntry {
+  readonly id: string
+  readonly title: string
+  readonly kind: 'image' | 'video'
+  readonly url: string
+}
+
+/** Product wallpaper metadata. Paths stay in the main process. */
+export interface DesktopBackgroundState {
+  readonly source: 'none' | 'local' | 'engine'
+  readonly library: readonly DesktopBackgroundEntry[]
+  readonly activeId?: string
+  readonly title?: string
+  readonly kind?: 'image' | 'video'
+  readonly url?: string
+  readonly following?: boolean
+  readonly preview?: boolean
+  readonly problem?: string
+}
+
 /** IPC channel names kept private to the desktop application bundle. */
 export const DESKTOP_IPC = {
   fileSave: 'dsh-desktop:file-save',
@@ -40,6 +61,13 @@ export const DESKTOP_IPC = {
   productMetadata: 'dsh-desktop:product-metadata',
   loginItemGet: 'roost-desktop:login-item-get',
   loginItemSet: 'roost-desktop:login-item-set',
+  backgroundRead: 'roost-desktop:background-read',
+  backgroundPick: 'roost-desktop:background-pick',
+  backgroundSelect: 'roost-desktop:background-select',
+  backgroundRemove: 'roost-desktop:background-remove',
+  backgroundNext: 'roost-desktop:background-next',
+  backgroundClear: 'roost-desktop:background-clear',
+  backgroundReset: 'roost-desktop:background-reset',
   rendererLeaveRequest: 'dsh-desktop:renderer-leave-request',
   rendererLeaveResponse: 'dsh-desktop:renderer-leave-response',
   localeBootstrap: 'dsh-desktop:locale-bootstrap',
@@ -137,6 +165,16 @@ export interface DshDesktopProductApi {
   readonly loginItem: {
     get(): Promise<LoginItemState>
     set(enabled: boolean): Promise<LoginItemState>
+  }
+  /** Only the native picker can add media. Rotation can advance an active local collection without a gesture. */
+  readonly background: {
+    get(): Promise<DesktopBackgroundState>
+    pick(source: 'local' | 'engine'): Promise<DesktopBackgroundState | null>
+    select(id: string): Promise<DesktopBackgroundState>
+    remove(id: string): Promise<DesktopBackgroundState>
+    next(): Promise<DesktopBackgroundState>
+    clear(): Promise<DesktopBackgroundState>
+    reset(): Promise<DesktopBackgroundState>
   }
   /** Dirty-state gate for a true quit; hides and renderer closes never emit it. */
   readonly rendererLeave: DshDesktopRendererLeaveApi

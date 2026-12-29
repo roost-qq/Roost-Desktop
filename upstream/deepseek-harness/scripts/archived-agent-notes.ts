@@ -45,6 +45,20 @@ export function parseArchiveManifest(content: string): ArchiveManifest {
   return { version: 1, files }
 }
 
+/**
+ * Read the frozen manifest from a commit, including when the harness is nested.
+ * @param ref - Trusted comparison commit.
+ * @param runGit - Run Git from the harness directory and throw on failure.
+ * @returns The committed seals, or an empty set for a commit predating the archive.
+ */
+export function readArchiveBaseline(ref: string, runGit: (args: string[]) => string): ArchiveManifest {
+  // Git resolves ref:./path from its working directory and ref:path from the checkout root.
+  const path = './.agents/notes/archived/manifest.json'
+  runGit(['cat-file', '-e', `${ref}^{commit}`])
+  if (runGit(['ls-tree', '--name-only', ref, '--', path]).trim() === '') return { version: 1, files: {} }
+  return parseArchiveManifest(runGit(['show', `${ref}:${path}`]))
+}
+
 /** Render the archive manifest with deterministic path ordering. */
 export function renderArchiveManifest(files: Readonly<Record<string, string>>): string {
   return `${JSON.stringify({

@@ -87,6 +87,8 @@ import {
 } from './roost-product.ts'
 import { desktopProductMetadata } from './roost/desktop-metadata.ts'
 import { createLoginItem, isLoginLaunch } from './roost/login-item.ts'
+import { BACKGROUND_PREFIX, createDesktopBackground } from './roost/desktop-background.ts'
+import { findWallpaperEngineConfig } from './roost/wallpaper-engine.ts'
 import { DesktopRendererLeaveCoordinator, isDesktopRendererLeaveResponse } from './roost/renderer-leave.ts'
 
 let focusPrimaryWindow = (): void => {}
@@ -803,6 +805,62 @@ async function main(desktopProduct: DesktopProduct, launch: { toTray: boolean })
     if (typeof enabled !== 'boolean' || !owner.isFocused()) throw new Error('Rejected login item change')
     return loginItem?.set(enabled) ?? 'unsupported'
   })
+  const background = isRoost ? createDesktopBackground(app.getPath('userData')) : undefined
+  if (background) {
+    let choosing = false
+    ipcMain.handle(DESKTOP_IPC.backgroundRead, (event) => {
+      assertProductSender(event)
+      return background.get()
+    })
+    const assertBackgroundChange = (event: IpcMainInvokeEvent): void => {
+      if (!assertProductSender(event).isFocused() || choosing) throw new Error('Rejected background change')
+    }
+    ipcMain.handle(DESKTOP_IPC.backgroundSelect, (event, id: unknown) => {
+      assertBackgroundChange(event)
+      if (typeof id !== 'string') throw new Error('Rejected background ID')
+      return background.select(id)
+    })
+    ipcMain.handle(DESKTOP_IPC.backgroundRemove, (event, id: unknown) => {
+      assertBackgroundChange(event)
+      if (typeof id !== 'string') throw new Error('Rejected background ID')
+      return background.remove(id)
+    })
+    ipcMain.handle(DESKTOP_IPC.backgroundNext, (event, ...args: unknown[]) => {
+      assertProductSender(event)
+      if (args.length !== 0) throw new Error('Rejected background rotation')
+      return choosing ? background.get() : background.next()
+    })
+    ipcMain.handle(DESKTOP_IPC.backgroundClear, (event) => {
+      assertBackgroundChange(event)
+      return background.clear()
+    })
+    ipcMain.handle(DESKTOP_IPC.backgroundReset, (event) => {
+      assertBackgroundChange(event)
+      return background.reset()
+    })
+    ipcMain.handle(DESKTOP_IPC.backgroundPick, async (event, source: unknown) => {
+      const owner = assertProductSender(event)
+      if (!owner.isFocused() || choosing || (source !== 'local' && source !== 'engine')) throw new Error('Rejected background picker')
+      choosing = true
+      try {
+        const engine = source === 'engine'
+        const suggested = engine ? await findWallpaperEngineConfig() : undefined
+        const picked = await dialog.showOpenDialog(owner, {
+          title: engine ? '选择 Wallpaper Engine 的 config.json 或壁纸的 project.json' : '选择桌面背景（可多选，最多保留 24 项）',
+          ...(suggested ? { defaultPath: suggested } : {}),
+          properties: engine ? ['openFile', 'dontAddToRecent'] : ['openFile', 'multiSelections', 'dontAddToRecent'],
+          filters: engine ? [{ name: 'Wallpaper Engine 配置或项目', extensions: ['json'] }] : [
+            { name: '图片与视频', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'mp4', 'm4v', 'webm'] },
+          ],
+        })
+        if (picked.canceled || picked.filePaths.length === 0 || owner.isDestroyed()) return null
+        assertProductSender(event)
+        return await background.pick(source, picked.filePaths)
+      } finally {
+        choosing = false
+      }
+    })
+  }
   if (isRoost) {
     ipcMain.handle(MANDATORY_IPC.status, (event) => {
       assertProductSender(event)
@@ -931,6 +989,9 @@ async function main(desktopProduct: DesktopProduct, launch: { toTray: boolean })
       return roostWebProxy.handle(request)
     }
     if (url.hostname === 'app') {
+      if (url.pathname.startsWith(BACKGROUND_PREFIX)) {
+        return background?.serve(request) ?? Promise.resolve(new Response(null, { status: 404 }))
+      }
       if (url.pathname === '/' || url.pathname === '/index.html' || url.pathname.startsWith('/assets/')
         || ['/favicon.svg', '/manifest.webmanifest'].includes(url.pathname)) {
         return serveWebDocument(request, join(resources.dsh, 'node_modules', '@deepseek-ai', 'dsh-web-frontend', 'dist'))

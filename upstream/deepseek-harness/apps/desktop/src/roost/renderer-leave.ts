@@ -40,11 +40,11 @@ let nextRequestId = 0
 export class DesktopRendererLeaveCoordinator {
   private pendingRequest:
     | {
-        readonly request: DesktopRendererLeaveRequest
-        readonly promise: Promise<boolean>
-        readonly resolve: (proceed: boolean) => void
-        readonly timeout: ReturnType<typeof setTimeout>
-      }
+      readonly request: DesktopRendererLeaveRequest
+      readonly promise: Promise<boolean>
+      readonly resolve: (proceed: boolean) => void
+      readonly timeout: ReturnType<typeof setTimeout>
+    }
     | undefined
 
   getPending(): DesktopRendererLeaveRequest | undefined {

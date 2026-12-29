@@ -18,6 +18,9 @@ import {
   wizardTargetFingerprint,
 } from '../client/src/product/home-pages.js'
 import {
+  createProductLegacyRoute,
+  normalizeProductRoute,
+  readInitialProductRoute,
   PRODUCT_LEGACY_TAB_MAP as AUTHORITATIVE_LEGACY_TAB_MAP,
   PRODUCT_PANEL_IDS as AUTHORITATIVE_PANEL_IDS,
   PRODUCT_PAGES as AUTHORITATIVE_PAGES,
@@ -81,6 +84,49 @@ test('product factory returns the complete canonical nine-panel map', () => {
     Object.fromEntries(Object.entries(AUTHORITATIVE_PAGES.settings).map(([key, value]) => [key, value])),
   )
   assert.equal(Object.keys(PRODUCT_LEGACY_TAB_MAP).length, Object.keys(AUTHORITATIVE_LEGACY_TAB_MAP).length)
+})
+
+test('retired connection management links retain their scope and reach the corresponding controls', () => {
+  const scope = { kind: 'group', id: 'qq-group-1' }
+  const former = { section: 'connections', page: 'management', scope }
+  const service = normalizeProductRoute(former)
+  assert.equal(service.section, 'connections')
+  assert.equal(service.page, 'overview')
+  assert.deepEqual(service.scope, scope)
+  const debug = normalizeProductRoute({ ...former, tab: 'bot-self' })
+  assert.equal(debug.section, 'settings')
+  assert.equal(debug.page, 'advanced')
+  assert.equal(debug.tab, 'bot-self')
+  assert.deepEqual(debug.scope, scope)
+  assert.deepEqual(createProductLegacyRoute('bot-self', { scope }), debug)
+  const oldLink = readInitialProductRoute({ search: '?section=connections&page=management&tab=bot-self' })
+  assert.deepEqual(oldLink, createProductLegacyRoute('bot-self'))
+  const plugins = normalizeProductRoute({ section: 'plugins', page: 'management', tab: 'plugins' })
+  assert.equal(plugins.section, 'plugins')
+  assert.equal(plugins.page, 'management')
+  assert.equal(plugins.tab, 'plugins')
+})
+
+test('connections keep service controls on overview and expose the QQ developer tools only in advanced settings', () => {
+  const legacy = {
+    LegacyPage: ({ tab }) => React.createElement('div', { 'data-legacy-tab': tab }),
+  }
+  const views = createProductViews({ React, services: {}, legacy, navigate: () => {} })
+  assert.deepEqual(PRODUCT_PAGES.connections, ['overview', 'registration', 'pairing'])
+  const overview = renderView(views, 'roost-product-connections', {
+    section: 'connections', page: 'overview',
+  }, legacy)
+  for (const label of ['连接概览', '账号注册', '直连与主人', '服务启停', '启动服务', '停止服务']) {
+    assert.ok(overview.includes(label), label)
+  }
+  assert.doesNotMatch(overview, /服务与管理|高级机器人管理|data-legacy-tab="bot-self"/)
+  const settings = renderView(views, 'roost-product-settings', {
+    section: 'settings', page: 'overview',
+  }, legacy)
+  assert.doesNotMatch(settings, /高级机器人管理|data-legacy-tab="bot-self"/)
+  const debug = renderView(views, 'roost-product-settings', createProductLegacyRoute('bot-self'), legacy)
+  assert.match(debug, /QQ 接口调试/)
+  assert.match(debug, /data-legacy-tab="bot-self"/)
 })
 
 test('plugins panel reuses the native desktop panel with a fixed plugins tab', () => {

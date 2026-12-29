@@ -414,7 +414,8 @@ export function SidebarRoot({
           {visiblePanels.length > 0 && (
             <nav className={css.panelList} aria-label={t('panels.label')}
               onKeyDown={productNavigation ? focusProductPanel : undefined}>
-              {visiblePanels.filter(({ id }) => productNavigation || id === FIXED_PANEL_ID || !hasEntryActions || !unpinned.includes(id)).map(({ id, label }) => (
+              {visiblePanels.filter(({ id }) =>
+                productNavigation || id === FIXED_PANEL_ID || !hasEntryActions || !unpinned.includes(id)).map(({ id, label }) => (
                 <PanelRow
                   key={id}
                   id={id}

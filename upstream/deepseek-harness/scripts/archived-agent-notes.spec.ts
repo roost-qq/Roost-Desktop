@@ -1,8 +1,13 @@
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   extendArchiveManifest,
   gitBlobHash,
   parseArchiveManifest,
+  readArchiveBaseline,
   renderArchiveManifest,
   validateArchiveArtifacts,
   validateArchiveManifestExtension,
@@ -23,6 +28,47 @@ function fixture(): Map<string, Buffer> {
 }
 
 describe('archived Agent Notes', () => {
+  it.each(['.', 'upstream/deepseek-harness'])('checks HEAD and historical seals from the harness at %s', (prefix) => {
+    const root = mkdtempSync(join(tmpdir(), 'archive-baseline-'))
+    try {
+      const harness = join(root, prefix)
+      const archive = join(harness, '.agents/notes/archived')
+      mkdirSync(archive, { recursive: true })
+      const manifest = join(archive, 'manifest.json')
+      const env = {
+        ...process.env,
+        GIT_CONFIG_NOSYSTEM: '1',
+        GIT_CONFIG_GLOBAL: join(root, 'empty.gitconfig'),
+        GIT_DIR: undefined,
+        GIT_WORK_TREE: undefined,
+        GIT_INDEX_FILE: undefined,
+      }
+      const git = (args: string[]) => execFileSync('git', args, { cwd: harness, env, encoding: 'utf8' })
+      const commit = (seals?: Record<string, string>) => {
+        if (seals !== undefined) {
+          writeFileSync(manifest, renderArchiveManifest(seals))
+          git(['add', '--', '.agents/notes/archived/manifest.json'])
+        }
+        git(['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'Archive fixture', '--allow-empty'])
+      }
+      git(['init', '-q', root])
+      commit()
+      expect(readArchiveBaseline('HEAD', git)).toEqual({ version: 1, files: {} })
+      const files = { 'process/old.md': 'sha256:' + '0'.repeat(64) }
+      commit(files)
+      const head = readArchiveBaseline('HEAD', git)
+      expect(head.files).toEqual(files)
+      commit({})
+      const current = readArchiveBaseline('HEAD', git)
+      expect(current.files).toEqual({})
+      const previous = readArchiveBaseline('HEAD~1', git)
+      expect(previous).toEqual(head)
+      expect(validateArchiveManifestExtension(previous, current)).toEqual(['process/old.md: sealed manifest entry is missing'])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it('recognizes archived paths with POSIX and Windows separators', () => {
     expect(isArchivedAgentNotePath('.agents/notes/archived/process/example.md')).toBe(true)
     expect(isArchivedAgentNotePath('.agents\\notes\\archived\\process\\example.md')).toBe(true)

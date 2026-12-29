@@ -47,7 +47,9 @@ While the root-scoped `sidebar.panellist.actions` list has registrations, a **Mo
 
 ### Roost product navigation
 
-The optional Roost product policy activates only after dsh-roost has registered all eight canonical `roost-product-*` entries. It then keeps the Workspace and Session tree on the Sessions panel, hides it on management panels, and routes product clicks through the app-owned dirty-navigation bridge before calling `layout.selectPanel()`. The navigation ids and targets are defined in [`roost-product-nav.tsx`](src/client/roost-product-nav.tsx); [`roost-dsh-navigation-bridge.ts`](src/client/roost-dsh-navigation-bridge.ts) exposes the reversible `roostDshNavigation` installer and `openModelSettings`, `selectPanel`, and `getActivePanelId` methods. Ordinary plugin navigation remains unchanged when those registrations are absent.
+The optional Roost product policy activates only after dsh-roost has registered all eight canonical `roost-product-*` entries. It then keeps the Workspace and Session tree on the Sessions panel, hides it on management panels, and routes product clicks through the app-owned dirty-navigation bridge before calling `layout.selectPanel()`. The navigation ids and targets are defined in [`roost-product-nav.tsx`](src/client/roost-product-nav.tsx). Ordinary plugin navigation remains unchanged when those registrations are absent.
+
+The sidebar provides [`ctx.roostDshNavigation.install(options)`](src/client/roost-dsh-navigation-bridge.ts) on the Client. The settings plugin uses it to expose `openModelSettings`, `subscribeSettingsClosed`, `selectPanel` and `getActivePanelId` to the Roost renderer. Disposing the installation removes its subscriptions and restores the previous bridge only if this installation is still current.
 
 ### Collapse behavior
 

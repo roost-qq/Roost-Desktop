@@ -82,6 +82,40 @@ it.each(['dsh-app://roost/', 'dsh-app://shell/plugin-manager.html', 'dsh-app://o
   expect(electron.ipcRenderer.on.mock.calls.some(([channel]) => channel === DESKTOP_IPC.browserOpenRequested)).toBe(false)
 })
 
+it('allows only background reads and argument-free rotation without a gesture', async () => {
+  vi.stubGlobal('location', new URL('dsh-app://app/'))
+  const userActivation = { isActive: false }
+  vi.stubGlobal('navigator', { userActivation })
+  await import('../src/preload-app.ts')
+  const api = electron.contextBridge.exposeInMainWorld.mock.calls.find(([name]) => name === 'dshDesktop')?.[1] as DshDesktopProductApi
+  await api.background.get()
+  const id = '1c278991-50a0-4405-8234-417fd82ad03c'
+  await api.background.next()
+  const fromScript: { next(argument: string): Promise<unknown> } = api.background
+  await expect(fromScript.next('/other.png')).rejects.toThrow('no arguments')
+  await expect(api.background.pick('engine')).rejects.toThrow('user interaction')
+  await expect(api.background.select(id)).rejects.toThrow('user interaction')
+  await expect(api.background.remove(id)).rejects.toThrow('user interaction')
+  await expect(api.background.clear()).rejects.toThrow('user interaction')
+  await expect(api.background.reset()).rejects.toThrow('user interaction')
+  userActivation.isActive = true
+  await expect(api.background.pick('file:///test' as 'local')).rejects.toThrow('user interaction')
+  await expect(api.background.select('file:///test')).rejects.toThrow('valid ID')
+  await expect(api.background.remove('C:/test.png')).rejects.toThrow('valid ID')
+  await api.background.pick('engine')
+  await api.background.pick('local')
+  await api.background.select(id)
+  await api.background.remove(id)
+  await api.background.clear()
+  await api.background.reset()
+  expect(electron.ipcRenderer.invoke.mock.calls).toEqual([
+    [DESKTOP_IPC.backgroundRead], [DESKTOP_IPC.backgroundNext],
+    [DESKTOP_IPC.backgroundPick, 'engine'], [DESKTOP_IPC.backgroundPick, 'local'],
+    [DESKTOP_IPC.backgroundSelect, id], [DESKTOP_IPC.backgroundRemove, id],
+    [DESKTOP_IPC.backgroundClear], [DESKTOP_IPC.backgroundReset],
+  ])
+})
+
 it('only forwards a boolean startup change during a user gesture', async () => {
   vi.stubGlobal('location', new URL('dsh-app://app/'))
   const userActivation = { isActive: false }

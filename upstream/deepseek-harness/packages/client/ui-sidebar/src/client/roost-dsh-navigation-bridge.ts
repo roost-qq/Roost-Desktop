@@ -21,6 +21,11 @@ export interface InstallRoostDshNavigationBridgeOptions {
 
 /** Cross-plugin service used by the settings owner to install the page bridge. */
 export interface RoostDshNavigationInstaller {
+  /**
+   * Expose settings and panel navigation to the Roost renderer.
+   * @param options - Callbacks owned by the mounted settings and layout plugins.
+   * @returns An idempotent disposer that unsubscribes listeners and restores the previous bridge if this installation is still current.
+   */
   install(options: InstallRoostDshNavigationBridgeOptions): () => void
 }
 
@@ -32,7 +37,6 @@ declare module '@deepseek-ai/cordis' {
 }
 
 declare global {
-  // eslint-disable-next-line no-var -- TypeScript represents global properties with `var`.
   var __ROOST_DSH_NAVIGATION_BRIDGE__: RoostDshNavigationBridge | undefined
 }
 

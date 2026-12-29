@@ -133,11 +133,11 @@ describe('ui-settings-general apply', () => {
     shell.actions.close()
     expect(onClose).toHaveBeenCalledExactlyOnceWith()
     unsubscribe()
-    bridge.openModelSettings()
+    expect(await bridge.openModelSettings()).toBe(true)
     shell.actions.close()
     expect(onClose).toHaveBeenCalledTimes(1)
     bridge.subscribeSettingsClosed!(onClose)
-    bridge.openModelSettings()
+    expect(await bridge.openModelSettings()).toBe(true)
 
     await c.unload(SELF)
     await c.flush()

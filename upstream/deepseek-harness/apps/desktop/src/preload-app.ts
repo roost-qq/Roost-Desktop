@@ -20,6 +20,12 @@ import type { FileDragHandle } from '@deepseek-ai/dsh-util-file-drag'
 import { createSharedTextureClientExport } from './shared-texture/preload.ts'
 
 function createProductApi(): DshDesktopProductApi {
+  const editBackground = (channel: typeof DESKTOP_IPC.backgroundSelect | typeof DESKTOP_IPC.backgroundRemove, id: unknown) => {
+    if (!navigator.userActivation.isActive || typeof id !== 'string' || !/^[a-f0-9-]{36}$/u.test(id)) {
+      return Promise.reject(new Error('Roost Desktop: changing a saved background requires user interaction and a valid ID'))
+    }
+    return ipcRenderer.invoke(channel, id)
+  }
   const rendererLeaveListeners = new Set<
     (request: DesktopRendererLeaveRequest) => void | boolean | Promise<boolean>
   >()
@@ -56,7 +62,7 @@ function createProductApi(): DshDesktopProductApi {
     }
     if (handled === undefined) return
     void Promise.resolve(handled).then(
-      proceed => { respondRendererLeaveSafely(request.requestId, proceed === true) },
+      (proceed: unknown) => { respondRendererLeaveSafely(request.requestId, proceed === true) },
       () => { respondRendererLeaveSafely(request.requestId, false) },
     )
   }
@@ -90,6 +96,32 @@ function createProductApi(): DshDesktopProductApi {
           return Promise.reject(new Error('Roost Desktop: startup changes require user interaction'))
         }
         return ipcRenderer.invoke(DESKTOP_IPC.loginItemSet, enabled)
+      },
+    },
+    background: {
+      get: () => ipcRenderer.invoke(DESKTOP_IPC.backgroundRead),
+      pick: (source: unknown) => {
+        if (!navigator.userActivation.isActive || (source !== 'local' && source !== 'engine')) {
+          return Promise.reject(new Error('Roost Desktop: choosing a background requires user interaction'))
+        }
+        return ipcRenderer.invoke(DESKTOP_IPC.backgroundPick, source)
+      },
+      select: id => editBackground(DESKTOP_IPC.backgroundSelect, id),
+      remove: id => editBackground(DESKTOP_IPC.backgroundRemove, id),
+      next: (...args: unknown[]) => args.length === 0
+        ? ipcRenderer.invoke(DESKTOP_IPC.backgroundNext)
+        : Promise.reject(new Error('Roost Desktop: background rotation takes no arguments')),
+      clear: () => {
+        if (!navigator.userActivation.isActive) {
+          return Promise.reject(new Error('Roost Desktop: clearing a background requires user interaction'))
+        }
+        return ipcRenderer.invoke(DESKTOP_IPC.backgroundClear)
+      },
+      reset: () => {
+        if (!navigator.userActivation.isActive) {
+          return Promise.reject(new Error('Roost Desktop: resetting a background requires user interaction'))
+        }
+        return ipcRenderer.invoke(DESKTOP_IPC.backgroundReset)
       },
     },
     rendererLeave: {

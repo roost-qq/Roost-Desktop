@@ -66,13 +66,12 @@ function turnEndKinds(agent: Agent): (string | undefined)[] {
 
 describe('pending input after an exhausted model-request retry', () => {
   it('runs a queued followup admitted while the retry was in flight after the failed turn ends', async () => {
-    let agent: Agent | undefined
     const queueDuringRetry = (): StreamChunk[] => {
-      agent?.followup(userMessage('next queued during retry'))
+      agent.followup(userMessage('next queued during retry'))
       return rateLimited()()
     }
     const h = await harness([rateLimited(), queueDuringRetry, textResponse('next turn ok')])
-    agent = h.agent
+    const { agent } = h
 
     agent.followup(userMessage('first prompt'))
     await agent.whenIdle()
@@ -90,13 +89,12 @@ describe('pending input after an exhausted model-request retry', () => {
   })
 
   it('runs a steering input admitted while the retry was in flight after the failed turn ends', async () => {
-    let agent: Agent | undefined
     const steerDuringRetry = (): StreamChunk[] => {
-      agent?.steer(userMessage('steered during retry'))
+      agent.steer(userMessage('steered during retry'))
       return rateLimited()()
     }
     const h = await harness([rateLimited(), steerDuringRetry, textResponse('steered turn ok')])
-    agent = h.agent
+    const { agent } = h
 
     agent.followup(userMessage('first prompt'))
     await agent.whenIdle()

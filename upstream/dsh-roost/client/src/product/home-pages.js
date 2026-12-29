@@ -1413,7 +1413,7 @@ export function createHomePages(React, uiDeps = {}) {
                     setError('')
                     setProgress(previous => updateWizardProgress(previous, 'directLink', 'reopened'))
                   },
-                  onManage: () => navigate?.({ section: 'connections', page: 'management', tab: 'bot-self' }),
+                  onManage: () => navigate?.({ section: 'connections', page: 'overview', subHint: 'service' }),
                 }),
                 stepId === 'permissions' && h(React.Fragment, null,
                   currentReview?.passed

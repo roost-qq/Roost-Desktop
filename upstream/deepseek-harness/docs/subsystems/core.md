@@ -396,11 +396,20 @@ type PreStepDecision =
   }
 ```
 
-`agent/request-error` runs after a failed model step closes and before its turn closes. Listeners can repair durable state or await policy work while the failed turn's signal is still live. A handling listener returns `{ kind: 'retry' }` without calling `next()`; the default `undefined` leaves the failure terminal.
+`agent/request-error` runs after a model request fails, before the loop retries or closes the step. A listener can repair state while the turn's `signal` is active. To handle the failure, return `{ kind: 'retry' }` to try again or `{ kind: 'complete' }` to end the step normally only if the task is already complete. Call `next()` to delegate. The default `undefined` ends the turn with the original failure. Cancellation takes precedence over either action.
 
 ```ts type-equiv
-/** Action returned by a listener that owns model-request recovery. */
-type RequestErrorAction = { kind: 'retry' } | undefined
+/**
+ * Action returned by a listener that owns model-request recovery.
+ *
+ * `complete` is an explicit caller assertion that the task was already
+ * satisfied and this failed request may terminate normally. It does not turn
+ * request-error handling into a general failure-swallowing path.
+ */
+type RequestErrorAction =
+  | { kind: 'complete' }
+  | { kind: 'retry' }
+  | undefined
 ```
 
 `agent/pre-step` is the only waterfall listener chain before request derivation. `agent/turn-stopping` runs when a turn has no tool or steering continuation, before one final steering drain.
@@ -1040,14 +1049,17 @@ Source: [`packages/core/agent/src/runtime-types.ts`](../../packages/core/agent/s
 
 #### `agent/request-error` — waterfall
 
-Handle one failed model-request attempt before the loop retries or closes its step. A listener returns `{ kind: 'retry' }` without calling `next()` when it owns recovery, or calls `next()` to delegate. The default `undefined` leaves the failure terminal.
+Handle one failed model-request attempt before the loop retries or closes its step. A listener returns `{ kind: 'retry' }` without calling `next()` when it owns retry recovery, or `{ kind: 'complete' }` only when the caller explicitly asserts that the task was already satisfied and this failed request may end its step normally. Completion does not suppress unrelated request failures. A listener may instead call `next()` to delegate. The default `undefined` leaves the failure terminal.
 
 ```ts cordis-catalog
 /**
  * Handle one failed model-request attempt before the loop retries or closes
  * its step. A listener returns `{ kind: 'retry' }` without calling `next()`
- * when it owns recovery, or calls `next()` to delegate. The default
- * `undefined` leaves the failure terminal.
+ * when it owns retry recovery, or `{ kind: 'complete' }` only when the
+ * caller explicitly asserts that the task was already satisfied and this
+ * failed request may end its step normally. Completion does not suppress
+ * unrelated request failures. A listener may instead call `next()` to
+ * delegate. The default `undefined` leaves the failure terminal.
  * @param payload.agent - the agent whose request failed.
  * @param payload.turn - the turn containing the failed request.
  * @param payload.step - the step containing the failed request attempt.
